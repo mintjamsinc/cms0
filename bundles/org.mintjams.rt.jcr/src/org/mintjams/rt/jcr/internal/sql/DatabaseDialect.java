@@ -24,6 +24,8 @@ package org.mintjams.rt.jcr.internal.sql;
 
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.Collections;
+import java.util.Map;
 
 /**
  * Absorbs the differences between the database products that can host a JCR
@@ -95,6 +97,77 @@ public interface DatabaseDialect {
 			}
 		}
 		return false;
+	}
+
+	/** What has become of an index that the database lists. */
+	enum IndexState {
+		/** Complete, and used by queries. */
+		READY,
+		/** Another session is building it at this moment. */
+		BUILDING,
+		/**
+		 * What an online build that was cut short left behind: listed, kept up
+		 * to date by every write, and used by no query.
+		 */
+		BROKEN
+	}
+
+	/**
+	 * Rewrites a {@code CREATE [UNIQUE] INDEX} statement so that the index is
+	 * built while the table goes on being written, or returns {@code null}
+	 * where the database has no such way of building one (the statement then
+	 * holds writes to the table off until the index is there).
+	 *
+	 * <p>The statement returned cannot be run inside a transaction, and does
+	 * not undo itself: when it fails, or its session ends before it is done,
+	 * the index stays behind as {@link IndexState#BROKEN} and has to be
+	 * dropped with {@link #dropUnfinishedIndex(String)} before it is built
+	 * again.
+	 */
+	default String buildIndexOnline(String createIndexStatement) {
+		return null;
+	}
+
+	/**
+	 * Returns the indexes of the connection's schema that are listed but not
+	 * {@link IndexState#READY}, by their lower-case names. Empty where an
+	 * index is never left unfinished, which is the case wherever
+	 * {@link #buildIndexOnline(String)} returns {@code null}.
+	 */
+	default Map<String, IndexState> getUnfinishedIndexes(Connection connection) throws SQLException {
+		return Collections.emptyMap();
+	}
+
+	/**
+	 * Returns the statement that removes a {@link IndexState#BROKEN} index
+	 * without holding writes to its table off. Like the statement of
+	 * {@link #buildIndexOnline(String)}, it cannot be run inside a
+	 * transaction.
+	 */
+	default String dropUnfinishedIndex(String indexName) {
+		return "DROP INDEX IF EXISTS " + indexName;
+	}
+
+	/**
+	 * Returns what the database knows the connection's session by, to ask
+	 * about it through another connection with
+	 * {@link #isSessionWorking(Connection, long)}, or {@code null} where a
+	 * session cannot be asked about from outside.
+	 */
+	default Long getSessionId(Connection connection) throws SQLException {
+		return null;
+	}
+
+	/**
+	 * Returns whether the session is carrying out a statement at this
+	 * moment, as far as the database knows. This tells a statement the
+	 * database is taking long over from one whose session is gone while the
+	 * client still waits for the answer.
+	 *
+	 * @param connection another connection than the session's own
+	 */
+	default boolean isSessionWorking(Connection connection, long sessionId) throws SQLException {
+		return true;
 	}
 
 	/**

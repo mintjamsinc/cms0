@@ -321,13 +321,14 @@
 
 				<wt-property-row v-if="singleTarget.isVersionable" :name="t('webtop.inspector.field.version')">
 					<template v-slot:value="p">
-						<span>{{ displayVersion(singleTarget) }}</span>
+						<span>{{ singleTarget.baseVersionName || '' }}</span>
+						<span v-if="singleTarget.isCheckedOut" class="version-chip ms-2">
+							<i class="bi bi-pencil-fill me-1"></i>
+							<span class="version-chip-label">{{ t('webtop.inspector.version.checkedOut') }}</span>
+						</span>
 						<button class="detail-inline-btn ms-1" @click="showDetailVersionHistory" :title="t('webtop.inspector.versionHistory.title')">
 							<i class="bi bi-clock-history"></i>
 						</button>
-						<span v-if="singleTarget.isCheckedOut" class="detail-status-badge detail-status-checkedout ms-1">
-							{{ t('webtop.inspector.version.checkedOut') }}
-						</span>
 					</template>
 				</wt-property-row>
 

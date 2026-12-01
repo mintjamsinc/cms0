@@ -33,7 +33,37 @@ import org.mintjams.rt.jcr.internal.security.SystemPrincipal;
 import org.mintjams.tools.adapter.Adaptable;
 import org.mintjams.tools.adapter.Adaptables;
 
+/**
+ * The workspace's daily sweep: removes the blobs no {@code jcr_files} row
+ * names (what a transaction wrote and then rolled back, or a node wrote and
+ * then died), the commit markers a cluster no longer replays, and the
+ * journal entries nothing reads any more.
+ *
+ * <p>A run is due {@link #INTERVAL_MILLIS} after the last one that ran to its
+ * end, and at once on a workspace where none ever has. When that was is
+ * recorded in the workspace's database ({@code jcr_maintenance}), not in
+ * memory: a server that is restarted every night would otherwise start the
+ * wait over each time and never sweep, and the nodes of a cluster — which
+ * share the database, the blob store and therefore the work — would each
+ * keep a schedule of their own. A node does not sweep in its first
+ * {@link #STARTUP_DELAY_MILLIS}, so that a due run does not compete with the
+ * start itself; a run that fails, or that another node is at, is looked at
+ * again after {@link #RETRY_MILLIS}. A run cut short by a shutdown is not
+ * recorded, and so is made up for after the next start.
+ */
 public class WorkspaceGarbageCollection implements Closeable, Adaptable {
+
+	/** The name under which the sweep records its runs. */
+	private static final String TASK_NAME = "garbage-collection";
+	/** The lease that keeps the sweep to one node of a cluster at a time. */
+	private static final String LEASE_NAME = "blob-garbage-collection";
+
+	/** How long after one run the next is due. */
+	private static final long INTERVAL_MILLIS = 24L * 60 * 60 * 1000;
+	/** How long a node leaves a due run alone after it has started. */
+	private static final long STARTUP_DELAY_MILLIS = 5 * 60 * 1000L;
+	/** How long before a run that failed, or that another node holds the lease for, is looked at again. */
+	private static final long RETRY_MILLIS = 60 * 60 * 1000L;
 
 	/**
 	 * How long consumed cluster commit markers are kept before being purged.
@@ -106,29 +136,60 @@ public class WorkspaceGarbageCollection implements Closeable, Adaptable {
 		return Adaptables.getAdapter(fWorkspaceProvider, adapterType);
 	}
 
+	/** When the sweep last ran to its end, or -1 when it never has on this workspace. */
+	private long lastCompleted() throws Exception {
+		try (JcrWorkspace workspace = fWorkspaceProvider.createSession(new SystemPrincipal())) {
+			WorkspaceQuery workspaceQuery = Adaptables.getAdapter(workspace, WorkspaceQuery.class);
+			try {
+				return workspaceQuery.maintenance().getLastCompleted(TASK_NAME);
+			} finally {
+				workspaceQuery.rollback();
+			}
+		}
+	}
+
 	private class Task implements Runnable {
 		@Override
 		public void run() {
+			long notBefore = System.currentTimeMillis() + STARTUP_DELAY_MILLIS;
 			while (!fCloseRequested) {
 				if (Thread.interrupted()) {
 					fCloseRequested = true;
 					break;
 				}
-				synchronized (fLock) {
-					try {
-						fLock.wait(86400000);
-					} catch (InterruptedException ignore) {}
-				}
 
-				if (fCloseRequested) {
+				long now = System.currentTimeMillis();
+				long due;
+				try {
+					long last = lastCompleted();
+					due = Math.max(notBefore, (last < 0) ? 0 : last + INTERVAL_MILLIS);
+				} catch (Throwable ex) {
+					Activator.getDefault().getLogger(WorkspaceGarbageCollection.class).warn("Could not read when the workspace '"
+							+ fWorkspaceProvider.getWorkspaceName() + "' was last garbage collected.", ex);
+					due = now + RETRY_MILLIS;
+					notBefore = due;
+				}
+				if (now < due) {
+					synchronized (fLock) {
+						if (!fCloseRequested) {
+							try {
+								fLock.wait(due - now);
+							} catch (InterruptedException ignore) {}
+						}
+					}
+					// Read again: another node may have run meanwhile.
 					continue;
 				}
 
+				// Whatever comes of this attempt, the next is not before this.
+				notBefore = now + RETRY_MILLIS;
+
 				try {
 					// All cluster nodes share the blob store, so only one node
-					// may collect at a time; the others simply skip this run.
+					// may collect at a time; the others look again later, and
+					// find the run recorded.
 					ClusterController.Lease lease = adaptTo(ClusterController.class)
-							.tryLock("blob-garbage-collection", 3600000L);
+							.tryLock(LEASE_NAME, ClusterController.LEASE_TTL_MILLIS);
 					if (lease == null) {
 						continue;
 					}
@@ -136,6 +197,15 @@ public class WorkspaceGarbageCollection implements Closeable, Adaptable {
 					try (lease; JcrWorkspace workspace = fWorkspaceProvider.createSession(new SystemPrincipal())) {
 						WorkspaceQuery workspaceQuery = Adaptables.getAdapter(workspace, WorkspaceQuery.class);
 						try {
+							// Looked at again now that the lease is held: another
+							// node may have finished the run between this node's
+							// look at the record and its taking the lease.
+							long last = workspaceQuery.maintenance().getLastCompleted(TASK_NAME);
+							if (last >= 0 && last + INTERVAL_MILLIS > System.currentTimeMillis()) {
+								workspaceQuery.rollback();
+								continue;
+							}
+
 							adaptTo(BlobStore.class).collectGarbage(new BlobStore.GarbageCollectionContext() {
 								@Override
 								public boolean isCancelled() {
@@ -179,6 +249,13 @@ public class WorkspaceGarbageCollection implements Closeable, Adaptable {
 							if (purged > 0) {
 								Activator.getDefault().getLogger(WorkspaceGarbageCollection.class).info("Purged " + purged
 										+ " journal entries of the workspace '" + fWorkspaceProvider.getWorkspaceName() + "'.");
+							}
+
+							// Only a run that got to the end counts: one cut
+							// short by a shutdown is made up for after the start.
+							if (!fCloseRequested) {
+								workspaceQuery.maintenance().setLastCompleted(TASK_NAME, System.currentTimeMillis());
+								workspaceQuery.commit();
 							}
 						} catch (Throwable ex) {
 							try {

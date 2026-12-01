@@ -332,6 +332,10 @@ interface LaunchOptions {
 // soft line wrapping vs. horizontal scrolling for the whole editor.
 const languageCompartment = new Compartment();
 const lineWrapCompartment = new Compartment();
+// readOnlyCompartment locks the document of a read-only file (a mail
+// attachment, a package's license text): it can be read, selected, copied and
+// searched, but not changed. "Save As" lifts the lock for the copy.
+const readOnlyCompartment = new Compartment();
 
 // Resolve the line-wrap compartment's contents. When wrapping is on,
 // EditorView.lineWrapping sets the scroller to wrap long lines at the right
@@ -341,10 +345,14 @@ function lineWrapExtension(wrap: boolean) {
 	return wrap ? EditorView.lineWrapping : [];
 }
 
+function readOnlyExtension(readOnly: boolean) {
+	return readOnly ? EditorState.readOnly.of(true) : [];
+}
+
 // Build the standard set of CodeMirror extensions used for every editor
 // state. The built-in search panel is suppressed because search/replace UI
 // lives in the left sidebar.
-function buildEditorExtensions(updateListener: any, languageExt: any, lineWrap: boolean) {
+function buildEditorExtensions(updateListener: any, languageExt: any, lineWrap: boolean, readOnly = false) {
 	return [
 		lineNumbers(),
 		highlightActiveLineGutter(),
@@ -366,6 +374,7 @@ function buildEditorExtensions(updateListener: any, languageExt: any, lineWrap: 
 		cmTheme,
 		languageCompartment.of(languageExt),
 		lineWrapCompartment.of(lineWrapExtension(lineWrap)),
+		readOnlyCompartment.of(readOnlyExtension(readOnly)),
 		updateListener,
 	];
 }
@@ -971,7 +980,7 @@ export const App = {
 				const languageExt = getLanguageExtension(file.mimeType, file.name);
 				editorStates.set(file.id, EditorState.create({
 					doc: text,
-					extensions: buildEditorExtensions(vm.createUpdateListener(), languageExt, vm.lineWrap),
+					extensions: buildEditorExtensions(vm.createUpdateListener(), languageExt, vm.lineWrap, file.readOnly),
 				}));
 			}
 		},
@@ -1415,7 +1424,7 @@ export const App = {
 
 				const editorState = EditorState.create({
 					doc: content,
-					extensions: buildEditorExtensions(vm.createUpdateListener(), languageExt, vm.lineWrap),
+					extensions: buildEditorExtensions(vm.createUpdateListener(), languageExt, vm.lineWrap, handle.readOnly),
 				});
 
 				const hasWebTemplate = nodeIsTemplated(node);
@@ -1613,6 +1622,9 @@ export const App = {
 				f.baseVersionName = '';
 				f.uuid = '';
 			}
+			if (vm.editor) {
+				vm.editor.dispatch({ effects: readOnlyCompartment.reconfigure(readOnlyExtension(false)) });
+			}
 			if (vm.instance) {
 				vm.instance.windowTitle = vm.windowTitleFor(file);
 			}
@@ -1676,7 +1688,7 @@ export const App = {
 		},
 		replaceCurrent() {
 			const vm = this;
-			if (!vm.editor || !vm.searchTerm) return;
+			if (!vm.editor || !vm.searchTerm || vm.currentFile.readOnly) return;
 			vm.applySearchQuery();
 			// replaceNext() leaves the selection on the inserted text instead of advancing.
 			// Detect whether a replacement actually happened (doc changed) and, if so, move
@@ -1693,7 +1705,7 @@ export const App = {
 		},
 		replaceAllInDoc() {
 			const vm = this;
-			if (!vm.editor || !vm.searchTerm) return;
+			if (!vm.editor || !vm.searchTerm || vm.currentFile.readOnly) return;
 			vm.applySearchQuery();
 			vm.searchNotFound = !replaceAll(vm.editor);
 		},

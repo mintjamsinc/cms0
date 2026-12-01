@@ -45,7 +45,7 @@ import org.mintjams.rt.cms.internal.connections.cloud.CloudPage;
 import org.mintjams.rt.cms.internal.connections.cloud.CloudProvider;
 import org.mintjams.rt.cms.internal.connections.cloud.CloudQuery;
 import org.mintjams.rt.cms.internal.graphql.GraphQLExecutionContext;
-import org.mintjams.rt.cms.internal.mcp.McpSealed;
+import org.mintjams.rt.cms.internal.security.auth.SealedTokens;
 import org.mintjams.rt.cms.internal.util.ISO8601;
 
 import com.google.gson.JsonObject;
@@ -419,7 +419,7 @@ public final class PlatformCloudWiringContributor implements WiringContributor {
 		payload.addProperty("u", userId);
 		payload.addProperty("p", providerId);
 		payload.addProperty("c", cursor);
-		return McpSealed.seal(CmsService.getEncryptor(), CURSOR_PREFIX, CURSOR_TYPE, payload);
+		return SealedTokens.seal(CmsService.getEncryptor(), CURSOR_PREFIX, CURSOR_TYPE, payload);
 	}
 
 	/** The provider's token out of a cursor this server sealed for the same caller and provider. */
@@ -427,7 +427,7 @@ public final class PlatformCloudWiringContributor implements WiringContributor {
 		if (after == null || after.isBlank()) {
 			return null;
 		}
-		JsonObject payload = McpSealed.open(CmsService.getEncryptor(), CURSOR_PREFIX, CURSOR_TYPE, after);
+		JsonObject payload = SealedTokens.open(CmsService.getEncryptor(), CURSOR_PREFIX, CURSOR_TYPE, after);
 		if (payload == null || !userId.equals(string(payload, "u")) || !providerId.equals(string(payload, "p"))) {
 			throw new IllegalArgumentException("The cursor is not one of this listing.");
 		}

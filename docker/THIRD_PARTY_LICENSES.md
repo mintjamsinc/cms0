@@ -176,6 +176,8 @@ section below.
 | `bundle/javax.mail-1.6.2.jar` | [JavaMail](https://javaee.github.io/javamail/) 1.6.2 | CDDL-1.1 / GPL-2.0-with-Classpath-Exception (dual) |
 | `bundle/jline-3.30.17.jar` | [JLine 3](https://github.com/jline/jline3) 3.30.17 | BSD 3-Clause |
 | `bundle/snakeyaml-engine-2.3.jar` | [SnakeYAML Engine](https://bitbucket.org/snakeyaml/snakeyaml-engine) 2.3 | Apache License 2.0 |
+| `bundle/websocket-core-common-11.0.26.jar` | [Eclipse Jetty](https://eclipse.dev/jetty/) 11.0.26 WebSocket core (common) | Apache License 2.0 / Eclipse Public License 2.0 |
+| `bundle/websocket-core-server-11.0.26.jar` | [Eclipse Jetty](https://eclipse.dev/jetty/) 11.0.26 WebSocket core (server); used by the local-service proxy (`/bin/proxy.cgi`) | Apache License 2.0 / Eclipse Public License 2.0 |
 
 ---
 

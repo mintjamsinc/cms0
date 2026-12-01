@@ -164,12 +164,17 @@ public final class ClusterTransportImpl implements ClusterTransport, Closeable {
 	 * The exception names the setting to fix.
 	 */
 	public synchronized ClusterTransportImpl open() throws IOException {
-		fRequestExecutor = new ThreadPoolExecutor(0, MAX_REQUEST_THREADS, 60L, TimeUnit.SECONDS,
+		// Every thread is a core thread that ends when idle: an executor
+		// with a queue starts a thread beyond its core size only once the
+		// queue is full, so a core size of 0 would answer one request at a
+		// time and a handler that waits would hold up all the others.
+		fRequestExecutor = new ThreadPoolExecutor(MAX_REQUEST_THREADS, MAX_REQUEST_THREADS, 60L, TimeUnit.SECONDS,
 				new LinkedBlockingQueue<>(MAX_QUEUED_REQUESTS), r -> {
 					Thread t = new Thread(r, "ClusterTransport-Request");
 					t.setDaemon(true);
 					return t;
 				});
+		fRequestExecutor.allowCoreThreadTimeOut(true);
 
 		try {
 			fKey = ClusterSecretKey.derive(fConfiguration.getClusterSecretKeyPath(), "transport/v1");

@@ -69,12 +69,48 @@ it from the repository path, the secret key path, `CMS_JVM_DEFAULT_OPTS` and
 | Env var | Purpose |
 |---|---|
 | `CMS_JAVA_OPTS` | Extra JVM flags, appended last (e.g. `-Xmx4g`). This is the one to set. |
-| `CMS_JVM_DEFAULT_OPTS` | The image's own flags (`-XX:+UseG1GC -XX:+UseContainerSupport -XX:MaxRAMPercentage=75.0`). Replace them only deliberately. |
+| `CMS_JVM_DEFAULT_OPTS` | The image's own flags (`-XX:+UseG1GC -XX:+UseContainerSupport -XX:MaxRAMPercentage=50.0`). Replace them only deliberately. |
 
 Setting `JAVA_TOOL_OPTIONS` in a compose file replaces everything the
 entrypoint assembled, including the repository path, and breaks the
 container. Use `CMS_JAVA_OPTS`. Never put a secret in either: the JVM echoes
 `JAVA_TOOL_OPTIONS` to stderr at every start.
+
+**How the memory is divided.** The JVM's heap may grow to half of the
+container's memory (`MaxRAMPercentage=50.0`) — of the machine's, when the
+container has no limit (`docker run --memory`, `mem_limit` in a compose
+file). It is a ceiling, not a reservation, and it is fixed when the JVM
+starts. The other half is for what the JVM takes beside its heap, for the
+file cache the search index and an embedded database live on, and for local
+services.
+
+To divide it otherwise, set the heap with `CMS_JAVA_OPTS`, which comes last
+and so wins: `-XX:MaxRAMPercentage=60.0`, or a fixed size such as `-Xmx3g`.
+
+**Memory for local services.** A package that runs a local service (see
+`documents/local-services.md`) runs it in this container beside the JVM.
+Nothing has to be set for it: each node works out what its local services
+may take from what the JVM leaves — the container's memory, less the maximum
+heap and a quarter of it again (at least 384 MB) — and a service is given no
+more work than fits that. With the default heap:
+
+| Container | Heap | Local services | Documents at a time |
+|---|---|---|---|
+| 2 GB | 1 GB | 0.6 GB | 1 |
+| 4 GB | 2 GB | 1.5 GB | 10 |
+| 8 GB | 4 GB | 3 GB | 25 |
+
+| Env var | Purpose |
+|---|---|
+| `CMS_LOCAL_SERVICES_MEMORY` | What the local services of this node may take together, instead of the figure worked out: a number of bytes, or with a suffix (`1536m`, `2g`). Size the heap and the container to match. |
+
+The Dashboard of the `system` workspace shows the figures of each node on
+the *Document editor* card.
+
+**Process 1.** The image runs [tini](https://github.com/krallin/tini) as the
+container's first process, with `entrypoint.sh` and the JVM under it. A
+process whose parent ends is handed to process 1, which must reap it when it
+exits; tini does, the JVM would not.
 
 ## Volumes
 
@@ -376,7 +412,9 @@ standard input and output, so they work the same way through
    nodes are stopped.
 
 5. **Start the nodes again:** one node first, and when you can sign in
-   through it, the others.
+   through it, the others, one at a time, each after the log of the one
+   before shows that it is up (see *Starting and restarting nodes* in
+   [`documents/clustering.md`](../documents/clustering.md)).
 
    ```bash
    docker compose start cms
@@ -663,6 +701,11 @@ a report:
   stamp `IMAGE_CREATED` fresh on every build, the update step names it, and
   `--pull` refreshes the base image as well. A plain `docker build` that omits
   `IMAGE_CREATED` may reuse the cached step; pass `--no-cache` then.
+- The image has no `curl`, `wget` or `gnupg`. The base image carries them to
+  fetch and verify the JDK; the build removes them, together with the
+  libraries only they needed (krb5, sqlite3, rtmpdump, cyrus-sasl2, ...), so
+  those packages no longer appear in a scan. To call the server from inside
+  the container, use a tool from the host or from another container.
 - A finding against a Maven package points at a JAR under `/opt/felix/bundle`,
   possibly one shaded inside another. Compare the version shipped with the
   advisory's own affected range before acting: a scanner's range can be wider.

@@ -35,7 +35,8 @@ import org.mintjams.rt.cms.internal.pkg.PackageSource;
 /**
  * The ZIP holds only what a package may hold, at well-formed paths, and holds
  * something to install. Files under {@code images/} must be images; whether
- * the manifest refers to them is the images check's business.
+ * the manifest refers to them is the images check's business. A license text
+ * ({@code LICENSE.md} at the top) is kept within a size limit.
  */
 public final class LayoutCheck implements PackageCheck {
 
@@ -79,6 +80,13 @@ public final class LayoutCheck implements PackageCheck {
 				}
 				continue;
 			}
+			if (name.equals(PackageSource.LICENSE_ENTRY)) {
+				if (entry.getSize() > PackageSource.LICENSE_SIZE_LIMIT) {
+					findings.add(Finding.error("layout.license",
+							"The license text is larger than " + (PackageSource.LICENSE_SIZE_LIMIT / 1024L) + " KiB: " + name, name));
+				}
+				continue;
+			}
 			if (name.startsWith(PackageSource.PROVISIONING_PREFIX)) {
 				String rest = name.substring(PackageSource.PROVISIONING_PREFIX.length());
 				if (rest.indexOf('/') >= 0) {
@@ -91,7 +99,7 @@ public final class LayoutCheck implements PackageCheck {
 				continue;
 			}
 			findings.add(Finding.error("layout.unexpected",
-					"The entry is outside package.yml, deploy/, provisioning/ and images/: " + name, name));
+					"The entry is outside package.yml, LICENSE.md, deploy/, provisioning/ and images/: " + name, name));
 		}
 
 		if (contents.getDeployFileCount() == 0 && contents.getProvisioning().isEmpty()) {

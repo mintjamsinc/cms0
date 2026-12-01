@@ -33,7 +33,8 @@ import { deleteContentItems, type DeleteJobHandle, type DeleteJobProgress } from
 import { NEW_FILE_TYPES, withExtension, type NewFileType } from './lib/new-file-types.js';
 import type { JobStatus, TopicMessageEvent } from './graphql/types.js';
 import { notificationStore, notificationActions, type Notification, type NotificationText } from './stores/notification-store.js';
-import { NOTIFICATIONS_TOPIC, toNotice, type Notice } from './lib/notifications.js';
+import { NOTIFICATIONS_TOPIC, toNotice, isExpired, type Notice, type NoticeAction } from './lib/notifications.js';
+import { playNoticeSound } from './lib/notice-sound.js';
 import type { WebtopNotice } from './services/notice-service-graphql.js';
 
 // Re-export GraphQL, services, stores, realtime, utilities, and composables for external use
@@ -78,6 +79,8 @@ let popupIframeEscHandler: ((e: KeyboardEvent) => void) | null = null;
 // How long a toast stays, and how many stack at the corner at once.
 const TOAST_MS = 8000;
 const MAX_TOASTS = 4;
+// The longest a persistent toast (an incoming call) stays, whatever its `until` says.
+const PERSISTENT_TOAST_MAX_MS = 120000;
 // How long after the last change to the user's notice list it is read again.
 const NOTICE_RELOAD_MS = 250;
 // How long after the last node event under apps/ the app list is re-read:
@@ -86,6 +89,13 @@ const APPS_RELOAD_DEBOUNCE_MS = 1000;
 // The notices the shell has seen in the store, so that a toast is shown for
 // each one that is new, wherever it came from. Module scope: not reactive.
 let knownNoticeIDs = new Set<string>();
+
+/** A notice from the topic, which anyone signed in may publish to: it neither stays nor plays a sound. */
+function fromTopic(notice: Notice | null): Notice | null {
+	if (!notice) return null;
+	const { persistent, sound, ...rest } = notice;
+	return rest;
+}
 
 // Desktop widgets. z-index bands: placements on the desktop layer sit between
 // the icons and #window-layer (z-index 200 in style.css), pinned ones above it;
@@ -185,8 +195,11 @@ const WtDesktop = {
 			_notificationUnsub: null as null | (() => void),
 			_notificationTopicUnwatch: null as null | (() => void),
 			_noticeFolderUnwatch: null as null | (() => void),
+			_noticeStreamUnwatch: null as null | (() => void),
 			_noticeReloadTimer: null as any,
 			_toastTimers: {} as Record<string, any>,
+			// How to stop the sound of each toast that plays one.
+			_toastSounds: {} as Record<string, () => void>,
 			// Session save overlay
 			showSaveSessionOverlay: false,
 			sessionNameInput: '',
@@ -1651,10 +1664,16 @@ const WtDesktop = {
 				console.warn('[Webtop] Notices cannot be watched:', e);
 			}
 			// What is there already goes to the center without a toast: the
-			// store is subscribed, and so the toasts begin, only after it.
+			// store is subscribed, and so the toasts begin, only after it —
+			// except a notice that asks for an answer now (persistent, its time
+			// not up, unread: a call ringing while this desktop opened), which
+			// is raised as it would have been, with its sound.
 			await vm.loadNotices();
 			mirror(notificationStore.state);
 			knownNoticeIDs = new Set(notificationStore.state.notifications.map((n) => n.id));
+			for (const n of (notificationStore.state.notifications as Notification[]).slice().reverse()) {
+				if (!n.read && n.data?.persistent && !isExpired(n.data || {})) vm.showToast(n.id);
+			}
 			vm._notificationUnsub = notificationStore.subscribe((state) => {
 				mirror(state);
 				// A toast for each notice that is new and unread — one kept
@@ -1663,17 +1682,29 @@ const WtDesktop = {
 				// superseded) goes with it. A notice already read when it
 				// arrives was read on another desktop: no toast.
 				const alive = new Set(state.notifications.map((n) => n.id));
-				const fresh = state.notifications.filter((n) => !knownNoticeIDs.has(n.id) && !n.read).reverse();
+				const fresh = state.notifications.filter((n) => !knownNoticeIDs.has(n.id) && !n.read && !isExpired(n.data || {})).reverse();
 				knownNoticeIDs = alive;
 				for (const id of vm.toastIDs.slice()) {
 					if (!alive.has(id)) vm.dismissToast(id);
 				}
 				for (const n of fresh) vm.showToast(n.id);
 			});
+			// The event stream tells of a change only while it is open: what
+			// changed while it was lost (the network gone for a moment, the
+			// computer asleep, the server restarted) is never told. So the list
+			// is read again each time the stream is back — a call that began to
+			// ring meanwhile is raised then, for the time it still rings.
+			try {
+				vm._noticeStreamUnwatch = window.Webtop.api.eventHub.watchReconnect(() => vm.scheduleNoticeReload());
+			} catch (e) {
+				console.warn('[Webtop] The event stream cannot be followed:', e);
+			}
 			try {
 				vm._notificationTopicUnwatch = window.Webtop.api.eventHub.watchTopic(
 					NOTIFICATIONS_TOPIC,
-					(event: TopicMessageEvent) => vm.receiveNotice(toNotice(event.payload)),
+					// Anyone signed in may publish here: such a notice neither stays nor
+					// plays a sound (see lib/notifications.ts).
+					(event: TopicMessageEvent) => vm.receiveNotice(fromTopic(toNotice(event.payload))),
 				);
 			} catch (e) {
 				console.warn('[Webtop] Notifications cannot be watched:', e);
@@ -1693,6 +1724,10 @@ const WtDesktop = {
 				try { vm._noticeFolderUnwatch(); } catch { /* ignore */ }
 				vm._noticeFolderUnwatch = null;
 			}
+			if (vm._noticeStreamUnwatch) {
+				try { vm._noticeStreamUnwatch(); } catch { /* ignore */ }
+				vm._noticeStreamUnwatch = null;
+			}
 			if (vm._noticeReloadTimer) {
 				clearTimeout(vm._noticeReloadTimer);
 				vm._noticeReloadTimer = null;
@@ -1701,6 +1736,8 @@ const WtDesktop = {
 				clearTimeout(vm._toastTimers[id]);
 			}
 			vm._toastTimers = {};
+			for (const stop of Object.values(vm._toastSounds) as (() => void)[]) stop();
+			vm._toastSounds = {};
 			vm.toastIDs = [];
 		},
 		/** The list changed somewhere: read it again, once, when the changes stop coming. */
@@ -1800,24 +1837,50 @@ const WtDesktop = {
 			const value = typeof key === 'string' ? key : '';
 			if (vm.instanceContext[instance.id] === value) return;
 			vm.instanceContext = { ...vm.instanceContext, [instance.id]: value };
+			// A toast about what the reader now looks at has done its work.
+			if (value && vm.isContextActive(value)) {
+				for (const n of vm.toastNotifications() as Notification[]) {
+					if (n.data?.context === value) vm.dismissToast(n.id);
+				}
+			}
 		},
 
 		// --- toasts ------------------------------------------------------------
 
+		/**
+		 * Shows the notice as a toast for a few seconds — or, for a persistent
+		 * one, until its `until` (at most PERSISTENT_TOAST_MAX_MS), or until it
+		 * is read, dismissed or taken back — and plays its sound.
+		 */
 		showToast(id: string) {
 			const vm = this;
-			// Only so many at once: the oldest makes room.
+			const n = (notificationStore.state.notifications as Notification[]).find((x) => x.id === id);
+			const persistent = !!n?.data?.persistent;
+			// Only so many at once: the oldest makes room, a persistent one last.
 			while (vm.toastIDs.length >= MAX_TOASTS) {
-				vm.dismissToast(vm.toastIDs[0]);
+				const all = notificationStore.state.notifications as Notification[];
+				const passing = (vm.toastIDs as string[]).find((t) => !all.find((x) => x.id === t)?.data?.persistent);
+				vm.dismissToast(passing ?? vm.toastIDs[0]);
 			}
 			vm.toastIDs = [...vm.toastIDs, id];
-			vm._toastTimers[id] = setTimeout(() => vm.dismissToast(id), TOAST_MS);
+			let ms = TOAST_MS;
+			if (persistent) {
+				const until = typeof n?.data?.until === 'string' ? Date.parse(n.data.until) - Date.now() : PERSISTENT_TOAST_MAX_MS;
+				ms = Math.max(0, Math.min(until, PERSISTENT_TOAST_MAX_MS));
+			}
+			vm._toastTimers[id] = setTimeout(() => vm.dismissToast(id), ms);
+			const sound = n?.data?.sound;
+			if (sound === 'chime' || sound === 'ring') vm._toastSounds[id] = playNoticeSound(sound);
 		},
 		dismissToast(id: string) {
 			const vm = this;
 			if (vm._toastTimers[id]) {
 				clearTimeout(vm._toastTimers[id]);
 				delete vm._toastTimers[id];
+			}
+			if (vm._toastSounds[id]) {
+				vm._toastSounds[id]();
+				delete vm._toastSounds[id];
 			}
 			if (vm.toastIDs.indexOf(id) !== -1) {
 				vm.toastIDs = vm.toastIDs.filter((x: string) => x !== id);
@@ -1908,6 +1971,29 @@ const WtDesktop = {
 			// are posted to the app's window, which a Proxy cannot be.
 			const options = JSON.parse(JSON.stringify(n.data?.options || {}));
 			vm.openAppWithOptions({ appId: app.id, options });
+		},
+		/** The buttons of a notice, while its time is not up. */
+		noticeActions(n: Notification): NoticeAction[] {
+			const actions = n.data?.actions;
+			if (!Array.isArray(actions) || !actions.length || isExpired(n.data || {})) return [];
+			return actions as NoticeAction[];
+		},
+		/** A button of a notice: opens its app with the button's launch options, and counts the notice as read. */
+		runNoticeAction(n: Notification, action: NoticeAction) {
+			const vm = this;
+			if (n.remote && !n.read) {
+				window.Webtop.api.notices.markRead(n.id).catch((e: unknown) => console.warn('[Webtop] Notice not marked read:', e));
+			}
+			notificationActions.markAsRead(n.id);
+			vm.dismissToast(n.id);
+			vm.notificationCenterOpen = false;
+			const app = vm.noticeApp(n);
+			if (!app) return;
+			const options = JSON.parse(JSON.stringify(action.options || {}));
+			vm.openAppWithOptions({ appId: app.id, options });
+		},
+		noticeActionLabel(n: Notification, action: NoticeAction): string {
+			return this.resolveNoticeText(action.label, n.data?.app);
 		},
 		removeNotification(n: Notification) {
 			if (n.remote) {

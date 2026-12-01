@@ -80,7 +80,8 @@ public final class SecretsWatcher implements Closeable {
 	/** The lease that serializes the writers of a cluster. */
 	public static final String LEASE_NAME = "secrets-encryption";
 
-	private static final long LEASE_TTL_MILLIS = 30_000L;
+	/** How long a node that died while writing keeps the other nodes from writing: the shortest a lease lasts. */
+	private static final long LEASE_TTL_MILLIS = 90_000L;
 
 	private static final String SYSTEM_WORKSPACE = "system";
 

@@ -222,6 +222,7 @@ scalars:
 | `SessionAPI`, `SearchIndexAPI`, `MetadataAPI`, `MimeTypeAPI`, `CryptoAPI`, `EventAdminAPI`, `ClusterAPI` (`cluster`) | repository, search and platform services |
 | `SecretsAPI` | `get(key)`, `has(key)`, `resolve(text)`: the workspace's secrets in `/etc/security/secrets.yml`, read-only (`documents/workspace-secrets.md`) |
 | `ProcessAPI`, `IntegrationAPI`, `PackageAPI` | the workspace's process engine, integration engine and packages |
+| `LocalServiceAPI` | `getUrl(name)`, `isEnabled(name)`: where a local service listens on this node (`http://host:port`), null when it is not enabled here (`documents/local-services.md`) |
 | `Connections` | tokens of the caller's linked accounts (`documents/linked-accounts.md`) |
 
 There is no `WebAPI`, request or response: a resolver answers GraphQL, not

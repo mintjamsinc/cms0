@@ -10,7 +10,7 @@
  */
 
 import type { GraphQLClient } from '../graphql/client.js';
-import type { NoticeText } from '../lib/notifications.js';
+import type { NoticeAction, NoticeSound, NoticeText } from '../lib/notifications.js';
 
 /** A notice as the server keeps it; the texts are resolved for the reader by the shell. */
 export interface WebtopNotice {
@@ -23,12 +23,19 @@ export interface WebtopNotice {
 	options: Record<string, unknown> | null;
 	context: string | null;
 	key: string | null;
+	/** Buttons that open the app with launch options of their own. */
+	actions: NoticeAction[] | null;
+	/** Past this time (ISO 8601) the toast goes and the buttons are no longer offered. */
+	until: string | null;
+	/** Whether the toast stays until `until`, or until the notice is read or taken back. */
+	persistent: boolean;
+	sound: NoticeSound | null;
 	read: boolean;
 	/** When it was published (ISO 8601). */
 	at: string;
 }
 
-const NOTICE_FIELDS = 'id title body app icon options context key read at';
+const NOTICE_FIELDS = 'id title body app icon options context key actions until persistent sound read at';
 
 export class NoticeServiceGraphQL {
 	#client: GraphQLClient;

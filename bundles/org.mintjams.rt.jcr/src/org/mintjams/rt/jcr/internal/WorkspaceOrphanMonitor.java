@@ -179,7 +179,7 @@ public class WorkspaceOrphanMonitor implements Closeable, Adaptable {
 					// One scan per cluster covers all nodes; skipping a run on
 					// the other nodes avoids duplicate orphan warnings.
 					ClusterController.Lease lease = adaptTo(ClusterController.class)
-							.tryLock("orphan-monitor", 600000L);
+							.tryLock("orphan-monitor", ClusterController.LEASE_TTL_MILLIS);
 					if (lease == null) {
 						continue;
 					}

@@ -80,6 +80,11 @@ isolated behind `org.mintjams.rt.jcr.internal.sql.DatabaseDialect`:
   skip a `jcr_files` row locked by a concurrent user transaction —
   the row stays marked deleted and is cleaned on a later run — instead
   of failing its whole pass.
+- **Index builds.** Whether an index can be built while its table goes
+  on being written, and what an interrupted build of that kind leaves
+  behind, differs per product (`DatabaseDialect.buildIndexOnline()`,
+  `getUnfinishedIndexes()`, `dropUnfinishedIndex()`); see *Database
+  schema at start*.
 
 The dialect is selected from the configured JDBC URL. Adding another
 database means implementing `DatabaseDialect` and registering it in
@@ -91,6 +96,78 @@ discoverable through `java.sql.DriverManager`, so when
 `SimpleDriverDataSource` built around the driver instance directly. The
 bundle declares `DynamicImport-Package: org.postgresql,org.postgresql.*`
 so the driver class resolves when its bundle is installed.
+
+### Database schema at start
+
+Every node, at every start, makes sure the workspace's database has the
+tables, indexes and columns this version uses (`workspace-prepare.sql`,
+and `cluster/workspace-cluster-prepare.sql` for the cluster's own
+tables). The other nodes are at work on that database meanwhile, so
+`org.mintjams.rt.jcr.internal.SchemaScript` runs the scripts by two
+rules:
+
+- **Only what is missing is created.** Each statement is checked against
+  the database first, and one whose table, index or column is already
+  there is not run. An ordinary start runs none of them and locks no
+  table. (Run as written they would: stating an index that already exists
+  still locks its table against writes.)
+- **One statement, one transaction.** A statement that does run — at the
+  first start after an upgrade that adds an index or a column — is
+  committed by itself, so the starting node holds one table at a time.
+
+When statements were run, the log says so:
+`Updated the database schema of the workspace '<name>' (<n> statements).`
+(`Updated the cluster tables of the workspace …` for the cluster's own).
+
+How long a statement that is run may take depends on whom it holds off
+meanwhile:
+
+- **On a standalone server** nobody else uses the database, and a
+  statement is given whatever time it needs. The first start after an
+  upgrade that adds an index to a large table lasts as long as building
+  the index does.
+- **In a cluster, an index is built while the table goes on being
+  written** (on PostgreSQL; `DatabaseDialect.buildIndexOnline()`), and is
+  likewise given whatever time that needs: the node that is starting
+  waits, the others go on reading and writing the table. A build of this
+  kind does not undo itself when it is cut short — the node is stopped,
+  the statement fails — and leaves an index that is listed but that no
+  query uses. The next start finds it, removes it and builds it again
+  (`Removing the index '<name>' of the workspace '<name>', which an
+  earlier build left unfinished.`). An index another node is building at
+  that moment is waited for instead (`Waiting for the index '<name>' of
+  the workspace '<name>', which another node is building.`). H2 in server
+  mode has no such build: there the index is built in the ordinary way,
+  without a time limit, and writes to the table are held off until it is
+  there.
+- **In a cluster, every other statement** — adding a column, dropping an
+  index — takes its table only for an instant, but first waits for the
+  transactions that are writing the table, and holds off those that come
+  after it meanwhile. It is given 30 seconds. When that is not enough the
+  node does not start, and the log names the statement
+  (`The database schema could not be updated (ALTER TABLE …)` under
+  `JCR repository service could not be started.`); restart that node
+  alone (see *When a node does not come up*).
+
+While a statement without a time limit runs, the log says every 30
+seconds that the start is still at it:
+`Still updating the database schema of the workspace '<name>' after <n>
+seconds: CREATE INDEX …`.
+
+(The scripts used to run whole, in one transaction, at every start, and
+kept a lock on every table they name until the end. A running node that
+wrote two of those tables in another order than the script names them
+could deadlock with the node that was starting, and the database ended
+one of the two: the start failed with `deadlock detected`, or a request
+on the running node did. Every statement was also given 30 seconds, so
+on PostgreSQL a start that had to add an index to a table too large to
+index in that time failed, however often it was tried.)
+
+A script is written in the forms `SchemaScript` tells apart —
+`CREATE TABLE IF NOT EXISTS`, `CREATE [UNIQUE] INDEX IF NOT EXISTS … ON`,
+`ALTER TABLE … ADD COLUMN IF NOT EXISTS`, `DROP TABLE IF EXISTS`,
+`DROP INDEX IF EXISTS` (of an index on a table the script creates).
+Anything else is run, and takes its locks, at every start.
 
 ### Blob store
 
@@ -107,6 +184,50 @@ caller; `getPath` is specified to allow a locally cached copy.
 Blob identifiers are random UUIDs and never reused, so concurrent
 writers on different nodes never contend for the same blob.
 
+**Replaced and removed content is kept for five minutes.** A binary value
+that is replaced or removed is only marked deleted in `jcr_files` by the
+transaction (`is_deleted`, with the time in `deleted_at`); the blob and
+the row are removed afterwards by `WorkspaceCleaner`. On a standalone
+server that happens at once. In a cluster it happens five minutes later,
+because the other nodes read by the values they have cached until the
+commit reaches them (see *Sticky sessions*): a node that is behind —
+busy, or just started — still names the old blob, and must find it. It
+then reads the previous content, as it reads the previous value of every
+other property, instead of failing. Storage therefore holds the previous
+content of what was written in the last five minutes; a file saved every
+30 seconds keeps about ten of its earlier versions there at a time. A
+value that names a blob removed longer ago than that — a node more than
+five minutes behind — fails to read with "The stored file no longer
+exists".
+
+The `deleted_at` column is added to a workspace created before it existed
+when the workspace is next opened (see *Database schema at start*). Rows
+marked before that carry no time and are removed on the next run.
+
+**The daily sweep.** A blob is written before the row that names it is
+committed, so a transaction that is rolled back, or a node that dies in
+between, leaves a blob no row names. `WorkspaceGarbageCollection` walks
+the store once a day and removes those that are older than a day (a
+younger one may belong to a transaction that is still open); the same run
+purges the old commit markers and journal entries (see *Retention* under
+*Cluster journal*). When the sweep last ran to its end is recorded in the
+workspace's database (`jcr_maintenance`), so the schedule is one for all
+the nodes of a cluster and survives restarts:
+
+- A run is due 24 hours after the last one that ran to its end — and at
+  once on a workspace that has no record, which is every workspace when
+  this first reaches it.
+- A node leaves a due run alone for its first 5 minutes, so that it does
+  not compete with the start.
+- Only one node runs it at a time (the `blob-garbage-collection` lease,
+  extended while the run lasts). A node that finds the lease taken, or
+  whose run failed, looks again an hour later.
+- A run cut short by a shutdown is not recorded, and is made up for 5
+  minutes after the next start.
+
+(The schedule used to be held in memory — the first run 24 hours after a
+start — so a server restarted more often than once a day never swept.)
+
 ### Cluster controller
 
 `org.mintjams.rt.jcr.internal.cluster.ClusterController` coordinates the
@@ -122,7 +243,12 @@ use):
   `owner_id`, `lock_expires`) that serialize the repository's own
   bootstrap and maintenance work across nodes. A lease names its owning
   node and an expiry, so a crashed node never blocks the cluster for
-  longer than the lease's time-to-live. Application locks do not live
+  longer than the lease's time-to-live. A node that is running keeps
+  what it holds: with every heartbeat it extends each lease it holds,
+  until the work under it is done. The time-to-live is thus how long a
+  node that died keeps a lease, not how long the work may take — a start
+  that builds an index for two hours holds `workspace-startup` for two
+  hours. Application locks do not live
   here — they are ordinary JCR locks (see
   `documents/resource-locks.md`).
 
@@ -132,18 +258,89 @@ once:
 | Lock | Held by | Purpose |
 |------|---------|---------|
 | `workspace-startup` | `JcrWorkspaceProvider.open()` | Schema creation, data migrations, default-node creation, orphan-node removal |
-| `blob-cleaner` | `WorkspaceCleaner` | Removing deleted blobs from shared storage |
-| `blob-garbage-collection` | `WorkspaceGarbageCollection` | Sweeping unreferenced blobs |
+| `blob-cleaner` | `WorkspaceCleaner` | Removing deleted blobs from shared storage, five minutes after they were marked (see *Blob store*) |
+| `blob-garbage-collection` | `WorkspaceGarbageCollection` | The daily sweep: unreferenced blobs, old commit markers and journal entries (see *Blob store*) |
 | `orphan-monitor` | `WorkspaceOrphanMonitor` | Orphan scan (avoids duplicate warnings) |
-| `content-deployment` | `Session#deploy` (CMS layer) | Content deployment at startup |
+| `content-deployment` | `Session#deploy`, `PackageInstaller` (CMS layer) | Content deployment at startup; installing and uninstalling a package |
+| `secrets-encryption` | `SecretsWatcher` (CMS layer, on the system workspace) | Encrypting the values of the secrets file (see `documents/secrets.md`) |
+
+A node that waits for `workspace-startup` (or another lease that is
+waited for) says so every 30 seconds, and names the holder:
+`Waiting for the cluster lock 'workspace-startup' on workspace '<name>',
+which cluster node '<id>' holds (<n> seconds).` It goes on as soon as the
+holder is done.
+
+**Work that has stopped does not hold the others up for good.** Every
+lease is taken with a time-to-live of 5 minutes (`secrets-encryption`:
+90 seconds, three heartbeats, which is the shortest a lease lasts) and
+with a watch on the work under it:
+
+- **The holder's process has died** (or the node no longer reaches the
+  database): no heartbeat extends the lease, and it runs out within
+  5 minutes. The next node takes it. Starting the dead node again takes
+  its own lease back at once.
+- **The holder runs, but the work has come to a standstill** — a read
+  that never returns, a wait nobody ends. At every heartbeat the node
+  looks at the thread that does the work. When that thread has done
+  nothing at all for 10 minutes (no processor time used, still at the
+  same place in the code), the node gives the lease up: it logs
+  `The work under the cluster lock '<name>' on workspace '<name>' has not
+  moved for <n> seconds. The lock is given up, so that the other nodes do
+  not wait for it.` with where the thread is, and the next node takes the
+  lease. The work is not interrupted, and nothing brings it to an end: a
+  node whose start stood still does not come up, a job that stood still
+  stays as it is, and the node is to be looked at and restarted. Should
+  the work come to life again before another node has taken the lease,
+  the lease is kept again
+  (`The work under the cluster lock … is moving again.`).
+- **The work is slow, but getting on.** Work that uses the processor or
+  moves on in the code is seen to be getting on, however long it lasts.
+  Work that waits for minutes without its thread doing anything says so
+  itself (`ClusterLeaseStore.Lease#progress`). The start does, while it
+  builds an index on a large table or waits for an index another node
+  builds: as long as a statement without a time limit runs (see *Database
+  schema at start*), it says every 30 seconds that it is getting on,
+  provided the database, asked through another connection, still shows
+  the statement being carried out. The lease is kept for as long as that
+  takes.
+
+What "the next node takes it" means depends on the lease. A node that
+waits for it (`workspace-startup`, `content-deployment`) goes on at once.
+The maintenance tasks do not wait: a node that finds the lease taken
+leaves the run alone and comes back to it when its own is next due —
+within seconds for `secrets-encryption`, at the next removal for
+`blob-cleaner`, an hour later for the two sweeps.
+
+A node that gave a lease up, or that could not reach the database for
+longer than the time-to-live, may find at a later heartbeat that another
+node holds the lease. It does not take it back, and logs
+`The cluster lock '<name>' on workspace '<name>' is no longer held by
+this node, while the work under it is still going on.` Two nodes are then
+at the same work at once, which the watch accepts in exchange for the
+other nodes getting on. The work under each lease bears it: the steps of
+a start create what is missing, and wait for an index another node is
+building; the maintenance tasks remove what nothing refers to any more,
+and removing it a second time does nothing; the secrets file is compared
+once more right before it is replaced; and two installations beside each
+other are what one node runs already when two are queued on it.
+
+(Leases used to run out at their time-to-live even while the holder was
+working: a start that lasted more than an hour let a second node begin
+its own start beside it. When a node died in the middle of a start or of
+an installation, the others waited an hour. And only the leases of a
+start were watched: a sweep or an installation that had come to a
+standstill kept its lease for as long as the node ran.)
 
 These leases are repository infrastructure, exposed to platform code as
 `org.mintjams.jcr.cluster.ClusterLeaseStore` (adapt a JCR session), and
-node-scoped: every holder is a per-JVM singleton (a scheduled
-maintenance thread or a startup step), so "one node at a time" is
-exactly the right granularity. They are not an application lock
-service — application work is guarded with ordinary JCR locks instead
-(see `documents/resource-locks.md`).
+node-scoped: a lease keeps the other nodes out, and does not serialize
+the threads of one node. Most holders are per-JVM singletons (a
+scheduled maintenance thread, a startup step). Where several threads of
+a node take the same lease at once — two package installations queued on
+it — they share it: the node holds the lease until the last of them is
+done, and it counts as standing still only when all of them do. They are
+not an application lock service — application work is guarded with
+ordinary JCR locks instead (see `documents/resource-locks.md`).
 
 In standalone mode the controller is a complete no-op: no tables, no
 threads, and every lease is granted immediately. The exclusive workspace
@@ -355,11 +552,20 @@ Replaying a remote transaction on a node:
    moved/removed subtrees, by path prefix — the journal carries only the
    subtree root) and marks the access control snapshot stale when the
    transaction affected entries,
-2. posts the same OSGi events a local commit would post — which is what
+2. updates the node's local search index, and
+3. posts the same OSGi events a local commit would post — which is what
    makes the existing event-driven layers (Camel route redeployment,
    workspace class loader reloads, CMS events, SSE/GraphQL
-   subscriptions) cluster-aware without any change of their own, and
-3. updates the node's local search index.
+   subscriptions) cluster-aware without any change of their own.
+
+The search index comes before the events, and all of it before the first
+of them: whoever is told of a change and then searches finds the index up
+to the whole transaction. The events go out in the order of the journal.
+An item that could not be indexed does not keep the events back (see
+*A transaction whose replay fails* below). The node that committed the
+transaction does the same two steps in the same order. (The events used
+to be posted first, item by item, each before its item was indexed: a
+receiver that searched at once could find the index a step behind.)
 
 Delivery semantics and operational notes:
 
@@ -371,6 +577,69 @@ Delivery semantics and operational notes:
   may be replayed once more — cache invalidation and index updates are
   idempotent; duplicate OSGi events are possible within that window
   only.
+- **Items that are gone by the time they are replayed.** A replay reads
+  what is committed now, which may be later than the transaction it
+  replays: a file that one transaction created and the next removed is
+  gone when the first is replayed. Such an item is treated as removed
+  (its entries leave the search index), and the rest of the transaction
+  is replayed as usual. To tell "gone" from "failed", the replay reads the
+  item from the database once more, past the node cache: the cache holds
+  an item until the transaction that removed it is itself replayed, which
+  comes later. (That second look used to be answered from the cache. The
+  item was taken for present, and the transaction failed:
+  `An error occurred while consuming the cluster journal.` with a
+  `PathNotFoundException`, a pause of 5 seconds in the replay and a second
+  run of the transaction — whenever another node created files and removed
+  them at once. The node that committed could fail in the same way on a
+  transaction that changed a property of a file removed right after it:
+  `An error occurred while writing the journal`, and what that transaction
+  had to add to the search index was lost.)
+- **A transaction whose replay fails.** The replay stops at it, logs
+  `An error occurred while consuming the cluster journal.` with the
+  cause, and comes back to it at the next read of the journal, a few
+  seconds later. That is right for trouble that passes. A transaction
+  that fails every time must not hold the node up, though: nothing
+  committed after it on the other nodes would reach this node's caches,
+  search index or events. So the third failure is the last. The node logs
+  `The transaction '<id>' of another cluster node could not be replayed on
+  workspace '<name>' in 3 attempts, and is passed over, so that the
+  transactions after it are replayed.` and goes on. The line ends with
+  what this node now lacks:
+  - *Its events were posted here; this node's search index lacks what the
+    message below names.* One or more items could not be written to the
+    search index (the message names how many, and the first). The other
+    items of the transaction were written, and its events were posted,
+    once. The entries come right when those items change again, or with a
+    rebuild of the index (`documents/search-index-rebuild.md`).
+  - *Its events were not all posted here, and this node's search index may
+    lack what it changed.* The journal entries could not be turned into
+    events. What follows such events on a node — reloading a route, a
+    script or a configuration that the transaction changed — did not
+    happen on this one; restart the node when it must.
+  - *Its journal could not be read: this node's node cache was emptied
+    instead …* Not even what the transaction touched could be told, so
+    the node dropped everything it had cached rather than serve something
+    out of date. Otherwise as the case before.
+
+  The node's caches are right in all three cases.
+
+  The node that committed a transaction posts its events and updates its
+  own search index in the same way, and follows the same rule: a failure
+  is logged as `An error occurred while writing the journal: <id>` and
+  tried again 5 seconds later, and the third failure ends with
+  `The transaction '<id>' that this node committed could not be applied on
+  workspace '<name>' in 3 attempts, and is passed over, so that the
+  transactions after it are applied.` and one of the first two endings
+  above. This holds for a standalone node as well. The node's caches do
+  not depend on it: they are brought up to a transaction by the commit
+  itself.
+
+  (A transaction that failed every time used to be replayed again every
+  few seconds for good, with the same line in the log each time and the
+  replay standing still behind it. The node that had committed a
+  transaction gave it up at the first failure. And on either, one item
+  that could not be indexed ended the transaction there: the items after
+  it were not indexed and their events not posted.)
 - **Clock synchronization.** The stability window compares the marker's
   origin-node timestamp with the local clock; run the cluster nodes with
   NTP-synchronized clocks (standard practice).
@@ -383,7 +652,9 @@ Delivery semantics and operational notes:
   the markers, so that no marker outlives the entries of its
   transaction — in batches of 10,000, each in its own transaction. This
   applies to a standalone node as well, where an entry is read only when
-  its transaction commits.
+  its transaction commits. The run is the daily sweep described under
+  *Blob store*: once every 24 hours for the whole cluster, whichever
+  nodes were restarted meanwhile.
 - **Lag.** After a commit that wrote a marker, the committing node sends
   every connected node a **wake-up** (workspace name only, no content),
   and their poller reads the journal at once — but never sooner than the
@@ -444,7 +715,7 @@ Four things travel on the connections:
 | wake-up | After a commit that wrote a journal marker: "read this workspace's journal now" (see *Lag* above). Wake-ups for the same workspace that pile up while one is being sent go out as one. |
 | signal | A notification that is not a repository write (below). |
 | table write | A change of the replicated table (below). |
-| request / answer | A synchronous call to one node, used to forward subscription changes (below). |
+| request / answer | A synchronous call to one node, used to forward subscription changes (below) and to pass a request of a local service's session to the node that holds it ([local-services.md](local-services.md#sessions-in-a-cluster)). A node answers up to 16 requests at a time. |
 
 #### Signals
 
@@ -518,6 +789,10 @@ code uses). It holds:
 - **The owners of the subscription streams** (below).
 - **Each node's view of its connections**, refreshed every 10 seconds, for
   the Dashboard.
+- **The holders of the sessions of local services**
+  (`local-service-sessions`): which node holds the WebSocket of a session,
+  so that the session's other requests reach it
+  ([local-services.md](local-services.md#sessions-in-a-cluster)).
 - **What the Dashboard cards show** (`dashboard/cards`), with which node
   makes the shared cards (`dashboard/owner`), which cards are looked at on
   each node (`dashboard/watchers`) and each node's part of the cards that
@@ -566,11 +841,20 @@ with an external session store:
   this travels with the request (the authentication token is a cookie).
 - **Reading back what another node wrote.** The node cache is invalidated by
   the journal (a wake-up away), so a read on another node right after a write
-  can still see the old value for that long. A client that re-reads on a
-  signal and finds an older state than the signal announced should read
-  again after a short pause.
+  can still see the old value for that long. That includes a file's
+  content: what was replaced stays in storage for five minutes (see *Blob
+  store*), so the old size and the old bytes are what such a read gets. A
+  client that re-reads on a signal and finds an older state than the signal
+  announced should read again after a short pause.
 
 Routing a user to one node closes both. It is a choice, not a requirement.
+That holds for a *local service* that keeps state between a browser's
+requests, too, when it declares what names its sessions, as a document
+editor does: each node runs its own instance, and a request that reaches
+another node than the one holding the session is passed to it (see
+[local-services.md](local-services.md#sessions-in-a-cluster)). Only a
+service that keeps state and declares nothing needs `/bin/proxy.cgi/` routed
+stickily.
 
 One more thing to know when running without sticky routing: the table is
 only shared over the cluster connections. While a node's connection to
@@ -717,8 +1001,10 @@ directory; the other nodes' are left to them.
 
 > **First boot:** generation is a "create if missing" check, so on a
 > completely empty shared directory, start a single node first and bring
-> up the others after it has finished generating. Subsequent concurrent
-> starts are unproblematic.
+> up the others after it has finished generating. The files are not
+> generated again at later starts; the nodes are still started one at a
+> time, as described under
+> [Starting and restarting nodes](#starting-and-restarting-nodes).
 
 ### Content deployment (`<workspace>/etc/jcr/deploy`, `provisioning`)
 
@@ -741,6 +1027,83 @@ and the others find the record current. Nodes started from different images
 would take turns bringing the assets to their own image's state: upgrade by
 stopping every node and starting them all on the new image.
 
+## Starting and restarting nodes
+
+**Start the nodes one at a time, following each node's log, and start the
+next node only after the log shows that this one is up.** This is the
+procedure whenever more than one node is to be started — the first start of
+a cluster, a start after every node was stopped (an upgrade, a restore) —
+and for restarting the nodes of a running cluster: node by node, each one
+back up before the next is stopped. Follow it whether or not anything is
+known to go wrong otherwise. A node does a good deal at start with what the
+nodes share — it checks every workspace database, joins the cluster, deploys
+content and starts each workspace's engines — and started one after the
+other, the nodes do not do it at the same moment, a start that fails is one
+node's and is seen at once, and the other nodes go on serving meanwhile.
+
+With the container image the log is the container's output
+(`docker compose logs -f <service>`).
+
+### The line that says a node is up
+
+A node is up when its log shows the sign-in endpoints, the last thing a
+starting node registers:
+
+```
+INFO: IdP servlets registered at: https://cms.example.org
+INFO:   Entity ID : https://cms.example.org/idp
+INFO:   SSO URL   : https://cms.example.org/idp/sso
+INFO:   Metadata  : https://cms.example.org/idp/metadata
+INFO:   Login     : https://cms.example.org/idp/login
+INFO:   Login API : https://cms.example.org/idp/api/login
+INFO:   Logout API: https://cms.example.org/idp/api/logout
+```
+
+**Wait for the `Logout API:` line** (the URLs are those of
+`CMS_PUBLIC_BASE_URL`). It is written after every workspace that runs on the
+node has been started, and from then on the node serves the Webtop and signs
+users in. Where a custom login page is configured, one more line,
+`Custom Login:`, follows it.
+
+The lines before it tell how far a start has come, in this order:
+
+| Line | What has happened |
+|------|-------------------|
+| `Cluster node '<id>' accepts cluster connections on … and is reached at …` | The cluster port is open (see *Cluster connections*). |
+| `Start the JCR workspace '<name>'.` … `JCR workspace '<name>' has been started.` | The repository has opened the workspace; `Cluster node '<id>' has joined the JCR workspace '<name>'.` stands between the two. Once per workspace. |
+| `Content update has started.` … `Content update is complete.` | The content deployment of a workspace has run (see *Content deployment*). Once per workspace that runs on the node. |
+| `Compiled GraphQL schema for workspace "<name>": …` | The workspace's engines are up: the GraphQL schema is compiled after the process engine and the routes have started. Once per workspace that runs on the node with its GraphQL engine switched on. |
+| `IdP servlets registered at:` … `Logout API:` | The node is up. |
+
+`Leaving the workspace stopped: <name>` names a workspace that is meant to
+be stopped; it is not a failure.
+
+### When a node does not come up
+
+If the `Logout API:` line does not appear, do not start the next node. Look
+in the log for one of these lines; the cause is in the stack trace below it.
+
+| Line | What it means |
+|------|---------------|
+| `JCR repository service could not be started.` | The repository did not open. The node's process keeps running but serves nothing. |
+| `CMS service could not be started.` | The repository opened, but the CMS on top of it did not start. |
+| `An error occurred while starting the workspace service: <name>` | That workspace did not start on this node; the node goes on and comes up without it. The Workspace Manager and the Dashboard show the workspace as failed on the node, with the reason. |
+| `Failed to register IdP servlets` | The built-in sign-in endpoints were not registered: nobody can sign in through this node. |
+| `The work under the cluster lock '<name>' on workspace '<name>' has not moved for <n> seconds.` | Work on this node has come to a standstill, at the place the lines below it show. For `workspace-startup` and `content-deployment` during a start, it is the start: the node has given the lease up, so the other nodes start all the same (see *Cluster controller*), and this node does not come up by itself. |
+
+Under the first of these lines,
+`The database schema could not be updated (<statement>)` means that the
+start had a table, an index or a column to add — the first start after an
+upgrade — and the statement failed. With `canceling statement` behind it,
+for a statement other than `CREATE INDEX`, it could not get at the table
+within 30 seconds, because a running node was writing it all that time.
+Restart the node: what a start left unfinished, the next one puts right
+(see *Database schema at start*).
+
+Put right what the cause names and restart **that node alone**; the other
+nodes need no restart. Go on to the next node once the restarted one shows
+the `Logout API:` line.
+
 ## Deployment checklist (Phase 1 + 2)
 
 1. Provision PostgreSQL with one database per workspace for JCR (and one
@@ -762,7 +1125,9 @@ stopping every node and starting them all on the new image.
    and write it into `etc/secrets.yml` in the clear: the first node
    reads it as it is and encrypts it in place (see *Secrets* above).
 5. Ensure all nodes share the identity files (see above); on first boot,
-   start one node alone first.
+   start one node alone first, and at every start bring the nodes up one
+   at a time, each after the log of the one before shows that it is up
+   (see *Starting and restarting nodes*).
 6. Enable `cluster.enabled` and give each node a unique `nodeId`
    (e.g. via `CMS_CLUSTER_NODE_ID`); keep node clocks NTP-synchronized.
    With the container image, `CMS_CLUSTER_ENABLED=true` does the former

@@ -42,7 +42,7 @@ generate correct redirect URLs.
 ```yaml
 services:
   cms:
-    image: mintjams/cms:0.3.1
+    image: mintjams/cms:0.4.0
     restart: unless-stopped
     environment:
       CMS_PUBLIC_BASE_URL: "http://localhost:8080"
@@ -98,6 +98,7 @@ To set the initial password explicitly instead, pass
 | `CMS_DB_HOST`, `CMS_DB_PORT`, `CMS_DB_USER`, `CMS_DB_PASSWORD` | cluster | The shared database the clustered configuration files point at. `CMS_DB_PASSWORD_FILE` reads the password from a file (a Docker secret) instead. See [`docker/README.md`](docker/README.md#configuration-values-from-the-environment). |
 | `CMS_SEARCH_INDEX_PATH` | no | Where this node keeps its search index. Defaults to `/data/index`. Node-local — never shared storage. |
 | `CMS_JAVA_OPTS` | no | Extra JVM flags (e.g. `-Xmx4g`), appended to the image's own. Set this rather than `JAVA_TOOL_OPTIONS`, which replaces what the entrypoint assembles. |
+| `CMS_LOCAL_SERVICES_MEMORY` | no | What the local services of this node (the document editor) may take together, e.g. `2g`. If unset, the node works it out from what the JVM leaves of the container's memory. See [`docker/README.md`](docker/README.md#jvm-options). |
 
 A configuration file can take a value from the environment with
 `${env.NAME}` (or `${env.NAME:-default}`), from a file with `NAME_FILE`, or
@@ -136,15 +137,54 @@ redirects lead to the wrong address.
 | Header | What the CMS takes from it |
 |---|---|
 | `X-Forwarded-Proto` | The scheme (`https`). |
-| `X-Forwarded-Host` | The host name, in place of `Host`. |
-| `X-Forwarded-Port` | The port. |
+| `X-Forwarded-Host` | The host and port, in place of `Host`. |
+| `X-Forwarded-Port` | The port. Not needed when `X-Forwarded-Host` carries it. |
 | `X-Forwarded-For` | The client address. |
 | `Forwarded` | All of the above, in the standard form. |
 
-The proxy has to pass `Host` as the client sent it and set `X-Forwarded-Proto`.
+The proxy has to pass `Host` exactly as the client sent it, port included,
+in both `Host` and `X-Forwarded-Host`, and set `X-Forwarded-Proto`. The
+scheme and `Host` the CMS then sees are its own address: pages that open
+something for the signed-in user (a document in the editor, a file in a
+desktop app) are accepted only when the browser's `Origin` is that address,
+and a desktop session's address is built from it. A default port written out
+(`:443`, `:80`) is left out before they are compared, so `$host:$server_port`
+or an `X-Forwarded-Port` of the port the browser used does no harm. What
+breaks it is nginx's `$host`, which drops the port: a site opened at
+`https://cms.example.org:7001` is seen as `https://cms.example.org`, and
+every such opening is answered 403 `Cross-origin requests are refused.`.
+nginx's `$http_host` is the `Host` the client sent, port included only when
+the client gave one:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name cms.example.org;
+    # ssl_certificate and ssl_certificate_key left out
+
+    # as large as the files that are uploaded or saved (nginx's default is 1 MB)
+    client_max_body_size 200m;
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_buffering off;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-Host $http_host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Port "";
+        proxy_set_header Forwarded "";
+    }
+}
+```
+
 These headers are trusted as they arrive, so the proxy should set or remove
-each of them itself instead of passing on what a client sent, and port 8080
-should be reachable only from the proxy.
+each of them itself instead of passing on what a client sent (the last two
+lines remove the ones this example does not set), and port 8080 should be
+reachable only from the proxy.
 
 #### Client certificates
 
@@ -172,7 +212,9 @@ Two things to get right at the proxy:
   goes on without a certificate.
 - **The port.** Once the filter is configured, it reports port 443 for every
   forwarded request unless the proxy sends `X-Forwarded-Port`. Send that
-  header when the CMS is published on another port.
+  header when the CMS is published on another port (in the example above,
+  `proxy_set_header X-Forwarded-Port $server_port;` in place of the line that
+  removes it).
 
 ### Zero-configuration SAML
 

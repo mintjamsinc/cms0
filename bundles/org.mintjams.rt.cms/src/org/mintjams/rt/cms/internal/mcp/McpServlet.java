@@ -205,7 +205,7 @@ public class McpServlet extends CmsServlet {
 		// what must not happen is another website acting through the cookie of a
 		// signed-in user. A bearer token has to be presented on purpose.
 		String origin = request.getHeader("Origin");
-		boolean crossOrigin = origin != null && !isOwnOrigin(request, origin);
+		boolean crossOrigin = origin != null && !Webs.isOwnHost(request, origin);
 		if (crossOrigin) {
 			// Credentials (cookies) are deliberately not allowed cross-origin.
 			response.setHeader("Access-Control-Allow-Origin", origin);
@@ -337,36 +337,6 @@ public class McpServlet extends CmsServlet {
 			return ((Saml2Credentials) credentials).getName();
 		}
 		return credentials.getClass().getSimpleName();
-	}
-
-	/**
-	 * Whether {@code origin} is the origin this request was addressed to. Only
-	 * host and port are compared: behind a TLS-terminating proxy the scheme the
-	 * servlet sees need not be the one the browser used.
-	 */
-	static boolean isOwnOrigin(HttpServletRequest request, String origin) {
-		String host = request.getHeader("Host");
-		if (host == null || host.isEmpty()) {
-			return false;
-		}
-		int p = origin.indexOf("://");
-		if (p == -1) {
-			return false;
-		}
-		String scheme = origin.substring(0, p);
-		String originHost = origin.substring(p + 3);
-		return stripDefaultPort(originHost, scheme).equalsIgnoreCase(stripDefaultPort(host, scheme));
-	}
-
-	/** {@code host[:port]} without the port when it is the default one for {@code scheme}. */
-	static String stripDefaultPort(String host, String scheme) {
-		if ("https".equalsIgnoreCase(scheme) && host.endsWith(":443")) {
-			return host.substring(0, host.length() - 4);
-		}
-		if ("http".equalsIgnoreCase(scheme) && host.endsWith(":80")) {
-			return host.substring(0, host.length() - 3);
-		}
-		return host;
 	}
 
 	/** Reads the body, or returns {@code null} when it exceeds {@link #MAX_BODY_BYTES}. */

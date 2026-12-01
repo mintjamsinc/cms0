@@ -87,6 +87,8 @@ import org.mintjams.rt.cms.internal.graphql.QueryExecutor;
 import org.mintjams.rt.cms.internal.graphql.ast.Field;
 import org.mintjams.rt.cms.internal.graphql.ast.SelectionSet;
 import org.mintjams.rt.cms.internal.job.JobNodes;
+import org.mintjams.rt.cms.internal.localservice.LocalServiceSupervisor;
+import org.mintjams.rt.cms.internal.localservice.LocalServices;
 import org.mintjams.rt.cms.internal.job.JobStatus;
 import org.mintjams.rt.cms.internal.job.archive.ArchiveJob;
 import org.mintjams.rt.cms.internal.job.archive.ImportArchiveJob;
@@ -182,6 +184,7 @@ public final class PlatformWiringContributor implements WiringContributor {
 				.sdl(loadSchema())
 				.domain("platform", "Content: files, folders and their properties, access control, locks, versions, the signed-in user, the cluster.")
 				.dataFetcher("Query", "cluster", (DataFetcher<Object>) PlatformWiringContributor::cluster)
+				.dataFetcher("Query", "localServices", (DataFetcher<Object>) PlatformWiringContributor::localServices)
 				.dataFetcher("Query", "node", (DataFetcher<Object>) PlatformWiringContributor::node)
 				.dataFetcher("Query", "children", (DataFetcher<Object>) PlatformWiringContributor::children)
 				.dataFetcher("Query", "references", (DataFetcher<Object>) PlatformWiringContributor::references)
@@ -302,6 +305,47 @@ public final class PlatformWiringContributor implements WiringContributor {
 		Session session = session(environment);
 		Map<String, Object> data = new ClusterQueryExecutor(session).executeClusterQuery(null);
 		return data.get("cluster");
+	}
+
+	/**
+	 * {@code Query.localServices} — the declared local services with the state
+	 * of those this node runs. Operational information, like the cluster:
+	 * administrators and service accounts only.
+	 */
+	private static Object localServices(DataFetchingEnvironment environment) throws Exception {
+		Session session = session(environment);
+		org.mintjams.jcr.Session jcrSession = Adaptables.getAdapter(session, org.mintjams.jcr.Session.class);
+		if (!jcrSession.isAdmin() && !jcrSession.isService()) {
+			throw new javax.jcr.AccessDeniedException("Local service information requires administrative privileges");
+		}
+		Map<String, Map<String, Object>> statuses = new HashMap<>();
+		for (Map<String, Object> status : LocalServiceSupervisor.getStatus()) {
+			statuses.put((String) status.get("service"), status);
+		}
+		List<Map<String, Object>> list = new ArrayList<>();
+		for (LocalServices.Service service : LocalServices.get().getDeclaredServices()) {
+			Map<String, Object> e = new LinkedHashMap<>();
+			e.put("name", service.getName());
+			e.put("address", service.getAuthority());
+			e.put("enabled", service.isEnabled());
+			e.put("declaredIn", service.getDeclaredIn());
+			e.put("settings", service.getSettingsPath());
+			Map<String, Object> status = (service.getProcess() == null) ? null : statuses.get(service.getName());
+			e.put("managed", service.getProcess() != null);
+			e.put("restarts", 0);
+			e.put("processes", Collections.emptyList());
+			if (status != null) {
+				for (String key : new String[] { "state", "since", "message", "pid", "startedAt", "restarts", "version",
+						"processes", "memoryLimit", "workers", "workerLimit" }) {
+					e.put(key, status.get(key));
+				}
+			} else if (service.getProcess() != null) {
+				// Declared, but the supervisor has not looked at it yet (it does every few seconds).
+				e.put("state", service.isEnabled() ? "STOPPED" : "DISABLED");
+			}
+			list.add(e);
+		}
+		return list;
 	}
 
 	/** {@code Query.node(path)} — one node mapped via {@link NodeMapper}, or null. */

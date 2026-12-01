@@ -133,7 +133,14 @@ public final class PackageInstaller {
 
 	/** The lease {@code Session.deploy()} takes, so an installation never runs during a deployment. */
 	private static final String LEASE_NAME = "content-deployment";
-	private static final long LEASE_TTL_MILLIS = 3600000L;
+	/**
+	 * How long a node that died in the middle of an installation keeps the
+	 * other nodes from installing and deploying. It is not a limit on the
+	 * installation: a node that is running keeps the lease for as long as the
+	 * installation lasts, and gives it up when the installation comes to a
+	 * standstill.
+	 */
+	private static final long LEASE_TTL_MILLIS = 5 * 60 * 1000L;
 
 	private final Session fSession;
 	private final List<PackageCheck> fChecks;
@@ -281,18 +288,24 @@ public final class PackageInstaller {
 
 			// 2. Place every file, streaming it from the ZIP and digesting it on
 			//    the way, so the record can tell later whether a file changed.
-			//    The images the manifest names go into the record folder on the
-			//    same pass; those of the previous version are dropped first.
+			//    The images the manifest names and the license text go into the
+			//    record folder on the same pass; those of the previous version
+			//    are dropped first.
 			checkCancelled(monitor);
 			monitor.phase(PHASE_PLACING);
 			PackageRecords records = new PackageRecords(fSession);
 			records.resetImages(manifest.getId());
+			records.resetLicense(manifest.getId());
 			Set<String> imageEntries = manifest.getImageEntries();
 			Map<String, String> files = new LinkedHashMap<>();
 			int[] counters = new int[2]; // created, updated
 			source.walk((entry, in) -> {
 				if (!entry.isDirectory() && imageEntries.contains(entry.getName())) {
 					records.writeImage(manifest.getId(), entry.getName(), in);
+					return;
+				}
+				if (!entry.isDirectory() && entry.getName().equals(PackageSource.LICENSE_ENTRY)) {
+					records.writeLicense(manifest.getId(), in);
 					return;
 				}
 				if (entry.isDirectory() || !entry.getName().startsWith(PackageSource.DEPLOY_PREFIX)

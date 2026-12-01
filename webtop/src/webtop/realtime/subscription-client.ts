@@ -37,6 +37,13 @@ export interface SubscriptionClientOptions {
 
   /** Called on connection error. */
   onError?: (error: Event) => void;
+
+  /**
+   * Called when a connection that was lost is back and every active operation
+   * was posted on it again. The events of the time in between were not
+   * delivered, and are not delivered now.
+   */
+  onResubscribe?: () => void;
 }
 
 interface ActiveOperation {
@@ -312,6 +319,10 @@ export class SubscriptionClient {
       }
       for (const operationId of [...this.#operations.keys()]) {
         await this.#postOperation(operationId);
+      }
+      // Lost again while posting: the next attempt tells.
+      if (this.isConnected) {
+        this.#options.onResubscribe?.();
       }
     } catch {
       this.#scheduleReconnect();

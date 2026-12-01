@@ -28,7 +28,7 @@
 			</div>
 		</div>
 
-		<div class="wt-find-replace-group">
+		<div v-if="!readOnly" class="wt-find-replace-group">
 			<label class="wt-find-replace-label">{{ text('replace', 'Replace') }}</label>
 			<div class="wt-find-replace-field">
 				<input type="text" class="wt" :value="replace"

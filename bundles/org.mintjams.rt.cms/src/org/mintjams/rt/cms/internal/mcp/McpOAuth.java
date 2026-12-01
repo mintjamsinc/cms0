@@ -47,7 +47,9 @@ import javax.servlet.http.HttpSession;
 import org.mintjams.cms.security.Encryptor;
 import org.mintjams.rt.cms.internal.CmsConfiguration;
 import org.mintjams.rt.cms.internal.CmsService;
+import org.mintjams.rt.cms.internal.security.auth.SealedTokens;
 import org.mintjams.rt.cms.internal.security.auth.saml2.Saml2Credentials;
+import org.mintjams.rt.cms.internal.web.Webs;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -78,7 +80,7 @@ import com.google.gson.JsonParser;
  *
  * <p>Nothing is stored for the flow itself. A client registration, an
  * authorization code and a refresh token are each a sealed value (see
- * {@link McpSealed}) that carries what it stands for, so any cluster node can
+ * {@link SealedTokens}) that carries what it stands for, so any cluster node can
  * honour what another node issued. The one thing kept in memory is the list of
  * authorization codes this node has redeemed in the last minute, to refuse a
  * second use; PKCE is what protects a code redeemed on another node.
@@ -144,10 +146,9 @@ final class McpOAuth {
 	}
 
 	static String origin(HttpServletRequest request) {
-		String host = request.getHeader("Host");
-		// A proxy may forward the Host with an explicit default port (host:443).
-		return request.getScheme() + "://"
-				+ McpServlet.stripDefaultPort((host != null) ? host : request.getServerName(), request.getScheme());
+		String own = Webs.getOwnOrigin(request);
+		// Without a Host header, the name the server answers on.
+		return (own != null) ? own : request.getScheme() + "://" + request.getServerName();
 	}
 
 	/** The {@code WWW-Authenticate} challenge that tells a client where to start. */
@@ -208,7 +209,7 @@ final class McpOAuth {
 		if (host == null || host.isEmpty()) {
 			host = request.getServerName();
 		}
-		return McpServlet.stripDefaultPort(host, request.getScheme());
+		return Webs.stripDefaultPort(host, request.getScheme());
 	}
 
 	// ---- registration ---------------------------------------------------------
@@ -272,7 +273,7 @@ final class McpOAuth {
 		payload.addProperty("iat", now);
 
 		JsonObject json = new JsonObject();
-		json.addProperty("client_id", McpSealed.seal(CmsService.getEncryptor(), CLIENT_PREFIX, CLIENT_TYPE, payload));
+		json.addProperty("client_id", SealedTokens.seal(CmsService.getEncryptor(), CLIENT_PREFIX, CLIENT_TYPE, payload));
 		json.addProperty("client_id_issued_at", now / 1000);
 		json.addProperty("client_name", name);
 		json.add("redirect_uris", uris);
@@ -401,14 +402,14 @@ final class McpOAuth {
 		String target = redirectTarget(redirectUri);
 		JsonObject payload = new JsonObject();
 		payload.addProperty("jti", randomHex(12));
-		McpSealed.putIdentity(payload, user);
+		SealedTokens.putIdentity(payload, user);
 		payload.addProperty("ws", fWorkspaceName);
 		payload.addProperty("cid", fingerprint(client.fId));
 		payload.addProperty("ru", redirectUri);
 		payload.addProperty("cc", codeChallenge);
 		payload.addProperty("gen", connection.getGeneration());
 		payload.addProperty("exp", now + CODE_TTL_MILLIS);
-		String code = McpSealed.seal(CmsService.getEncryptor(), CODE_PREFIX, CODE_TYPE, payload);
+		String code = SealedTokens.seal(CmsService.getEncryptor(), CODE_PREFIX, CODE_TYPE, payload);
 
 		try {
 			McpConnections.addClient(fWorkspaceName, user.getName(), connection.getGeneration(),
@@ -517,7 +518,7 @@ final class McpOAuth {
 		Encryptor encryptor = CmsService.getEncryptor();
 		long now = System.currentTimeMillis();
 
-		JsonObject code = McpSealed.open(encryptor, CODE_PREFIX, CODE_TYPE, request.getParameter("code"));
+		JsonObject code = SealedTokens.open(encryptor, CODE_PREFIX, CODE_TYPE, request.getParameter("code"));
 		String clientId = request.getParameter("client_id");
 		String verifier = request.getParameter("code_verifier");
 		// OAuth 2.1 no longer has the client repeat the redirect URI here; when it
@@ -534,7 +535,7 @@ final class McpOAuth {
 							code.get("cc").getAsString().getBytes(StandardCharsets.US_ASCII))) {
 				throw new IllegalArgumentException();
 			}
-			user = McpSealed.getIdentity(code);
+			user = SealedTokens.getIdentity(code);
 			generation = code.get("gen").getAsLong();
 
 			// A code is good for one token.
@@ -554,7 +555,7 @@ final class McpOAuth {
 		}
 
 		JsonObject refresh = new JsonObject();
-		McpSealed.putIdentity(refresh, user);
+		SealedTokens.putIdentity(refresh, user);
 		refresh.addProperty("ws", fWorkspaceName);
 		refresh.addProperty("cid", fingerprint(clientId));
 		refresh.addProperty("gen", generation);
@@ -562,13 +563,13 @@ final class McpOAuth {
 		refresh.addProperty("exp", now + fConfig.getRefreshTokenTtlSeconds() * 1000L);
 
 		sendTokens(response, user, connection, now, now,
-				McpSealed.seal(encryptor, REFRESH_PREFIX, REFRESH_TYPE, refresh));
+				SealedTokens.seal(encryptor, REFRESH_PREFIX, REFRESH_TYPE, refresh));
 	}
 
 	private void refresh(HttpServletRequest request, HttpServletResponse response) throws IOException {
 		long now = System.currentTimeMillis();
 
-		JsonObject refresh = McpSealed.open(CmsService.getEncryptor(), REFRESH_PREFIX, REFRESH_TYPE,
+		JsonObject refresh = SealedTokens.open(CmsService.getEncryptor(), REFRESH_PREFIX, REFRESH_TYPE,
 				request.getParameter("refresh_token"));
 		String clientId = request.getParameter("client_id");
 		Saml2Credentials user;
@@ -580,7 +581,7 @@ final class McpOAuth {
 					|| clientId == null || !fingerprint(clientId).equals(refresh.get("cid").getAsString())) {
 				throw new IllegalArgumentException();
 			}
-			user = McpSealed.getIdentity(refresh);
+			user = SealedTokens.getIdentity(refresh);
 			generation = refresh.get("gen").getAsLong();
 			authorizedAt = refresh.get("aat").getAsLong();
 			if (authorizedAt < fConfig.getTokensNotBeforeMillis()) {
@@ -672,7 +673,7 @@ final class McpOAuth {
 	}
 
 	private static Client openClient(String clientId) {
-		JsonObject payload = McpSealed.open(CmsService.getEncryptor(), CLIENT_PREFIX, CLIENT_TYPE, clientId);
+		JsonObject payload = SealedTokens.open(CmsService.getEncryptor(), CLIENT_PREFIX, CLIENT_TYPE, clientId);
 		if (payload == null) {
 			return null;
 		}
@@ -758,7 +759,7 @@ final class McpOAuth {
 			String pathA = (a.getPath() == null) ? "" : a.getPath().replaceAll("/+$", "");
 			return a.getScheme() != null && a.getScheme().equalsIgnoreCase(b.getScheme())
 					&& a.getRawAuthority() != null
-					&& McpServlet.stripDefaultPort(a.getRawAuthority(), a.getScheme()).equalsIgnoreCase(b.getRawAuthority())
+					&& Webs.stripDefaultPort(a.getRawAuthority(), a.getScheme()).equalsIgnoreCase(b.getRawAuthority())
 					&& pathA.equals(b.getPath());
 		} catch (Exception ex) {
 			return false;
@@ -782,7 +783,7 @@ final class McpOAuth {
 			return "same-origin".equals(fetchSite);
 		}
 		String origin = request.getHeader("Origin");
-		return origin == null || McpServlet.isOwnOrigin(request, origin);
+		return origin == null || Webs.isOwnHost(request, origin);
 	}
 
 	/**

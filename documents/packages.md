@@ -27,6 +27,7 @@ inspection and installation (see
 ```
 jp.example.blog-1.2.0.zip
 ├── package.yml                       the manifest (required, at the root)
+├── LICENSE.md                        the license text (optional, at the root)
 ├── deploy/                           files mirrored into the workspace
 │   └── usr/share/webtop/apps/blog/   → /usr/share/webtop/apps/blog/
 │       ├── app.yml
@@ -47,6 +48,19 @@ layout as the image seed (`docker/seed/assets/*/deploy/`) and the
 workspace's own `etc/jcr/deploy/`, so an application authored for either is
 packaged by zipping its `deploy/` and `provisioning/` folders together with
 a manifest. Nothing else may be in the ZIP; directory entries are ignored.
+
+**License text.** `LICENSE.md` at the root of the ZIP is the text a reader
+opens to see under which terms the package is distributed: the package's
+own license first, then, for each piece of third-party software the package
+ships, its name, copyright, license, where its source is, and the full text
+of its license. It is one UTF-8 Markdown file of at most 1 MiB, in English.
+It is not placed in the workspace: the installer keeps it in the
+installation record, and a portal shows it from there or from its catalog.
+The name is fixed (a `LICENSE` without the extension is refused as
+`layout.unexpected`). `LICENSE.md` was added in 0.4.0; a package that ships
+it states `requires.platform: ">=0.4.0"`, since an older platform refuses
+the entry as `layout.unexpected`. The manifest's `license` stays the short
+form a list shows (an SPDX identifier or a short text).
 
 Files are written with the MIME type the repository derives from the file
 name. Whatever the repository does with a file at that path — hot-deploying
@@ -87,6 +101,7 @@ locales:                         # optional, per language tag: title, descriptio
       main: images/main.ja.png
 requires:
   platform: ">=0.1.30"           # the running cms0 (optional)
+  workspace: system              # only the system workspace takes the package (optional)
   packages:                      # other packages that must be installed (optional)
     jp.example.commons: ">=1.0 <2"
 ```
@@ -140,6 +155,17 @@ or an empty constraint accepts every version. Versions compare as semantic
 versions: a missing component is zero, a pre-release precedes its release,
 and a build suffix (`+…`) is ignored.
 
+**A package for the system workspace only** states
+`requires.workspace: system`. It is for what serves the whole instance and
+must exist once — a local service every node runs, say — where a copy in
+each workspace would be a second one. Every other workspace refuses the
+package (`workspace.systemOnly`), an update or a reinstallation included;
+`system` is the only value there is. A package without the key goes into
+any workspace, the `system` workspace among them. The key was added in
+0.4.0: an older platform does not know it and would install the package
+anywhere, so a package that states it should also state
+`requires.platform: ">=0.4.0"`.
+
 ### What belongs in a package, and what does not
 
 An upgrade **replaces** the files of the previous version and **removes**
@@ -153,6 +179,22 @@ existing, edited file is left alone.
 | --- | --- | --- |
 | The application itself (UI, scripts, routes, processes, classes) | `deploy/` | replaced; files no longer shipped are removed |
 | Folders, ACLs, service accounts, namespaces, settings a user edits | `provisioning/` | re-applied; existing items are kept as they are |
+
+An app of a package can also bring things the platform takes up from its
+`app.yml`. The installer has no step for them: placing the app is what
+installs them, and removing it is what takes them away.
+
+| Declared under `extensions` | What it adds | Documented in |
+| --- | --- | --- |
+| `content-browser` | extensions of the Content Browser, turned on by a folder's `.extensions.yml` (a provisioning descriptor can add the item there) | [webtop-content-browser.md](webtop-content-browser.md) |
+| `dashboard` | sections and cards of the Dashboard, with their providers | [webtop-dashboard.md](webtop-dashboard.md) |
+| `desktop` | handlers of desktop sessions: a desktop app on the user's computer reads and saves a file through `/bin/desktop.cgi` | [desktop-apps.md](desktop-apps.md) |
+
+The classes these name are sources of the workspace (`/usr/local/classes`),
+shipped in `deploy/` like every other class of the package. An item a
+provisioning descriptor added to a `.extensions.yml` stays when the package
+is uninstalled: it names an extension no app declares any more, and is
+ignored.
 
 ## Installation
 
@@ -188,6 +230,7 @@ idempotent and harmless.
 | `MANIFEST` | every file placed, as `sha256  /path` lines (the `sha256sum` format the image seed also records) |
 | `install.yml` | `version`, `installedAt`, `installedBy`, `previousVersion`, `source` (the package file name) |
 | `images/` | the images the manifest names, at their name under `images/` of the package (`images/icon.svg` → `images/icon.svg`); absent when the package names none |
+| `LICENSE.md` | the package's license text, as it was in the package; absent when the package ships none |
 
 The record is what makes an upgrade exact and what answers "what is
 installed in this workspace". `/etc/packages` is writable by administrators
@@ -202,6 +245,11 @@ installation, the inspection (`PackageAPI.inspect`, which backs
 the folder `images` beside it (`/var/lib/packages/incoming/<id>/images/`)
 and answers its path as `imagesPath`, so the confirmation can show them;
 discarding the package removes them with it.
+
+The license text is served the same way:
+`/bin/download.cgi/<workspace>/etc/packages/<id>/LICENSE.md`. An upgrade
+replaces it with the new package's, and removes it when the new package
+ships none.
 
 ### First installation, upgrade, reinstallation
 
@@ -219,7 +267,10 @@ package first (see [Uninstalling](#uninstalling)).
 ### Installation is per workspace
 
 Every workspace installs its own packages: the Tasks app of a workspace
-installs into that workspace, and the records live in that workspace. The
+installs into that workspace, and the records live in that workspace. A
+package that states `requires.workspace: system` is the exception: it is
+installed once, into the `system` workspace, and the Tasks app of any other
+workspace refuses it and says to switch to the `system` workspace. The
 Webtop of each workspace lists the apps under its own
 `/usr/share/webtop/apps`, so an app installed into one workspace appears
 there only. It appears without a reload: the Webtop watches that folder
@@ -283,9 +334,10 @@ form translates known codes and falls back to the message.
 
 | Check | Finding codes | What it refuses |
 | --- | --- | --- |
-| Manifest | `manifest.missing`, `manifest.invalid`, `manifest.format`, `manifest.formatVersion`, `manifest.id`, `manifest.version`, `manifest.title`, `manifest.vendor`, `manifest.homepage`, `manifest.category`, `manifest.tags`, `manifest.locales`, `manifest.requires`, `manifest.requires.platform`, `manifest.requires.packages` | a missing or malformed manifest: a home page that is not an http(s) URL, a category or tag that is not a slug, a locale key that is not a language tag or a block that is not a mapping |
-| Layout | `layout.path`, `layout.duplicate`, `layout.unexpected`, `layout.provisioning`, `layout.image`, `layout.empty` | entries outside `package.yml` / `deploy/` / `provisioning/` / `images/`, `..` segments, one path placed twice, descriptors not directly under `provisioning/`, a file under `images/` that is not an image, a package with nothing to install |
+| Manifest | `manifest.missing`, `manifest.invalid`, `manifest.format`, `manifest.formatVersion`, `manifest.id`, `manifest.version`, `manifest.title`, `manifest.vendor`, `manifest.homepage`, `manifest.category`, `manifest.tags`, `manifest.locales`, `manifest.requires`, `manifest.requires.platform`, `manifest.requires.workspace`, `manifest.requires.packages` | a missing or malformed manifest: a home page that is not an http(s) URL, a category or tag that is not a slug, a locale key that is not a language tag or a block that is not a mapping, a `requires.workspace` other than `system` |
+| Layout | `layout.path`, `layout.duplicate`, `layout.unexpected`, `layout.provisioning`, `layout.image`, `layout.license`, `layout.empty` | entries outside `package.yml` / `LICENSE.md` / `deploy/` / `provisioning/` / `images/`, a `LICENSE.md` larger than 1 MiB, `..` segments, one path placed twice, descriptors not directly under `provisioning/`, a file under `images/` that is not an image, a package with nothing to install |
 | Platform | `platform.incompatible`; warning `platform.unknown` | a `requires.platform` the running platform does not meet; when the platform does not know its version (outside the container image) the requirement is not checked and a warning says so |
+| Workspace | `workspace.systemOnly` | a package that states `requires.workspace: system`, in any workspace but `system`. Switch to the `system` workspace and install it there |
 | Dependencies | `dependency.missing`, `dependency.version`, `dependency.self` | a required package that is not installed, or installed in a version the constraint rejects. Nothing is resolved or fetched: install the dependency first |
 | Version | `version.downgrade`; warning `version.installedUnknown` | an older version than the installed one |
 | Paths | `path.reserved`, `path.bundled`, `path.owned` | files under the areas the platform keeps for itself (`/etc/packages`, `/var/lib/packages`, `/var/seed`, `/var/jobs`, `/home`, `/jcr:system`), over a file the bundled assets of the image own (the applied seed manifest), or over a file another installed package owns |
@@ -316,7 +368,8 @@ a text in `etc/i18n/packages-forms.*.json` under
    The form uploads the file to the staging area
    (`/var/lib/packages/incoming/<id>/<file>`), reads and checks it
    (`Query.packageInspection`), and shows the package title and version,
-   the workspace, whether this is a new installation, an update or a
+   the workspace (and that the package is for the `system` workspace only,
+   when it is), whether this is a new installation, an update or a
    reinstallation, the description, provider, home page, category, tags
    and license from the manifest, the package's icon, main image and
    screenshots (in the reader's language where the manifest has them),
@@ -415,6 +468,11 @@ What stays:
   is now in the applied seed manifest, it belongs to the platform and is left
   in place (reported as a warning).
 
+A local service the package declared (`/etc/graphql/<app>/local-services.yml`)
+goes with its file: every node stops it and removes its own copy of the
+service's files ([local-services.md](local-services.md)). The
+administrator's settings for it (`/etc/<app>/local-services.yml`) stay.
+
 ### Uninstall checks
 
 The same shape as the installation checks: every check runs, an error refuses
@@ -480,6 +538,7 @@ query {
     description vendor { name url } homepage license category tags
     images { icon thumbnail main screenshots { path caption } }
     imagesPath
+    licensePath
     manifest
   }
 }
@@ -493,6 +552,8 @@ the installed packages that require it. With a `locale`, `title`,
 they are the manifest's own. `images` are repository paths under
 `imagesPath` (the record's `images/` folder, null when the package shipped
 none), to be served through `/bin/download.cgi/<workspace><path>`.
+`licensePath` is the record's `LICENSE.md` (null when the package shipped
+none), served the same way.
 `manifest` is the whole recorded manifest as JSON, locale blocks included,
 for a page that resolves the language itself. A portal app lists installed
 packages through the same query.
@@ -523,7 +584,7 @@ binding:
 
 | Method | Returns |
 | --- | --- |
-| `PackageAPI.inspect(path, userId)` | the inspection as plain data: `ok`, `action` (`install` / `upgrade` / `reinstall` / null), `manifest` (with `images` as entry names and `locales`), `installedVersion`, `platformVersion`, `sha256` (of the package file), `findings[]` (`severity`, `code`, `message`, `path`), `fileCount`, `totalSize`, `deployPaths[]`, `removedPaths[]`, `provisioning[]`, `imagesPath` (the folder beside a staged package the images were taken out into, null when it names none) |
+| `PackageAPI.inspect(path, userId)` | the inspection as plain data: `ok`, `action` (`install` / `upgrade` / `reinstall` / null), `manifest` (with `images` as entry names, `locales` and `requires` with `platform`, `workspace` and `packages`), `installedVersion`, `platformVersion`, `sha256` (of the package file), `findings[]` (`severity`, `code`, `message`, `path`), `fileCount`, `totalSize`, `deployPaths[]`, `removedPaths[]`, `provisioning[]`, `imagesPath` (the folder beside a staged package the images were taken out into, null when it names none) |
 | `PackageAPI.install(path, userId)` | the result: `action`, `id`, `title`, `version`, `previousVersion`, `created`, `updated`, `removed`, `provisioningDescriptors`, `durationMillis`; throws when a check reports an error |
 | `PackageAPI.requestInstall(path, userId, sha256)` | queues the installation as a background job on this node and returns its `jobId` at once; the job refuses a file whose SHA-256 differs from `sha256` (null or empty skips that check); progress and result through `jobProgress(jobId)` |
 | `PackageAPI.discard(path, userId)` | removes a staged package (under `/var/lib/packages/incoming` only) and the images taken out beside it |

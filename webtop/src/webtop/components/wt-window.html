@@ -23,7 +23,14 @@
 				-->
 			</div>
 			<div class="content">
-				<iframe class="content-frame" :src="contentURL" :style="contentFrameStyle" :data-app-id="appInstance.id"></iframe>
+				<!-- `allow`: an app may ask for the camera, the microphone, the
+				     screen, full screen and playing sound by itself (the Video Call
+				     app). Apps are served from the Webtop's own origin, where these
+				     are allowed by default; naming them keeps it so for every
+				     browser. The browser still asks the user before the camera,
+				     the microphone or the screen is used. -->
+				<iframe class="content-frame" :src="contentURL" :style="contentFrameStyle" :data-app-id="appInstance.id"
+					allow="camera; microphone; display-capture; fullscreen; autoplay"></iframe>
 				<div v-if="!isLaunched && !isLaunchFailed" class="launching"><span class="loader"></span></div>
 				<div v-if="isLaunchFailed" class="launch-failed">
 					<span>{{ t('webtop.window.launchFailed', undefined, 'The application could not be started.') }}</span>

@@ -659,6 +659,26 @@
 	max-width: 8rem;
 }
 
+/* A checked-out file in the version column: a pill like the lock chip's of
+   the user's own lock; the version it was checked out from is in the title. */
+.version-chip {
+	display: inline-flex;
+	align-items: center;
+	max-width: 100%;
+	padding: 0.05rem 0.5rem;
+	border-radius: 9999px;
+	font-size: 0.85em;
+	line-height: 1.5;
+	background-color: rgb(from var(--primary-color) r g b / 0.12);
+	color: var(--primary-color);
+}
+
+.version-chip .version-chip-label {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
 /* What an extension says of a row (extensions.ts): a chip in its column, or
    under the name of a tile. The tone picks the color; the words are the
    extension's. */

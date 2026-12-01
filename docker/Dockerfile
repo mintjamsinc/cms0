@@ -53,10 +53,15 @@ LABEL org.opencontainers.image.title="MintJams CMS" \
       org.opencontainers.image.created="${IMAGE_CREATED}"
 
 # Apply the security updates Ubuntu published after the base image was
-# built, and drop wget: the base needed it to fetch the JDK while it was
-# being built, nothing in this image uses it. What remains after this step
-# are packages Ubuntu has not fixed yet; rebuilding the image picks their
-# fixes up when they are published.
+# built, and drop wget, curl and gnupg: the base needed them to fetch and
+# verify the JDK while it was being built, nothing in this image uses them.
+# Removing them takes the libraries only they pulled in out of the image as
+# well (krb5, sqlite3, rtmpdump, cyrus-sasl2, openldap, libssh, ...), and
+# with them their findings in a vulnerability scan, fixed by Ubuntu or not.
+# apt keeps what it needs itself (gpgv, gnutls); openssl stays as a
+# dependency of ca-certificates. What remains after this step are packages
+# Ubuntu has not fixed yet; rebuilding the image picks their fixes up when
+# they are published.
 #
 # This step must run on every build, never come from the build cache: a
 # cached layer keeps the package versions of the build that produced it, and
@@ -69,9 +74,14 @@ RUN set -e; \
     export DEBIAN_FRONTEND=noninteractive; \
     apt-get update; \
     apt-get -y --no-install-recommends upgrade; \
-    apt-get -y purge wget; \
-    apt-get -y autoremove; \
+    apt-get -y purge wget curl gnupg; \
+    apt-get -y install --no-install-recommends tini; \
+    apt-get -y autoremove --purge; \
     rm -rf /var/lib/apt/lists/*
+# tini is the container's PID 1 (see ENTRYPOINT): the JVM starts child
+# processes (local services, see documents/local-services.md), and a process
+# whose parent ends is handed to PID 1, which must reap it when it exits. The
+# JVM does not, so without tini such processes would stay as zombies.
 
 # Ubuntu images from 26.04 on ship /usr/bin/pebble, a Go-built service
 # manager meant to be the container's PID 1. This image never runs it:
@@ -101,13 +111,19 @@ RUN set -e; \
 # repository path and the GC settings, and silently breaks the container when
 # it does not. entrypoint.sh assembles it instead, from CMS_REPOSITORY_PATH,
 # MINTJAMS_CMS_SECRET_KEY_PATH, CMS_JVM_DEFAULT_OPTS and CMS_JAVA_OPTS.
+#
+# The JVM's heap may grow to half of the container's memory. The other half
+# is for what the JVM takes beside its heap, the file cache the search index
+# and the database live on, and the local services a package may run in this
+# container (the document editor): the runtime works out their share from
+# what the heap leaves (documents/local-services.md, "Memory").
 ENV FELIX_HOME=/opt/felix \
     CMS_REPOSITORY_PATH=/data/repository \
     CMS_NODE_LOCAL_PATH=/data/local \
     CMS_SEARCH_INDEX_PATH=/data/index \
     MINTJAMS_CMS_SECRET_KEY_PATH=/data/secrets/secret-key.yml \
     MINTJAMS_CMS_SEED_PATH=/opt/cms/seed \
-    CMS_JVM_DEFAULT_OPTS="-XX:+UseG1GC -XX:+UseContainerSupport -XX:MaxRAMPercentage=75.0"
+    CMS_JVM_DEFAULT_OPTS="-XX:+UseG1GC -XX:+UseContainerSupport -XX:MaxRAMPercentage=50.0"
 
 # All three volumes are empty in the image: entrypoint.sh places the
 # configuration files from the seed, and secret-key.yml is created on first run
@@ -165,5 +181,5 @@ EXPOSE 8080
 
 USER ${FELIX_USER}
 
-ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/entrypoint.sh"]
 CMD ["java", "-jar", "bin/felix.jar"]

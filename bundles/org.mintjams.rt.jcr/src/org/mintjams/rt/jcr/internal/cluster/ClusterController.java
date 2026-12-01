@@ -24,20 +24,27 @@ package org.mintjams.rt.jcr.internal.cluster;
 
 import java.io.Closeable;
 import java.io.IOException;
+import java.lang.management.ManagementFactory;
+import java.lang.management.ThreadMXBean;
 import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import org.mintjams.jcr.cluster.ClusterCoordinator;
 import org.mintjams.jcr.cluster.ClusterLeaseStore;
 import org.mintjams.rt.jcr.internal.Activator;
+import org.mintjams.rt.jcr.internal.SchemaScript;
+import org.mintjams.rt.jcr.internal.sql.DatabaseDialect;
 import org.mintjams.tools.collections.AdaptableMap;
 import org.mintjams.tools.lang.Cause;
 import org.mintjams.tools.lang.Strings;
@@ -57,18 +64,44 @@ import org.mintjams.tools.sql.Update;
  *
  * <p>Leases are node-scoped: a lease names its owning node and an expiry,
  * so a crashed node never blocks the cluster for longer than the lease's
- * time-to-live. Every lease caller is a per-JVM singleton (a scheduled
- * maintenance thread or a startup step), so node scope is exactly the
- * right granularity; these leases are repository infrastructure and do
- * not serialize application tasks — application code uses session-scoped
- * JCR locks for that. In standalone mode (the default) the registry,
- * heartbeat and signal machinery are a no-op and every lease is granted
- * immediately.
+ * time-to-live. A node that is running keeps the leases it holds: the
+ * heartbeat extends each of them until it is released, however long the
+ * work under it lasts. The heartbeat also watches that work: when it stops
+ * moving, the node gives the lease up instead of holding the other nodes
+ * off for good (see {@link #lock(String, long)}).
+ *
+ * <p>A lease is held by the node, not by a thread: it keeps the other
+ * nodes out, and does not serialize the threads of one node. Most callers
+ * are per-JVM singletons (a scheduled maintenance thread, a startup step);
+ * where several threads of a node take the same lease at once (two package
+ * installations), the node holds it until the last of them is done. These
+ * leases are repository infrastructure and do not serialize application
+ * tasks — application code uses session-scoped JCR locks for that. In
+ * standalone mode (the default) the registry, heartbeat and signal
+ * machinery are a no-op and every lease is granted immediately.
  */
 public class ClusterController implements ClusterCoordinator, ClusterLeaseStore, Closeable {
 
+	/**
+	 * How long a node that died keeps a lease, for the leases of the
+	 * repository itself. It is not a limit on the work: a node that is
+	 * running keeps a lease for as long as it holds it.
+	 */
+	public static final long LEASE_TTL_MILLIS = 5 * 60 * 1000L;
+
 	private static final long HEARTBEAT_INTERVAL_MILLIS = 30000L;
 	private static final long HEARTBEAT_STALE_MILLIS = HEARTBEAT_INTERVAL_MILLIS * 3;
+	/**
+	 * The shortest time-to-live. The heartbeat is what extends a lease, so a
+	 * lease that lasted less than a few heartbeats could run out between two
+	 * of them, under a node that is alive.
+	 */
+	private static final long LEASE_MIN_TTL_MILLIS = HEARTBEAT_STALE_MILLIS;
+	/**
+	 * How long the work under a lease may stand still, none of its threads
+	 * doing anything at all, before the node gives the lease up.
+	 */
+	private static final long LEASE_STALL_MILLIS = 10 * 60 * 1000L;
 	private static final long LOCK_RETRY_INTERVAL_MILLIS = 500L;
 	private static final int PREPARE_RETRY_COUNT = 3;
 
@@ -76,27 +109,41 @@ public class ClusterController implements ClusterCoordinator, ClusterLeaseStore,
 	private final boolean fClusterEnabled;
 	private final String fNodeId;
 	private final ConnectionFactory fConnections;
+	private final DatabaseDialect fDialect;
 	private final ClusterTransportImpl fTransport;
 	private Thread fThread;
 	private boolean fCloseRequested;
 	private final Object fLock = new Object();
+	/**
+	 * The leases this node holds. The heartbeat extends each of them until it
+	 * is released: the time-to-live is how long a node that has died keeps a
+	 * lease, not how long the work may take.
+	 */
+	private final Map<String, Held> fHeldLeases = new ConcurrentHashMap<>();
+	/**
+	 * Taken while a lease is taken or released, so that a thread of this node
+	 * that takes a lease never meets another that is just releasing it.
+	 */
+	private final Object fLeaseLock = new Object();
 
 	private ClusterController(String workspaceName, boolean clusterEnabled, String nodeId,
-			ConnectionFactory connections, ClusterTransportImpl transport) {
+			ConnectionFactory connections, DatabaseDialect dialect, ClusterTransportImpl transport) {
 		fWorkspaceName = workspaceName;
 		fClusterEnabled = clusterEnabled;
 		fNodeId = nodeId;
 		fConnections = connections;
+		fDialect = dialect;
 		fTransport = transport;
 	}
 
 	/**
+	 * @param dialect   the database the workspace is kept in
 	 * @param transport the repository's cluster connections; {@code null} in
 	 *                  standalone deployments
 	 */
 	public static ClusterController create(String workspaceName, boolean clusterEnabled, String nodeId,
-			ConnectionFactory connections, ClusterTransportImpl transport) {
-		return new ClusterController(workspaceName, clusterEnabled, nodeId, connections, transport);
+			ConnectionFactory connections, DatabaseDialect dialect, ClusterTransportImpl transport) {
+		return new ClusterController(workspaceName, clusterEnabled, nodeId, connections, dialect, transport);
 	}
 
 	/**
@@ -144,29 +191,44 @@ public class ClusterController implements ClusterCoordinator, ClusterLeaseStore,
 	/**
 	 * Acquires the named lease, waiting as long as it takes. Intended for
 	 * startup-critical sections; the time-to-live only bounds how long a
-	 * crashed owner can keep the lease.
+	 * crashed owner can keep the lease, since the heartbeat extends a lease
+	 * for as long as it is held.
+	 *
+	 * <p>The work under the lease, which is the calling thread's from here
+	 * until the lease is closed, is watched. A node that is running keeps a
+	 * lease for as long as it holds it. That is right while the work goes on,
+	 * however long, and wrong when it has come to a standstill: the nodes
+	 * waiting for the lease would wait until somebody stopped this one. So
+	 * the heartbeat looks at the thread each time, and when the thread has
+	 * done nothing at all for {@link #LEASE_STALL_MILLIS} (no processor time
+	 * used, the same place in the code, no {@link Lease#progress()}), the
+	 * lease is given up: it runs out at once, and the next node takes it. The
+	 * work is not interrupted. If it comes to life again and nobody has taken
+	 * the lease meanwhile, the lease is kept again.
 	 */
 	@Override
 	public Lease lock(String name, long ttlMillis) throws IOException {
 		if (!fClusterEnabled) {
-			// Standalone: the callers are per-JVM singletons, so there is
-			// nothing to serialize against and the lease is granted
-			// immediately.
+			// Standalone: there is no other node to keep out, and the lease is
+			// granted immediately.
 			return () -> {};
 		}
 
 		long started = System.currentTimeMillis();
 		long lastReported = started;
 		while (!fCloseRequested) {
-			if (tryAcquire(name, ttlMillis)) {
-				return () -> release(name);
+			Lease lease = acquire(name, ttlMillis);
+			if (lease != null) {
+				return lease;
 			}
 
 			if (System.currentTimeMillis() - lastReported >= 30000) {
 				lastReported = System.currentTimeMillis();
-				Activator.getDefault().getLogger(getClass()).info("Waiting for the cluster lock '" + name
-						+ "' on workspace '" + fWorkspaceName + "' ("
-						+ ((System.currentTimeMillis() - started) / 1000) + " seconds).");
+				String owner = ownerOf(name);
+				Activator.getDefault().getLogger(getClass()).info("Waiting for the cluster lock '" + name +
+						"' on workspace '" + fWorkspaceName + "'" +
+						((owner == null) ? "" : ", which cluster node '" + owner + "' holds") + " (" +
+						((System.currentTimeMillis() - started) / 1000) + " seconds).");
 			}
 
 			try {
@@ -183,21 +245,145 @@ public class ClusterController implements ClusterCoordinator, ClusterLeaseStore,
 	 * Acquires the named lease if it is free (or its previous lease has
 	 * expired) and returns it, or returns {@code null} without waiting.
 	 * Intended for recurring maintenance tasks, where "another node is
-	 * already doing it" simply means there is nothing to do.
+	 * already doing it" simply means there is nothing to do. The work under
+	 * the lease is watched as under {@link #lock(String, long)}.
 	 */
 	@Override
 	public Lease tryLock(String name, long ttlMillis) {
 		if (!fClusterEnabled) {
-			// Standalone: the callers are per-JVM singletons, so there is
-			// nothing to serialize against and the lease is granted
-			// immediately.
+			// Standalone: there is no other node to keep out, and the lease is
+			// granted immediately.
 			return () -> {};
 		}
 
-		if (tryAcquire(name, ttlMillis)) {
-			return () -> release(name);
+		return acquire(name, ttlMillis);
+	}
+
+	/**
+	 * Takes the lease for the calling thread when no other node holds it, and
+	 * returns it, kept by the heartbeat until it is closed; {@code null} when
+	 * another node holds it. A lease this node holds already is shared: the
+	 * node keeps it until the last of its threads has closed it.
+	 */
+	private Lease acquire(String name, long ttlMillis) {
+		long ttl = Math.max(ttlMillis, LEASE_MIN_TTL_MILLIS);
+		Work work = new Work(Thread.currentThread());
+		Held held;
+		synchronized (fLeaseLock) {
+			if (!tryAcquire(name, ttl)) {
+				return null;
+			}
+			held = fHeldLeases.get(name);
+			if (held == null) {
+				held = new Held();
+				fHeldLeases.put(name, held);
+			}
+			held.fTtlMillis = Math.max(held.fTtlMillis, ttl);
+			held.fWorks.add(work);
+			held.fMoved = System.currentTimeMillis();
 		}
-		return null;
+
+		Held lease = held;
+		return new Lease() {
+			@Override
+			public void close() {
+				synchronized (fLeaseLock) {
+					// Closing it once more has no effect.
+					if (!lease.fWorks.remove(work)) {
+						return;
+					}
+					// Released when the last thread of this node is done with
+					// it, unless it is gone already (it ran out, and may be
+					// another node's by now).
+					if (lease.fWorks.isEmpty() && fHeldLeases.remove(name, lease)) {
+						release(name);
+					}
+				}
+			}
+
+			@Override
+			public void progress() {
+				lease.fMoved = System.currentTimeMillis();
+			}
+		};
+	}
+
+	/** A lease this node holds, and what is known of the work under it. */
+	private static final class Held {
+		private volatile long fTtlMillis;
+		/** The threads of this node that are at work under the lease. */
+		private final List<Work> fWorks = new CopyOnWriteArrayList<>();
+		/** When the work last showed a sign of life. */
+		private volatile long fMoved = System.currentTimeMillis();
+		/** Whether the lease was given up because the work stood still. */
+		private boolean fGivenUp;
+
+		/** Looks at every thread, and returns whether any of them did anything since the last look. */
+		private boolean look() {
+			boolean moved = false;
+			for (Work work : fWorks) {
+				if (work.look()) {
+					moved = true;
+				}
+			}
+			return moved;
+		}
+
+		/** Where the threads are, for the log. */
+		private String where() {
+			StringBuilder buf = new StringBuilder();
+			for (Work work : fWorks) {
+				buf.append("\nThe thread '").append(work.fThread.getName()).append("' is at:").append(work.where());
+			}
+			return buf.toString();
+		}
+	}
+
+	/** A thread at work under a lease. */
+	private static final class Work {
+		private final Thread fThread;
+		/** What the thread had used of the processor, and where it was, at the last heartbeat. */
+		private long fCpuTime;
+		private int fStack;
+
+		private Work(Thread thread) {
+			fThread = thread;
+			look();
+		}
+
+		/**
+		 * Looks at the thread, and returns whether it did anything since the
+		 * last look: a thread that works uses the processor or moves on in
+		 * the code, one that is stuck (in a read that never returns, behind a
+		 * lock nobody lets go of) does neither.
+		 */
+		private boolean look() {
+			long cpuTime = -1;
+			try {
+				ThreadMXBean threads = ManagementFactory.getThreadMXBean();
+				if (threads.isThreadCpuTimeSupported() && threads.isThreadCpuTimeEnabled()) {
+					cpuTime = threads.getThreadCpuTime(fThread.getId());
+				}
+			} catch (Throwable ignore) {}
+			int stack = Arrays.hashCode(fThread.getStackTrace());
+			boolean moved = (cpuTime != fCpuTime || stack != fStack);
+			fCpuTime = cpuTime;
+			fStack = stack;
+			return moved;
+		}
+
+		/** Where the thread is, for the log. */
+		private String where() {
+			StringBuilder buf = new StringBuilder();
+			StackTraceElement[] stack = fThread.getStackTrace();
+			for (int i = 0; i < stack.length && i < 12; i++) {
+				buf.append("\n\tat ").append(stack[i]);
+			}
+			if (stack.length > 12) {
+				buf.append("\n\t...");
+			}
+			return buf.toString();
+		}
 	}
 
 	@Override
@@ -329,23 +515,18 @@ public class ClusterController implements ClusterCoordinator, ClusterLeaseStore,
 		for (int i = 0;; i++) {
 			try (Connection connection = fConnections.getConnection()) {
 				try {
-					for (String statement : Strings.readAll(
+					// Only what is missing, one statement to a transaction: the
+					// nodes that are running write these tables at every commit
+					// and heartbeat.
+					int applied = SchemaScript.create(fDialect, true, fWorkspaceName).apply(connection, Strings.readAll(
 							getClass().getResourceAsStream("workspace-cluster-prepare.sql"),
-							StandardCharsets.UTF_8.toString()).toString().split(";")) {
-						statement = statement.trim();
-						if (Strings.isEmpty(statement)) {
-							continue;
-						}
-
-						Update.newBuilder(connection).setStatement(statement).build().execute();
+							StandardCharsets.UTF_8.toString()).toString());
+					if (applied > 0) {
+						Activator.getDefault().getLogger(getClass()).info("Updated the cluster tables of the workspace '" +
+								fWorkspaceName + "' (" + applied + " statements).");
 					}
-					connection.commit();
 					return;
 				} catch (Throwable ex) {
-					try {
-						connection.rollback();
-					} catch (Throwable ignore) {}
-
 					// Several nodes may race to create the tables; losing the
 					// race is fine as long as the tables exist afterwards.
 					if (i < PREPARE_RETRY_COUNT) {
@@ -430,6 +611,92 @@ public class ClusterController implements ClusterCoordinator, ClusterLeaseStore,
 			// The lease expires on its own; failing to release early is harmless.
 			Activator.getDefault().getLogger(getClass())
 					.warn("An error occurred while releasing the cluster lock '" + name + "'.", ex);
+		}
+	}
+
+	/** The node that holds the lease, or {@code null} when nobody does or it cannot be told. */
+	private String ownerOf(String name) {
+		try (Connection connection = fConnections.getConnection()) {
+			try (Query.Result result = Query.newBuilder(connection)
+					.setStatement("SELECT owner_id FROM jcr_cluster_locks WHERE lock_name = {{name}}")
+					.setVariable("name", name)
+					.build().setOffset(0).setLimit(1).execute()) {
+				for (AdaptableMap<String, Object> r : result) {
+					return r.getString("owner_id");
+				}
+				return null;
+			} finally {
+				connection.rollback();
+			}
+		} catch (Throwable ex) {
+			return null;
+		}
+	}
+
+	/**
+	 * Extends the leases this node holds by their times-to-live. Without it a
+	 * lease would run out under work that lasts longer than its time-to-live
+	 * (a start that builds an index on a large table, a long sweep), and a
+	 * second node would begin the same work beside the first.
+	 */
+	private void keepLeases() {
+		if (fHeldLeases.isEmpty()) {
+			return;
+		}
+
+		try (Connection connection = fConnections.getConnection()) {
+			try {
+				for (Map.Entry<String, Held> e : fHeldLeases.entrySet()) {
+					Held held = e.getValue();
+					long now = System.currentTimeMillis();
+					long expires = now + held.fTtlMillis;
+					if (held.look()) {
+						held.fMoved = now;
+					}
+					if (now - held.fMoved > LEASE_STALL_MILLIS) {
+						if (held.fGivenUp) {
+							continue;
+						}
+						// Standing still: the lease runs out now, so that the
+						// nodes waiting for it get on.
+						held.fGivenUp = true;
+						expires = now - 1;
+						Activator.getDefault().getLogger(getClass()).warn("The work under the cluster lock '" + e.getKey() +
+								"' on workspace '" + fWorkspaceName + "' has not moved for " +
+								((now - held.fMoved) / 1000) + " seconds. The lock is given up, so that the other" +
+								" nodes do not wait for it." + held.where());
+					} else if (held.fGivenUp) {
+						held.fGivenUp = false;
+						Activator.getDefault().getLogger(getClass()).info("The work under the cluster lock '" + e.getKey() +
+								"' on workspace '" + fWorkspaceName + "' is moving again.");
+					}
+
+					int kept = Update.newBuilder(connection)
+							.setStatement("UPDATE jcr_cluster_locks SET lock_expires = {{expires}}" +
+									" WHERE lock_name = {{name}} AND owner_id = {{owner}}")
+							.setVariable("expires", expires)
+							.setVariable("name", e.getKey())
+							.setVariable("owner", fNodeId)
+							.build().execute();
+					// Gone: it ran out (this node could not reach the database,
+					// or gave it up), and another node may hold it by now.
+					// Taking it back would put two nodes under one lease.
+					if (kept == 0 && fHeldLeases.remove(e.getKey(), held)) {
+						Activator.getDefault().getLogger(getClass()).warn("The cluster lock '" + e.getKey() +
+								"' on workspace '" + fWorkspaceName + "' is no longer held by this node," +
+								" while the work under it is still going on.");
+					}
+				}
+				connection.commit();
+			} catch (Throwable ex) {
+				try {
+					connection.rollback();
+				} catch (Throwable ignore) {}
+				throw ex;
+			}
+		} catch (Throwable ex) {
+			Activator.getDefault().getLogger(getClass())
+					.error("An error occurred while extending the cluster locks.", ex);
 		}
 	}
 
@@ -540,6 +807,7 @@ public class ClusterController implements ClusterCoordinator, ClusterLeaseStore,
 				}
 
 				beat();
+				keepLeases();
 				checkMembers();
 			}
 		}

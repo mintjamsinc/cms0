@@ -1543,6 +1543,41 @@ body {
 		color: var(--text-soft-color);
 	}
 
+	/* The buttons of a notice (an incoming call: answer, decline). */
+	.notification-actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.4rem;
+		margin-top: 0.4rem;
+	}
+
+	.notification-action {
+		border: 1px solid var(--menubar-border-color);
+		border-radius: 999px;
+		background: var(--menubar-hover-bg);
+		color: inherit;
+		font-size: 0.75rem;
+		font-weight: 600;
+		padding: 0.2rem 0.8rem;
+		cursor: pointer;
+
+		&:hover {
+			filter: brightness(1.08);
+		}
+
+		&.is-primary {
+			background: #16a34a;
+			border-color: #16a34a;
+			color: white;
+		}
+
+		&.is-danger {
+			background: #dc2626;
+			border-color: #dc2626;
+			color: white;
+		}
+	}
+
 	.notification-remove {
 		position: absolute;
 		top: 0.35rem;
@@ -1621,6 +1656,23 @@ body {
 
 	.notification-remove {
 		opacity: 0.6;
+	}
+}
+
+/* A ringing toast (an incoming call) breathes, so that it is seen as well as heard. */
+.toast-card.is-ringing .notification-icon {
+	animation: toast-ring 1s ease-in-out infinite;
+}
+
+@keyframes toast-ring {
+	0%, 100% { transform: none; }
+	25% { transform: rotate(-10deg); }
+	75% { transform: rotate(10deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.toast-card.is-ringing .notification-icon {
+		animation: none;
 	}
 }
 

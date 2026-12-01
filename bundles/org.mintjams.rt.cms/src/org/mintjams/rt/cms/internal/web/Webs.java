@@ -84,6 +84,73 @@ public class Webs {
 	private Webs() {}
 
 	/**
+	 * The origin this request was addressed to, written as a browser writes it
+	 * in {@code Origin}: the scheme and the {@code Host} header, without the
+	 * scheme's default port. Behind a proxy both come from its forwarding
+	 * headers, and a proxy may forward the host with the default port spelled
+	 * out ({@code host:443}). Returns {@code null} when the request has no
+	 * {@code Host}.
+	 */
+	public static String getOwnOrigin(HttpServletRequest request) {
+		String host = request.getHeader("Host");
+		if (host == null || host.isEmpty()) {
+			return null;
+		}
+		String scheme = request.getScheme();
+		return scheme + "://" + stripDefaultPort(host, scheme);
+	}
+
+	/**
+	 * Whether the request's {@code Origin} header names this server: scheme,
+	 * host and port, a default port written out or left out alike. False when
+	 * the request has no {@code Origin} or no {@code Host}.
+	 */
+	public static boolean isOwnOrigin(HttpServletRequest request) {
+		String origin = request.getHeader("Origin");
+		String own = getOwnOrigin(request);
+		if (origin == null || own == null) {
+			return false;
+		}
+		int p = origin.indexOf("://");
+		if (p == -1) {
+			return false;
+		}
+		String scheme = origin.substring(0, p);
+		return (scheme + "://" + stripDefaultPort(origin.substring(p + 3), scheme)).equalsIgnoreCase(own);
+	}
+
+	/**
+	 * Whether {@code origin} names the host and port this request was
+	 * addressed to, a default port written out or left out alike. The scheme
+	 * is not compared: behind a TLS-terminating proxy the scheme the servlet
+	 * sees need not be the one the browser used. {@link #isOwnOrigin} is the
+	 * stricter check, for what may be opened over HTTPS only.
+	 */
+	public static boolean isOwnHost(HttpServletRequest request, String origin) {
+		String host = request.getHeader("Host");
+		if (host == null || host.isEmpty() || origin == null) {
+			return false;
+		}
+		int p = origin.indexOf("://");
+		if (p == -1) {
+			return false;
+		}
+		String scheme = origin.substring(0, p);
+		return stripDefaultPort(origin.substring(p + 3), scheme).equalsIgnoreCase(stripDefaultPort(host, scheme));
+	}
+
+	/** {@code host[:port]} without the port when it is the default one of {@code scheme}. */
+	public static String stripDefaultPort(String host, String scheme) {
+		if ("https".equalsIgnoreCase(scheme) && host.endsWith(":443")) {
+			return host.substring(0, host.length() - 4);
+		}
+		if ("http".equalsIgnoreCase(scheme) && host.endsWith(":80")) {
+			return host.substring(0, host.length() - 3);
+		}
+		return host;
+	}
+
+	/**
 	 * Resolves the authenticated credentials of the request: from the HTTP
 	 * session when the login was established on it (the SAML sign-in writes
 	 * them there), or from the cluster-portable authentication token. The

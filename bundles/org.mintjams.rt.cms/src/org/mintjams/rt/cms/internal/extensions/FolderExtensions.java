@@ -35,6 +35,7 @@ import javax.jcr.Node;
 import javax.jcr.Session;
 
 import org.mintjams.rt.cms.internal.dashboard.DashboardCards;
+import org.mintjams.rt.cms.internal.desktop.DesktopHandlers;
 import org.mintjams.rt.cms.internal.graphql.AppWidgets;
 import org.snakeyaml.engine.v2.api.Load;
 import org.snakeyaml.engine.v2.api.LoadSettings;
@@ -94,10 +95,11 @@ public final class FolderExtensions {
 
 	/**
 	 * The kinds under {@code extensions} that are not modules: each is read by
-	 * its own reader into a field of its own ({@code App.dashboard},
-	 * {@code App.widgets}), not into {@code App.extensions}.
+	 * its own reader ({@code App.dashboard}, {@code App.widgets}, the handlers
+	 * of desktop sessions), not into {@code App.extensions}.
 	 */
-	private static final Set<String> DECLARATION_KINDS = Set.of(DashboardCards.KIND, AppWidgets.KIND);
+	private static final Set<String> DECLARATION_KINDS = Set.of(DashboardCards.KIND, AppWidgets.KIND,
+			DesktopHandlers.KIND);
 
 	/**
 	 * What an {@code app.yml} declares for one kind under {@code extensions}
@@ -116,7 +118,7 @@ public final class FolderExtensions {
 	 * {@code AppExtension} list of the {@code App} type: the extensions that
 	 * are modules of the app, such as those of the Content Browser. An entry
 	 * without a usable name or module is dropped, and so are the kinds read
-	 * elsewhere ({@code dashboard}, {@code widgets}).
+	 * elsewhere ({@code dashboard}, {@code widgets}, {@code desktop}).
 	 */
 	@SuppressWarnings("unchecked")
 	public static List<Map<String, Object>> fromDescriptor(Object extensionsObj) {

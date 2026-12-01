@@ -1,3 +1,7 @@
+-- The tables a cluster coordinates over. Like workspace-prepare.sql, run by
+-- SchemaScript at every start of every node: only the statements whose table,
+-- index or column is missing, each in a transaction of its own.
+-- (The file is split on semicolons, so comments must not contain any.)
 CREATE TABLE IF NOT EXISTS jcr_cluster_nodes (
 	node_id VARCHAR NOT NULL,
 	host_name VARCHAR,

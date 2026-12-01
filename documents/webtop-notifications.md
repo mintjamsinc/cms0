@@ -36,6 +36,10 @@ A notice is a JSON object:
 | `icon` | a Bootstrap icon class (`bi-chat-dots`), shown when the app has no icon |
 | `context` | what the notice is about, e.g. `chat:channel:<id>`; see *Not while the reader is looking* |
 | `key` | notices with the same key supersede one another: the newer replaces the older, read or not |
+| `actions` | up to three buttons, each `{ label, options, style }`: `label` text or a message reference, `options` the launch options its click opens `app` with, `style` `primary` or `danger` (or none); see *Buttons, a time limit and a sound* |
+| `until` | a point in time (ISO 8601; from a script also a `Date` or epoch milliseconds): past it the toast goes and the buttons are no longer offered |
+| `persistent` | `true`: the toast stays until `until` (at most two minutes), or until the notice is read, dismissed or taken back, instead of a few seconds |
+| `sound` | `chime` (played once) or `ring` (played while the toast is shown) |
 
 A **message reference** is `{ id, params, fallback }`: an i18n message id,
 the values of its placeholders, and the text to show when no bundle has the
@@ -109,8 +113,11 @@ named recipients is shown on the desktops connected at that moment and
 kept nowhere — the right thing for what is of the moment only. Any
 signed-in user may publish to it through the `publish` mutation; what such
 a notice can do is show two lines of text and open an app with launch
-options — no more than that user could do by sending a message. A notice
-kept on the server comes from a script only.
+options — no more than that user could do by sending a message. Such a
+notice may carry buttons, which only open an app as a click does, but
+`persistent` and `sound` are dropped from it: a toast that stays or rings
+comes from a script, or from the reader's own app. A notice kept on the
+server comes from a script only.
 
 **From the server, for a task**: the route
 `etc/eip/routes/webtop/notices.xml` keeps a notice for the user a task is
@@ -142,7 +149,12 @@ are.
 At start the shell asks for the user's list (`webtopNotices`) and watches
 the user's folder (`webtopNoticeWatchPath`) with the platform's
 `nodeChanged`; whenever something under it changes — a notice added, read
-or dismissed, on this desktop or another — it reads the list again. A
+or dismissed, on this desktop or another — it reads the list again. It
+reads the list again, too, each time the event stream was lost and is back
+(`EventHub.watchReconnect`): a change is told only while the stream is
+open, so a notice written meanwhile — the network gone for a moment, the
+computer asleep — would otherwise stay unseen until the next change, and
+a call would ring out unnoticed. A
 notice that is new and unread is shown as a toast; one that arrives
 already read was read elsewhere and only takes its place in the center. A
 click, *Mark all as read*, *Dismiss* and *Clear all* change the list on
@@ -172,6 +184,67 @@ browser only is dropped. The Chat app announces `chat:channel:<id>` /
 The shell knows only keys; what they mean is between the app's client and
 its server code. Keep them in one place on each side.
 
+When the active window starts showing a context, a toast about it that is
+on the screen goes: it has done its work.
+
+## Buttons, a time limit and a sound
+
+Some notices ask for an answer now — an incoming call. Such a notice
+carries **buttons** (`actions`), a **time limit** (`until`), stays on the
+screen (`persistent`) and may **ring** (`sound`):
+
+```groovy
+webtop.notices.Notices.publish(scriptAPI, [
+    app: 'videocall',
+    title: [id: 'app.videocall.notify.incoming.title', params: [name: name], fallback: name + ' is calling'],
+    icon: 'bi-camera-video',
+    options: [callId: callId],
+    actions: [
+        [label: [id: 'app.videocall.notify.answer', fallback: 'Answer'], options: [callId: callId, answer: true], style: 'primary'],
+        [label: [id: 'app.videocall.notify.decline', fallback: 'Decline'], options: [callId: callId, decline: true], style: 'danger'],
+    ],
+    until: new Date(System.currentTimeMillis() + 45000L),
+    persistent: true,
+    sound: 'ring',
+    context: 'videocall:call:' + callId,
+    key: 'videocall:call:' + callId,
+], [callee]);
+```
+
+- **A button** opens the notice's `app` with the button's own launch options,
+  and counts the notice as read — on every desktop, for one kept on the
+  server — as a click on the notice does with `options`. What the button
+  means is the app's to carry out: the shell only opens it. A button that
+  should leave nothing open behind (decline) is the app's to close again
+  when it was opened for that alone.
+- **`until`**: past it the toast goes, a toast is not raised for the notice
+  any more (a reader who signs in later finds it in the center only), and
+  the center no longer offers the buttons. The notice itself is kept until
+  it is taken back or superseded — a missed call replaces the ringing
+  notice by its `key`.
+- **`persistent`**: the toast stays until `until`, at most two minutes, or
+  until the notice is read, dismissed or taken back. When the stack is
+  full, other toasts make room first. A desktop opened while such a notice
+  is unread and its time not up raises it at once, with its sound — a call
+  ringing as the user signs in rings there too — where notices that were
+  already there otherwise go to the center without a toast.
+- **`sound`**: `chime` is two soft tones, once; `ring` is a double tone
+  every two seconds while the toast is shown — it stops when the toast
+  goes, whatever made it go (a button, the close button, the time limit,
+  the notice taken back on another desktop, the center opened). The
+  shell makes the tones itself (`lib/notice-sound.ts`, Web Audio); there
+  are no sound files, and an app cannot name others. A browser plays
+  sound only once the page has been used; until then the toast is shown
+  without it.
+
+The ringing notice of a call is taken back by the server as soon as the
+call is answered, declined or over, so every desktop of the reader stops
+ringing at once.
+
+What the app that such a notice opens may use in its window — the camera,
+the microphone, the screen, sound of its own — is in
+[`webtop-app-windows.md`](webtop-app-windows.md).
+
 ## What the Chat app publishes
 
 A direct message is a notice to the other user, titled with the author's
@@ -197,6 +270,7 @@ center shows one entry per conversation, the latest.
 | `docker/seed/.../etc/eip/routes/webtop/notices.xml` | the route that keeps a task's notice |
 | `docker/seed/.../provisioning/notices.yml` | the service user and its group |
 | `webtop/src/webtop/lib/notifications.ts` | the notice's shape and the checks on it; `notify`, `setAppContext` for apps |
+| `webtop/src/webtop/lib/notice-sound.ts` | the `chime` and `ring` sounds |
 | `webtop/src/webtop/services/notice-service-graphql.ts` | the shell's calls to the resolvers (`api.notices`) |
 | `webtop/src/webtop/stores/notification-store.ts` | the list the center shows, newest first, 100 at most |
 | `webtop/src/webtop/index.ts`, `index.gsp` | the bell, the center and the toasts (*Notices* in both); the folder and the `webtop/notifications` watches |

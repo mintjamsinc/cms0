@@ -118,6 +118,7 @@
 								v-model:regex="searchRegex"
 								:focus-seq="searchFocusSeq"
 								:labels="findReplaceLabels"
+								:read-only="currentFile.readOnly"
 								@change="onSearchTermInput"
 								@find-next="findNextMatch" @find-prev="findPrev"
 								@replace="replaceCurrent" @replace-all="replaceAllInDoc"

@@ -23,6 +23,11 @@ services:
     image: mintjams/cms:dev
     container_name: cms
     restart: unless-stopped
+    # Optional: the container's memory. The JVM's heap may grow to half of it,
+    # and the local services take their share of what is left. Without a
+    # limit both are worked out from the machine's memory instead. See
+    # docker/README.md, "JVM options".
+    # mem_limit: 4g
     environment:
       # External URL — drives SP rootURL, IdP baseUrl, and all derived URLs.
       CMS_PUBLIC_BASE_URL: "http://localhost:8080"
@@ -42,6 +47,10 @@ services:
       # Do NOT set JAVA_TOOL_OPTIONS here - that replaces the repository path
       # and the GC settings the entrypoint assembles, and breaks the container.
       # CMS_JAVA_OPTS: "-Xmx4g"
+      # Optional: what the local services of this node (the document editor
+      # of the MintJams Office app) may take together. Unset, the node works it out
+      # from what the JVM's heap leaves of the container's memory.
+      # CMS_LOCAL_SERVICES_MEMORY: "2g"
       #
       # Clustered deployment (CMS_CLUSTER_ENABLED=true) additionally needs the
       # shared database, which the placed jcr.yml / bpm.yml name as variables.

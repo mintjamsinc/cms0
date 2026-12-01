@@ -67,6 +67,7 @@ import org.mintjams.rt.cms.internal.bpm.WorkspaceProcessEngineProvider;
 import org.mintjams.rt.cms.internal.cms.event.WorkspaceCmsEventManager;
 import org.mintjams.rt.cms.internal.eip.WorkspaceIntegrationEngineProvider;
 import org.mintjams.rt.cms.internal.job.JobManager;
+import org.mintjams.rt.cms.internal.localservice.LocalServiceForwarder;
 import org.mintjams.rt.cms.internal.job.JobNodes;
 import org.mintjams.rt.cms.internal.job.JobStatus;
 import org.mintjams.rt.cms.internal.mail.MailTransport;
@@ -285,6 +286,7 @@ public class CmsService {
 			}
 			fCloser.add(GraphQLStreamHandler.registerClusterHandler(fClusterTransport));
 			fCloser.add(LogTools.registerClusterHandler(fClusterTransport));
+			fCloser.add(LocalServiceForwarder.register(fClusterTransport));
 		}
 
 		fConfig = new CmsConfiguration();

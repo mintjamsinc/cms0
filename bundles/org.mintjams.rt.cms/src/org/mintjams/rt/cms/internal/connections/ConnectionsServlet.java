@@ -42,7 +42,7 @@ import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 
 import org.mintjams.rt.cms.internal.CmsService;
-import org.mintjams.rt.cms.internal.mcp.McpSealed;
+import org.mintjams.rt.cms.internal.security.auth.SealedTokens;
 import org.mintjams.rt.cms.internal.security.auth.saml2.Saml2Credentials;
 import org.mintjams.rt.cms.internal.web.CmsServlet;
 import org.mintjams.rt.cms.internal.web.Webs;
@@ -188,7 +188,7 @@ public class ConnectionsServlet extends CmsServlet {
 		params.put("redirect_uri", callbackUrl(request));
 		params.put("response_type", "code");
 		params.put("scope", String.join(" ", ConnectionTokens.scopesFor(provider, bundle)));
-		params.put("state", McpSealed.seal(CmsService.getEncryptor(), STATE_PREFIX, STATE_TYPE, state));
+		params.put("state", SealedTokens.seal(CmsService.getEncryptor(), STATE_PREFIX, STATE_TYPE, state));
 		params.put("code_challenge", challengeOf(verifier));
 		params.put("code_challenge_method", "S256");
 		params.putAll(provider.getAuthorizeParameters());
@@ -212,7 +212,7 @@ public class ConnectionsServlet extends CmsServlet {
 	// ---- callback ----------------------------------------------------------------
 
 	private void callback(HttpServletRequest request, HttpServletResponse response, Messages m) throws Exception {
-		JsonObject state = McpSealed.open(CmsService.getEncryptor(), STATE_PREFIX, STATE_TYPE,
+		JsonObject state = SealedTokens.open(CmsService.getEncryptor(), STATE_PREFIX, STATE_TYPE,
 				request.getParameter("state"));
 		if (state == null || !state.has("x") || state.get("x").getAsLong() < System.currentTimeMillis()) {
 			result(response, m, null, null, null, false,

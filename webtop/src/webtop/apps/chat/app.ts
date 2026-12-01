@@ -47,6 +47,8 @@ import { chatTextWithNames } from "../../lib/chat-markdown.js";
 import { avatarURL } from "../../services/avatars.js";
 import { openFileInEditor, revealInContentBrowser } from "../../lib/open-file.js";
 import { setAppContext } from "../../lib/notifications.js";
+import { openApp } from "../../lib/open-file.js";
+import { ChatExtensions, type ChatExtensionAction, type ChatExtensionConversation } from "./extensions.js";
 
 interface LaunchOptions {
 	channelId?: string;
@@ -100,6 +102,10 @@ function emptyChannelDialog() {
 	};
 }
 
+// What other apps add to a conversation's header (extensions.ts); outside
+// reactive data, as a service with private fields.
+let extensions: ChatExtensions | null = null;
+
 function errorText(e: unknown): string {
 	return (e instanceof Error) ? e.message : String(e);
 }
@@ -122,6 +128,8 @@ const App = {
 			currentId: '',
 			// The file whose conversation is open, or ''.
 			currentFileId: '',
+			// Raised once the extensions of other apps are loaded, so the header shows their buttons.
+			extensionsRevision: 0,
 			// The reference handed to <wt-chat-thread>; replaced only when another
 			// conversation is opened.
 			currentRef: null as ChatRef | null,
@@ -231,6 +239,28 @@ const App = {
 		},
 	},
 	methods: {
+		/** What Chat shows, as the extensions of other apps see it (extensions.ts). */
+		extensionConversation(): ChatExtensionConversation | null {
+			const c = this.current as ChatChannel | null;
+			if (c) {
+				return { kind: c.kind as ChatExtensionConversation['kind'], channelId: c.id, title: c.title, peerId: c.peerId, archived: !!c.archived };
+			}
+			if (this.currentFileId) {
+				const file = this.currentFile as ChatFile | null;
+				return { kind: 'file', fileId: this.currentFileId, title: file ? file.name : '', archived: false };
+			}
+			return null;
+		},
+		/** The buttons other apps show in the header of the conversation. */
+		extensionActions(): ChatExtensionAction[] {
+			// Read so that the header is drawn again once the extensions are loaded.
+			void this.extensionsRevision;
+			return extensions ? extensions.actions(this.extensionConversation()) : [];
+		},
+		runExtensionAction(action: ChatExtensionAction) {
+			const conversation = this.extensionConversation();
+			if (extensions && conversation) void extensions.run(action, conversation);
+		},
 		t(messageId: string, params?: Record<string, any>, fallback?: string): string {
 			return translate(this.localization, this.instance, messageId, params, fallback);
 		},
@@ -303,6 +333,14 @@ const App = {
 					vm.stopWatching();
 					return true;
 				});
+				extensions = new ChatExtensions({
+					apps: () => (window.parent as any).Webtop?.apps || [],
+					api: instance.api,
+					userId: instance.currentUser?.id || '',
+					locale: () => vm.localization.locale || 'en',
+					openApp: (relPath: string, options: Record<string, unknown>) => { openApp(relPath, options); },
+				});
+				void extensions.load().then(() => { vm.extensionsRevision++; });
 				vm.watchMentions();
 
 				vm.isReady = true;

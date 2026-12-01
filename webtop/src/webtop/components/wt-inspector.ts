@@ -78,7 +78,6 @@ import {
 	displayType as displayTypeUtil,
 	fileKindName as fileKindNameUtil,
 	displayEncoding as displayEncodingUtil,
-	displayVersion as displayVersionUtil,
 	formatDetailDate as formatDetailDateUtil,
 	getFileIcon as getFileIconUtil,
 	getFileIconClass as getFileIconClassUtil,
@@ -1489,7 +1488,6 @@ defineComponent('wt-inspector', {
 		displaySize(this: any, item: any) { return displaySizeUtil(item); },
 		displayType(this: any, item: any) { return displayTypeUtil(item, (id, params, fallback) => this.t(id, params, fallback)); },
 		displayEncoding(this: any, item: any) { return displayEncodingUtil(item); },
-		displayVersion(this: any, item: any) { return displayVersionUtil(item); },
 		getFileIcon(this: any, item: any) { return getFileIconUtil(item); },
 		getFileIconClass(this: any, item: any) { return getFileIconClassUtil(item); },
 		formatDetailDate(this: any, date: Date | null) {

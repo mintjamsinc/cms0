@@ -347,19 +347,24 @@ wt-inspector {
 	margin-right: 0.25rem;
 }
 
-/* --- detail status --- */
-.detail-status-badge {
+/* A checked-out file beside its version: a pill like the lock chip of the
+   user's own lock (and the Content Browser's version column). */
+.version-chip {
 	display: inline-flex;
 	align-items: center;
+	max-width: 100%;
+	padding: 0.125rem 0.5rem;
+	border-radius: 9999px;
 	font-size: 0.85em;
-	padding: 0.125rem 0.375rem;
-	border-radius: 0.25rem;
-	/* font-weight: 600; */
+	line-height: 1.5;
+	background-color: rgb(from var(--primary-color) r g b / 0.12);
+	color: var(--primary-color);
 }
 
-.detail-status-checkedout {
-	background-color: rgba(25, 135, 84, 0.1);
-	color: #198754;
+.version-chip .version-chip-label {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 /* Lock owner chip — pill that distinguishes a lock held by the current

@@ -21,7 +21,7 @@
  */
 
 
-package org.mintjams.rt.cms.internal.mcp;
+package org.mintjams.rt.cms.internal.security.auth;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -39,19 +39,25 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
 /**
- * The envelope every credential of the MCP authorization flow travels in: a
- * JSON payload encrypted with the cluster-shared secret key (AES/GCM through
- * the CMS encryptor: confidential and tamper-evident), so any node can verify
+ * The envelope a value the server hands out and takes back travels in: a JSON
+ * payload encrypted with the cluster-shared secret key (AES/GCM through the
+ * CMS encryptor: confidential and tamper-evident), so any node can verify
  * what another node issued without shared state.
  *
- * <p>Each kind of credential — client registration, authorization code,
- * refresh token, access token — has its own prefix and its own {@code "t"}
- * tag, and is opened only as the kind it claims to be: an authorization code
- * presented as an access token fails, and so does the reverse.
+ * <p>It is shared by everything that issues such values — the credentials of
+ * the MCP authorization flow, the access token of a document session, the
+ * state of an account link, a paging cursor — and belongs to none of them.
+ * Each kind has its own prefix and its own {@code "t"} tag, and is opened only
+ * as the kind it claims to be: an authorization code presented as an access
+ * token fails, and so does the reverse.
+ *
+ * <p>The envelope has no lifetime of its own. A kind that expires writes its
+ * expiry into the payload and checks it when it opens one, so each has the
+ * lifetime its own configuration gives it.
  */
-public final class McpSealed {
+public final class SealedTokens {
 
-	private McpSealed() {}
+	private SealedTokens() {}
 
 	public static String seal(Encryptor encryptor, String prefix, String type, JsonObject payload) {
 		payload.addProperty("t", type);
@@ -87,7 +93,7 @@ public final class McpSealed {
 	}
 
 	/** Writes the user's identity, exactly as the login established it. */
-	static void putIdentity(JsonObject payload, Saml2Credentials credentials) {
+	public static void putIdentity(JsonObject payload, Saml2Credentials credentials) {
 		payload.addProperty("sub", credentials.getName());
 		JsonObject attributes = new JsonObject();
 		for (Map.Entry<String, List<String>> e : credentials.getAttributes().entrySet()) {
@@ -103,7 +109,7 @@ public final class McpSealed {
 	}
 
 	/** Reads the identity written by {@link #putIdentity}; throws when it is missing or malformed. */
-	static Saml2Credentials getIdentity(JsonObject payload) {
+	public static Saml2Credentials getIdentity(JsonObject payload) {
 		String name = payload.get("sub").getAsString();
 		if (name.isEmpty()) {
 			throw new IllegalArgumentException();

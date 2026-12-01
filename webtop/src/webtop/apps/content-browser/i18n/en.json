@@ -138,6 +138,8 @@
 	"app.content-browser.column.lockedByYou": "Locked by you",
 	"app.content-browser.column.lockedBy": "Locked by {name}",
 	"app.content-browser.column.you": "You",
+	"app.content-browser.column.checkedOut": "Checked out",
+	"app.content-browser.column.checkedOutTitle": "Checked out (from version {version})",
 	"app.content-browser.list.folderDeletedTitle": "This folder has been deleted.",
 	"app.content-browser.list.folderDeletedDetail": "The folder {path} no longer exists. Move to another folder to continue working.",
 	"app.content-browser.list.loadFailedTitle": "Failed to open this folder.",

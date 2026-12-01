@@ -33,6 +33,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -1224,6 +1225,90 @@ public class JournalObserver implements Adaptable, Closeable {
 	 * is walked because the indexing lambda and the writer wrap the original
 	 * exception on the way out.
 	 */
+	/**
+	 * How often the index entry of an item is written before a read that fails
+	 * for a missing item counts as a failure. Each further attempt reads what
+	 * is committed by then; an item that keeps changing under the attempts is
+	 * one for the replay of its later transactions.
+	 */
+	private static final int INDEX_ATTEMPTS = 3;
+
+	/**
+	 * Brings the search index up to what is committed of the event's item, and
+	 * returns {@code false} when the item no longer exists (its entries are then
+	 * the caller's to remove).
+	 *
+	 * <p>A node can vanish BETWEEN the identifier lookup and the index write: a
+	 * short-lived node (a queue marker, a file that is created and removed at
+	 * once) is created in this transaction and removed by a later one that
+	 * commits while this one is being indexed. The lookup then succeeds and the
+	 * property reads fail with PathNotFoundException. That is not a failure of
+	 * the transaction — failing it would drop the OTHER nodes' index updates,
+	 * and in a cluster hold up the replay of everything after it — so the item
+	 * is read once more and, when it is really gone, reported as gone.
+	 *
+	 * <p>"Read once more" has to be a read of the database. The node cache holds
+	 * what was committed when an item was read, and gives an item up when a
+	 * transaction that changed it commits on this node, or when such a
+	 * transaction of another cluster node is replayed here — which, for the
+	 * transaction that removed the item, comes after the one being replayed
+	 * now. Until then the cache still answers "it is there", by identifier and
+	 * by path, while the item's properties, read from the database, are gone.
+	 * So the item and what is cached below it are taken out of the cache
+	 * before it is looked up again. When it is still there after all, what
+	 * failed was a picture of it that was partly out of date (a child that was
+	 * replaced meanwhile), and the index is written again from what is
+	 * committed now. Anything else stays a genuine failure.
+	 */
+	private boolean updateSearchIndex(JcrWorkspace workspace, AdaptableMap<String, Object> event)
+			throws RepositoryException, IOException {
+		String id = event.getString("item_id");
+		for (int attempt = 1;; attempt++) {
+			Node item;
+			try {
+				item = workspace.getSession().getNodeByIdentifier(id);
+			} catch (ItemNotFoundException gone) {
+				return false;
+			}
+
+			try {
+				updateSearchIndex(event, item);
+				return true;
+			} catch (ItemNotFoundException gone) {
+				return false;
+			} catch (RepositoryException | IOException | RuntimeException ex) {
+				if (!isCausedByMissingItem(ex)) {
+					throw ex;
+				}
+				forget(id, item.getPath(), event.getString("item_path"));
+				if (attempt >= INDEX_ATTEMPTS) {
+					// The last attempt: a failure, unless the item went during it.
+					try {
+						workspace.getSession().getNodeByIdentifier(id);
+					} catch (ItemNotFoundException gone) {
+						return false;
+					}
+					throw ex;
+				}
+			}
+		}
+	}
+
+	/**
+	 * Takes the item, and everything cached at and below the given paths, out
+	 * of the node cache, so that the next read of them is a read of what is
+	 * committed.
+	 */
+	private void forget(String id, String... paths) {
+		NodeCache nodeCache = adaptTo(NodeCache.class);
+		nodeCache.invalidate(Collections.singleton(id));
+		for (String path : paths) {
+			if (path != null) {
+				nodeCache.invalidateDescendants(path);
+			}
+		}
+	}
+
 	private static boolean isCausedByMissingItem(Throwable ex) {
 		for (Throwable t = ex; t != null; t = t.getCause()) {
 			if (t instanceof PathNotFoundException || t instanceof ItemNotFoundException) {
@@ -1307,24 +1392,72 @@ public class JournalObserver implements Adaptable, Closeable {
 
 	/**
 	 * Applies one committed transaction to this node: aggregates its journal
-	 * entries into item-level events, posts them to the OSGi event bus, and
-	 * updates this node's search index. Shared by the local commit pipeline
-	 * and, in a cluster, the remote commit poller.
+	 * entries into item-level events, updates this node's search index, and
+	 * posts the events to the OSGi event bus. Shared by the local commit
+	 * pipeline and, in a cluster, the remote commit poller.
+	 *
+	 * <p>The search index comes first, all of it, and the events after it:
+	 * whoever is told of a change and looks the item up in the index finds
+	 * the index up to it.
+	 *
+	 * <p>An item whose index entry cannot be written does not keep the other
+	 * items of the transaction from theirs, nor the events from being posted:
+	 * the transaction is gone through to its end, and then reported with an
+	 * {@link IndexUpdateException}. Any other failure ends it where it
+	 * happened.
+	 *
+	 * @param postEvents {@code false} when the events of the transaction were
+	 *                   posted by an earlier attempt, and only the search index
+	 *                   is still to be brought up to it
 	 */
-	private void processTransaction(JcrWorkspace workspace, String transactionId)
+	private void processTransaction(JcrWorkspace workspace, String transactionId, boolean postEvents)
 			throws IOException, SQLException, RepositoryException {
 		// Read side of the pipeline lock: a staged rebuild's final catch-up and
 		// swap (the write side) wait for the transaction being applied here and
 		// briefly hold back the next one.
 		fPipelineLock.readLock().lock();
 		try {
-			processTransactionLocked(workspace, transactionId);
+			processTransactionLocked(workspace, transactionId, postEvents);
 		} finally {
 			fPipelineLock.readLock().unlock();
 		}
 	}
 
-	private void processTransactionLocked(JcrWorkspace workspace, String transactionId)
+	/**
+	 * A transaction whose events were all posted, and whose changes did not
+	 * all reach the search index.
+	 */
+	private static final class IndexUpdateException extends IOException {
+		private static final long serialVersionUID = 1L;
+
+		private IndexUpdateException(String message, Throwable cause) {
+			super(message, cause);
+		}
+	}
+
+	/**
+	 * How often a transaction is tried before it is passed over, by the
+	 * pipeline of this node's own commits and by the replay of the other
+	 * nodes'. The transactions after it wait meanwhile: one that fails every
+	 * time must not hold them up for good, and one that failed for trouble
+	 * that passes should not lose its events and index entries for it.
+	 */
+	private static final int TRANSACTION_ATTEMPTS = 3;
+
+	/** What this node lacks of a transaction that was passed over after the given failure. */
+	private static String lacking(Throwable ex) {
+		return (ex instanceof IndexUpdateException) ?
+				"Its events were posted here; this node's search index lacks what the message below names." :
+				"Its events were not all posted here, and this node's search index may lack what it changed.";
+	}
+
+	/** What is known of a transaction of another cluster node whose replay has failed. */
+	private static final class FailedReplay {
+		private int fAttempts;
+		private boolean fEventsPosted;
+	}
+
+	private void processTransactionLocked(JcrWorkspace workspace, String transactionId, boolean postEvents)
 			throws IOException, SQLException, RepositoryException {
 		WorkspaceQuery workspaceQuery = Adaptables.getAdapter(workspace, WorkspaceQuery.class);
 		try (Query.Result result = workspaceQuery.journal().listJournal(transactionId)) {
@@ -1424,9 +1557,31 @@ public class JournalObserver implements Adaptable, Closeable {
 						itemPath = itemPath.getParent();
 					}
 
-					Node item;
+					Node item = null;
 					try {
 						item = workspace.getSession().getNode(itemPath.toString());
+
+						AdaptableMap<String, Object> event = events.get(item.getIdentifier());
+						if (event == null) {
+							List<String> properties = new ArrayList<>();
+							properties.add(r.getString("property_name"));
+							events.put(item.getIdentifier(), AdaptableMap.<String, Object>newBuilder()
+									.put("item_id", item.getIdentifier())
+									.put("item_path", itemPath.toString())
+									.put("primary_type", item.getPrimaryNodeType().getName())
+									.put("event_type", eventType)
+									.put("properties", properties)
+									.put("user_id", userID)
+									.build());
+						} else {
+							@SuppressWarnings("unchecked")
+							List<String> properties = (List<String>) event.get("properties");
+							if (properties == null) {
+								properties = new ArrayList<>();
+								event.put("properties", properties);
+							}
+							properties.add(r.getString("property_name"));
+						}
 					} catch (PathNotFoundException | ItemNotFoundException ignore) {
 						// The node carrying this property no longer exists. When the
 						// remote commit poller replays a historical transaction, the
@@ -1436,29 +1591,14 @@ public class JournalObserver implements Adaptable, Closeable {
 						// Either way the item is gone, so there is nothing to index or
 						// notify for it here: skip the event, consistent with the
 						// id-based lookup below.
-						continue;
-					}
-
-					AdaptableMap<String, Object> event = events.get(item.getIdentifier());
-					if (event == null) {
-						List<String> properties = new ArrayList<>();
-						properties.add(r.getString("property_name"));
-						events.put(item.getIdentifier(), AdaptableMap.<String, Object>newBuilder()
-								.put("item_id", item.getIdentifier())
-								.put("item_path", itemPath.toString())
-								.put("primary_type", item.getPrimaryNodeType().getName())
-								.put("event_type", eventType)
-								.put("properties", properties)
-								.put("user_id", userID)
-								.build());
-					} else {
-						@SuppressWarnings("unchecked")
-						List<String> properties = (List<String>) event.get("properties");
-						if (properties == null) {
-							properties = new ArrayList<>();
-							event.put("properties", properties);
+						// The lookup may also have been answered from the node cache,
+						// which holds the node until its removal is replayed here; it
+						// is then the node's type, read from the database, that is
+						// missing. The cache gives the node up, so that the next
+						// lookup does not find it there again.
+						if (item != null) {
+							forget(item.getIdentifier(), itemPath.toString());
 						}
-						properties.add(r.getString("property_name"));
 					}
 					continue;
 				}
@@ -1488,54 +1628,48 @@ public class JournalObserver implements Adaptable, Closeable {
 				}
 			}
 
-			// Removal events are collected and flushed to the search index as one
-			// batch after the loop: an index commit is expensive (fsync), and a
-			// delete transaction can carry many removal events, so committing per
-			// event made large deletes hammer the index writer.
+			// The search index first, then the events. The index is brought up
+			// to the whole transaction before the first event is posted, rather
+			// than item by item: the removals reach the index as one batch after
+			// the loop (an index commit is expensive (fsync), and a delete
+			// transaction can carry many removal events, so committing per event
+			// made large deletes hammer the index writer), and the events are to
+			// go out in the order of the journal, those of removed items among
+			// the others.
 			List<String> removedDocumentIds = new ArrayList<>();
 			List<AdaptableMap<String, Object>> removedFolderEvents = new ArrayList<>();
 			Throwable failure = null;
+			// The items whose index entry could not be written, and what the
+			// first of them failed with.
+			List<String> unwritten = new ArrayList<>();
+			Throwable unwrittenCause = null;
 			try {
 				for (String id : events.keySet()) {
 					AdaptableMap<String, Object> event = events.get(id);
-					postEvent(event);
 					try {
-						Node item = workspace.getSession().getNodeByIdentifier(id);
-						updateSearchIndex(event, item);
-					} catch (ItemNotFoundException ignore) {
-						if (isFolderType(event.getString("primary_type"), workspace)) {
-							removedFolderEvents.add(event);
-						} else {
-							removedDocumentIds.add(event.getString("item_id"));
+						if (!updateSearchIndex(workspace, event)) {
+							// Gone: its entries leave the index with the batch below.
+							if (isFolderType(event.getString("primary_type"), workspace)) {
+								removedFolderEvents.add(event);
+							} else {
+								removedDocumentIds.add(event.getString("item_id"));
+							}
 						}
 					} catch (Throwable ex) {
-						// A node can vanish BETWEEN the identifier lookup and the index
-						// write: a short-lived node (e.g. a queue marker) is created in
-						// this transaction and removed by a sibling transaction that
-						// commits while this one is being indexed, so the property
-						// reads fail with PathNotFoundException instead of the lookup
-						// failing with ItemNotFoundException. Confirm the node is
-						// really gone and fold it into the removal batch — failing the
-						// whole transaction here would drop the OTHER nodes' index
-						// updates forever. Anything else stays a genuine failure.
-						if (!isCausedByMissingItem(ex)) {
-							throw ex;
+						// One item's entry could not be written. The other items
+						// of the transaction still get theirs, and the events are
+						// posted all the same; the transaction is reported as
+						// failed at the end.
+						if (unwrittenCause == null) {
+							unwrittenCause = ex;
 						}
-						boolean vanished = false;
+						unwritten.add(event.getString("item_path"));
+						// A statement that failed leaves the database transaction
+						// of this session unusable on some databases. Nothing is
+						// pending in it: start a new one for the next item.
 						try {
-							workspace.getSession().refresh(true);
-							workspace.getSession().getNodeByIdentifier(id);
-						} catch (ItemNotFoundException gone) {
-							vanished = true;
+							workspace.getSession().refresh(false);
 						} catch (Throwable ignore) {}
-						if (!vanished) {
-							throw ex;
-						}
-						if (isFolderType(event.getString("primary_type"), workspace)) {
-							removedFolderEvents.add(event);
-						} else {
-							removedDocumentIds.add(event.getString("item_id"));
-						}
 					}
 					workspace.getSession().refresh(true);
 				}
@@ -1543,21 +1677,46 @@ public class JournalObserver implements Adaptable, Closeable {
 				failure = ex;
 			}
 			// The removals collected so far must reach the index even when a later
-			// event failed: a failed transaction is dropped by the caller and its
-			// deleted files would otherwise stay searchable forever.
+			// item failed: a transaction that fails is passed over in the end,
+			// and its deleted files would otherwise stay searchable forever.
+			Throwable removalFailure = null;
 			try {
 				removeSearchIndexBatch(removedFolderEvents, removedDocumentIds);
 			} catch (Throwable ex) {
-				if (failure == null) {
-					failure = ex;
-				} else {
-					Activator.getDefault().getLogger(getClass())
-							.error("An error occurred while removing search index entries.", ex);
-				}
+				removalFailure = ex;
 			}
 			if (failure != null) {
+				if (removalFailure != null) {
+					Activator.getDefault().getLogger(getClass())
+							.error("An error occurred while removing search index entries.", removalFailure);
+				}
 				throw Cause.create(failure).wrap(IOException.class);
 			}
+
+			// The events, whatever became of the index: a change that could not
+			// be indexed has happened all the same, and those who act on it (a
+			// route or a script to load again) are not to miss it.
+			if (postEvents) {
+				for (AdaptableMap<String, Object> event : events.values()) {
+					postEvent(event);
+				}
+			}
+
+			if (unwritten.isEmpty() && removalFailure == null) {
+				return;
+			}
+			// Every event is out; what is missing is in the search index.
+			if (unwritten.isEmpty()) {
+				throw new IndexUpdateException("The search index entries of the items that the transaction '" +
+						transactionId + "' removed could not be removed.", removalFailure);
+			}
+			if (removalFailure != null) {
+				Activator.getDefault().getLogger(getClass())
+						.error("An error occurred while removing search index entries.", removalFailure);
+			}
+			throw new IndexUpdateException("The search index could not be updated for " + unwritten.size() +
+					" of the " + events.size() + " items of the transaction '" + transactionId + "' (the first: " +
+					unwritten.get(0) + ").", unwrittenCause);
 		}
 	}
 
@@ -1581,9 +1740,51 @@ public class JournalObserver implements Adaptable, Closeable {
 					transactionId = fTransactionIdentifiers.remove(0);
 				}
 
+				apply(transactionId);
+			}
+		}
+
+		/**
+		 * Posts the events of a transaction this node committed, and brings the
+		 * search index up to it. A failure is tried again after a pause, like
+		 * the replay of another node's transaction: trouble that passes should
+		 * not cost the transaction its events and index entries. The events
+		 * are posted once: when only the search index failed, the next attempt
+		 * is at the index alone. After the last attempt the transaction is
+		 * passed over, and the log says what this node lacks of it. An attempt
+		 * counts once the transaction has been begun; while not even a session
+		 * can be had (the database is out of reach), no other transaction
+		 * could be applied either, and this one waits.
+		 */
+		private void apply(String transactionId) {
+			int attempts = 0;
+			boolean postEvents = true;
+			while (!fCloseRequested) {
+				boolean begun = false;
+				boolean applied = false;
 				try (JcrWorkspace workspace = fWorkspaceProvider.createSession(new SystemPrincipal())) {
-					processTransaction(workspace, transactionId);
+					begun = true;
+					processTransaction(workspace, transactionId, postEvents);
+					applied = true;
 				} catch (Throwable ex) {
+					if (applied) {
+						// Only the session failed to close.
+						Activator.getDefault().getLogger(JournalObserver.class).error("An error occurred while writing the journal: " + transactionId, ex);
+						return;
+					}
+					if (begun) {
+						attempts++;
+						if (ex instanceof IndexUpdateException) {
+							postEvents = false;
+						}
+					}
+					if (attempts >= TRANSACTION_ATTEMPTS) {
+						Activator.getDefault().getLogger(JournalObserver.class).error("The transaction '" + transactionId +
+								"' that this node committed could not be applied on workspace '" +
+								fWorkspaceProvider.getWorkspaceName() + "' in " + TRANSACTION_ATTEMPTS + " attempts, and is" +
+								" passed over, so that the transactions after it are applied. " + lacking(ex), ex);
+						return;
+					}
 					Activator.getDefault().getLogger(JournalObserver.class).error("An error occurred while writing the journal: " + transactionId, ex);
 					if (!fCloseRequested) {
 						try {
@@ -1592,6 +1793,7 @@ public class JournalObserver implements Adaptable, Closeable {
 					}
 					continue;
 				}
+				return;
 			}
 		}
 	}
@@ -1614,6 +1816,8 @@ public class JournalObserver implements Adaptable, Closeable {
 		private static final int PROCESSED_CACHE_SIZE = 4096;
 
 		private final Set<String> fProcessed = new LinkedHashSet<>();
+		/** The transactions whose replay has failed and is tried again. */
+		private final Map<String, FailedReplay> fFailed = new HashMap<>();
 
 		@Override
 		public void run() {
@@ -1705,8 +1909,22 @@ public class JournalObserver implements Adaptable, Closeable {
 					// its properties are gone, and the replay fails on it.
 					for (AdaptableMap<String, Object> marker : markers) {
 						String transactionId = marker.getString("transaction_id");
-						if (!fProcessed.contains(transactionId)) {
+						if (fProcessed.contains(transactionId)) {
+							continue;
+						}
+						try {
 							invalidate(workspace, transactionId);
+						} catch (Throwable ex) {
+							if (!isLastAttempt(transactionId, ex)) {
+								throw ex;
+							}
+							// What it changed cannot be told, so nothing cached
+							// is trusted any more.
+							adaptTo(NodeCache.class).invalidateAll();
+							adaptTo(AccessControlStore.class).markStale();
+							passOver(workspace, transactionId, "Its journal could not be read: this node's node cache was" +
+									" emptied instead, its events were not posted here, and this node's search index" +
+									" lacks what it changed.", ex);
 						}
 					}
 
@@ -1720,15 +1938,19 @@ public class JournalObserver implements Adaptable, Closeable {
 
 						String transactionId = marker.getString("transaction_id");
 						if (!fProcessed.contains(transactionId)) {
-							processTransaction(workspace, transactionId);
-							fProcessed.add(transactionId);
+							FailedReplay failed = fFailed.get(transactionId);
+							try {
+								processTransaction(workspace, transactionId, failed == null || !failed.fEventsPosted);
+								fFailed.remove(transactionId);
+								setProcessed(transactionId);
+							} catch (Throwable ex) {
+								if (!isLastAttempt(transactionId, ex)) {
+									throw ex;
+								}
+								passOver(workspace, transactionId, lacking(ex), ex);
+							}
 							// Real remote activity this cycle: keep polling at the floor.
 							appliedRemoteChange = true;
-							while (fProcessed.size() > PROCESSED_CACHE_SIZE) {
-								Iterator<String> i = fProcessed.iterator();
-								i.next();
-								i.remove();
-							}
 						}
 
 						// Markers become visible when their transaction commits,
@@ -1759,6 +1981,53 @@ public class JournalObserver implements Adaptable, Closeable {
 					continue;
 				}
 			}
+		}
+
+		private void setProcessed(String transactionId) {
+			fProcessed.add(transactionId);
+			while (fProcessed.size() > PROCESSED_CACHE_SIZE) {
+				Iterator<String> i = fProcessed.iterator();
+				i.next();
+				i.remove();
+			}
+		}
+
+		/**
+		 * Counts a failed attempt at the transaction, and returns whether it
+		 * was the last one: {@code false} means that the replay stops here and
+		 * comes back to the transaction at the next read of the journal.
+		 */
+		private boolean isLastAttempt(String transactionId, Throwable ex) {
+			FailedReplay failed = fFailed.get(transactionId);
+			if (failed == null) {
+				failed = new FailedReplay();
+				fFailed.put(transactionId, failed);
+			}
+			failed.fAttempts++;
+			if (ex instanceof IndexUpdateException) {
+				failed.fEventsPosted = true;
+			}
+			return (failed.fAttempts >= TRANSACTION_ATTEMPTS);
+		}
+
+		/**
+		 * Gives the transaction up, so that the transactions after it are
+		 * replayed. A transaction whose replay fails every time would otherwise
+		 * be tried again for ever, and nothing committed after it on the other
+		 * nodes would reach this node's caches, search index or event bus.
+		 */
+		private void passOver(JcrWorkspace workspace, String transactionId, String lost, Throwable ex) {
+			fFailed.remove(transactionId);
+			setProcessed(transactionId);
+			Activator.getDefault().getLogger(JournalObserver.class).error("The transaction '" + transactionId +
+					"' of another cluster node could not be replayed on workspace '" +
+					fWorkspaceProvider.getWorkspaceName() + "' in " + TRANSACTION_ATTEMPTS + " attempts, and is passed" +
+					" over, so that the transactions after it are replayed. " + lost, ex);
+			// A statement that failed leaves the database transaction of this
+			// session unusable on some databases. Nothing is pending in it.
+			try {
+				workspace.getSession().refresh(false);
+			} catch (Throwable ignore) {}
 		}
 
 		/**

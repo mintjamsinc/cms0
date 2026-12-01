@@ -29,6 +29,12 @@
 //     };
 //   }
 //
+// What an extension asks before an action it was chosen for, it asks through
+// ctx.ask(): a short question with a few buttons, drawn by the browser in its
+// own dialog. A screen of its own (a comparison, a preview) belongs in the
+// extension's app window (ctx.openApp). ctx.launch() hands an address of a
+// desktop app's URI scheme to the computer, which starts that app.
+//
 // Nothing here may stop the list: a module that fails to load, throws or
 // takes too long is logged and left out. An item of .extensions.yml that no
 // installed app declares is dropped without a word, since an uninstalled
@@ -40,6 +46,13 @@ const KIND = 'content-browser';
 const HOOK_TIMEOUT_MS = 5000;
 const TONES = ['neutral', 'info', 'success', 'warning', 'danger'];
 const MAX_BANNER_ACTIONS = 3;
+const MAX_QUESTION_BUTTONS = 4;
+const MAX_TEXT = 1000;
+/**
+ * Schemes ctx.launch() never hands on: those that would load or run
+ * something in this browser instead of starting an app on the computer.
+ */
+const NOT_LAUNCHED = ['http', 'https', 'javascript', 'data', 'blob', 'file', 'about', 'vbscript', 'filesystem', 'ftp', 'ws', 'wss'];
 
 export interface ExtensionItem {
 	path: string;
@@ -77,6 +90,26 @@ export interface ExtensionBanner {
 	actions: { id: string; label: string }[];
 }
 
+/** A question an extension asks through ctx.ask(), as the browser draws it. */
+export interface ExtensionQuestion {
+	title: string;
+	message: string;
+	/** A second paragraph, smaller. */
+	detail?: string;
+	/** A Bootstrap icon class (bi-*) before the title. */
+	icon?: string;
+	tone: string;
+	buttons: ExtensionQuestionButton[];
+}
+
+export interface ExtensionQuestionButton {
+	id: string;
+	label: string;
+	primary: boolean;
+	danger: boolean;
+	disabled: boolean;
+}
+
 /** What decorate() hands the browser: all of it plain data. */
 export interface ExtensionDecoration {
 	columns: ExtensionColumn[];
@@ -98,6 +131,10 @@ export interface ExtensionHostDeps {
 	openFolder: (path: string) => void;
 	select: (paths: string[]) => void;
 	notify: (text: string, tone: string) => void;
+	/** Shows a question in the browser's dialog; the id of the button pressed, or null when it was closed. */
+	ask: (question: ExtensionQuestion) => Promise<string | null>;
+	/** Hands an address to the computer, which starts the app registered for its scheme. */
+	launch: (url: string) => void;
 	/** Asks the browser to decorate again (an extension learned of a change elsewhere). */
 	refresh: () => void;
 }
@@ -151,6 +188,45 @@ function timeout<T>(promise: Promise<T>, ms: number): Promise<T> {
 
 function tone(value: unknown): string {
 	return typeof value === 'string' && TONES.includes(value) ? value : 'neutral';
+}
+
+function text(value: unknown): string {
+	return typeof value === 'string' ? value.substring(0, MAX_TEXT) : '';
+}
+
+/** What ctx.ask() was given, as the dialog takes it; null when it asks nothing that can be answered. */
+function questionOf(value: any): ExtensionQuestion | null {
+	if (!value || typeof value !== 'object') return null;
+	const buttons = (Array.isArray(value.buttons) ? value.buttons : [])
+		.filter((b: any) => b && typeof b.id === 'string' && b.id && typeof b.label === 'string' && b.label)
+		.slice(0, MAX_QUESTION_BUTTONS)
+		.map((b: any) => ({
+			id: b.id,
+			label: text(b.label),
+			primary: b.primary === true,
+			danger: b.danger === true,
+			disabled: b.disabled === true,
+		}));
+	if (buttons.length === 0) return null;
+	const message = text(value.message);
+	const title = text(value.title);
+	if (!message && !title) return null;
+	return {
+		title,
+		message,
+		detail: text(value.detail) || undefined,
+		icon: typeof value.icon === 'string' && /^bi-[a-z0-9-]+$/.test(value.icon) ? value.icon : undefined,
+		tone: tone(value.tone),
+		buttons,
+	};
+}
+
+/** The address ctx.launch() was given, when it names a scheme of an app on the computer; null otherwise. */
+export function launchable(value: unknown): string | null {
+	if (typeof value !== 'string') return null;
+	const match = /^([A-Za-z][A-Za-z0-9+.-]*):/.exec(value);
+	if (!match) return null;
+	return NOT_LAUNCHED.includes(match[1].toLowerCase()) ? null : value;
 }
 
 export class ExtensionHost {
@@ -428,7 +504,17 @@ export class ExtensionHost {
 				openFolder: (path: string) => deps.openFolder(path),
 				select: (paths: string[]) => deps.select(paths),
 				refresh: () => deps.refresh(),
-				notify: (text: string, kind?: string) => deps.notify(String(text), tone(kind)),
+				notify: (message: string, kind?: string) => deps.notify(String(message), tone(kind)),
+				ask: (question: any) => {
+					const asked = questionOf(question);
+					if (!asked) return Promise.reject(new Error('ask() needs a title or a message, and at least one button'));
+					return deps.ask(asked);
+				},
+				launch: (url: string) => {
+					const address = launchable(url);
+					if (!address) throw new Error("launch() takes the address of a desktop app's URI scheme");
+					deps.launch(address);
+				},
 			});
 			if (!hooks || typeof hooks !== 'object') {
 				throw new Error('the module returned no hooks');

@@ -17,6 +17,7 @@
  */
 
 import { createStore, createActions } from './create-store.js';
+import type { NoticeAction, NoticeSound } from '../lib/notifications.js';
 
 // Local notification taxonomy. These were originally shared with the removed
 // `systemNotification` GraphQL subscription; they are now purely client-side UI
@@ -55,6 +56,14 @@ export interface NotificationData {
   context?: string;
   /** Notices with the same key supersede one another: the newer replaces the older. */
   key?: string;
+  /** Buttons: each opens the app with launch options of its own (lib/notifications.ts). */
+  actions?: NoticeAction[];
+  /** Past this time (ISO 8601) the toast goes and the buttons are no longer offered. */
+  until?: string;
+  /** The toast stays until `until`, or until the notice is read or taken back. */
+  persistent?: boolean;
+  /** A sound played with the toast. */
+  sound?: NoticeSound;
   [extra: string]: unknown;
 }
 

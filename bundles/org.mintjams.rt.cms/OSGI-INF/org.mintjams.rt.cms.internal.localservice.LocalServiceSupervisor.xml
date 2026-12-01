@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<scr:component xmlns:scr="http://www.osgi.org/xmlns/scr/v1.1.0" deactivate="deactivate" immediate="true" name="org.mintjams.rt.cms.internal.localservice.LocalServiceSupervisor">
+   <implementation class="org.mintjams.rt.cms.internal.localservice.LocalServiceSupervisor"/>
+</scr:component>

@@ -30,13 +30,38 @@ import org.mintjams.rt.jcr.internal.security.SystemPrincipal;
 import org.mintjams.tools.adapter.Adaptable;
 import org.mintjams.tools.adapter.Adaptables;
 
+/**
+ * Removes the blobs of binary values that were replaced or removed, and
+ * their {@code jcr_files} rows, after the transaction that marked them
+ * deleted has committed.
+ *
+ * <p>In a cluster a deleted blob is kept for
+ * {@link #CLUSTER_RETENTION_MILLIS} first. Every node caches the values it
+ * has read and learns of another node's commit a moment later — longer when
+ * it is busy, or was just started — so until then a read on that node still
+ * goes by the value that names the old blob. The blob and its row must be
+ * there for it: the reader gets the previous content, as it does for every
+ * other property, rather than an error. A standalone server has no such
+ * reader (its cache is corrected by the commit itself) and removes at once.
+ */
 public class WorkspaceCleaner implements Closeable, Adaptable {
+
+	/** How long a deleted blob stays in the storage the nodes of a cluster share. */
+	public static final long CLUSTER_RETENTION_MILLIS = 5 * 60 * 1000L;
+	/** When to look again for rows a run had to leave although they were due. */
+	private static final long RETRY_MILLIS = 5000L;
 
 	private final JcrWorkspaceProvider fWorkspaceProvider;
 	private Thread fThread;
 	private boolean fCloseRequested;
 	private final Object fLock = new Object();
-	private boolean fCommitPending;
+	/**
+	 * Set by a commit, and from the start: rows marked before this node
+	 * stopped, or by a node that is gone, wait for no commit of their own.
+	 */
+	private boolean fCommitPending = true;
+	/** When the next run is due (epoch milliseconds), or 0 while none is planned. */
+	private long fNextRun;
 
 	private WorkspaceCleaner(JcrWorkspaceProvider workspaceProvider) {
 		fWorkspaceProvider = workspaceProvider;
@@ -94,6 +119,18 @@ public class WorkspaceCleaner implements Closeable, Adaptable {
 		return Adaptables.getAdapter(fWorkspaceProvider, adapterType);
 	}
 
+	/** How long a deleted blob is kept before it is removed. */
+	private long retention() {
+		return adaptTo(ClusterController.class).isClusterEnabled() ? CLUSTER_RETENTION_MILLIS : 0;
+	}
+
+	/** Plans a run for the given time, unless an earlier one is planned. Called with the lock held. */
+	private void plan(long when) {
+		if (fNextRun == 0 || when < fNextRun) {
+			fNextRun = when;
+		}
+	}
+
 	private class Task implements Runnable {
 		@Override
 		public void run() {
@@ -102,16 +139,29 @@ public class WorkspaceCleaner implements Closeable, Adaptable {
 					fCloseRequested = true;
 					break;
 				}
+				long retention = retention();
 				synchronized (fLock) {
-					// A commit that arrived while the previous run was still
-					// cleaning must not be lost: it may have released rows
-					// that run skipped as locked.
-					if (!fCommitPending) {
+					while (!fCloseRequested) {
+						long now = System.currentTimeMillis();
+						// What a commit marked deleted is due once it has been
+						// kept long enough. A commit that arrives while a run
+						// is cleaning is not lost: it plans the next run.
+						if (fCommitPending) {
+							fCommitPending = false;
+							plan(now + retention);
+						}
+						if (fNextRun != 0 && now >= fNextRun) {
+							fNextRun = 0;
+							break;
+						}
 						try {
-							fLock.wait();
+							if (fNextRun == 0) {
+								fLock.wait();
+							} else {
+								fLock.wait(fNextRun - now);
+							}
 						} catch (InterruptedException ignore) {}
 					}
-					fCommitPending = false;
 				}
 
 				if (fCloseRequested) {
@@ -123,7 +173,7 @@ public class WorkspaceCleaner implements Closeable, Adaptable {
 					// cluster node, so only one node may clean at a time; a
 					// skipped run is picked up again on the next commit.
 					ClusterController.Lease lease = adaptTo(ClusterController.class)
-							.tryLock("blob-cleaner", 600000L);
+							.tryLock("blob-cleaner", ClusterController.LEASE_TTL_MILLIS);
 					if (lease == null) {
 						continue;
 					}
@@ -131,13 +181,20 @@ public class WorkspaceCleaner implements Closeable, Adaptable {
 					try (lease; JcrWorkspace workspace = fWorkspaceProvider.createSession(new SystemPrincipal())) {
 						WorkspaceQuery workspaceQuery = Adaptables.getAdapter(workspace, WorkspaceQuery.class);
 						try {
-							workspaceQuery.files().clean(new WorkspaceQuery.QueryMonitor() {
+							long earliest = workspaceQuery.files().clean(new WorkspaceQuery.QueryMonitor() {
 								@Override
 								public boolean isCancelled() {
 									return fCloseRequested;
 								}
-							});
+							}, System.currentTimeMillis() - retention);
 							workspaceQuery.commit();
+							if (earliest >= 0) {
+								// Rows are left: not due yet, or due and locked
+								// by a transaction that was still running.
+								synchronized (fLock) {
+									plan(Math.max(earliest + retention, System.currentTimeMillis() + RETRY_MILLIS));
+								}
+							}
 						} catch (Throwable ex) {
 							try {
 								workspaceQuery.rollback();

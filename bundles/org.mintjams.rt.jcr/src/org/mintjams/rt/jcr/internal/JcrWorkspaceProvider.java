@@ -108,6 +108,8 @@ public class JcrWorkspaceProvider implements Closeable, Adaptable {
 	private WorkspaceOrphanMonitor fWorkspaceOrphanMonitor;
 	private boolean fLive;
 	private final List<JcrWorkspace> fActiveSessions = new ArrayList<>();
+	/** Sessions being opened: places taken under {@link #fActiveSessions}, not in it yet. Guarded by it. */
+	private int fOpeningSessions;
 
 	private JcrWorkspaceProvider(String workspaceName, JcrRepository repository) {
 		fConfig = new JcrWorkspaceProviderConfiguration(workspaceName);
@@ -253,7 +255,8 @@ public class JcrWorkspaceProvider implements Closeable, Adaptable {
 
 		fClusterController = fCloser.register(ClusterController.create(getWorkspaceName(), clusterEnabled,
 				fRepository.getConfiguration().getClusterNodeId(),
-				() -> getConnection(new SystemPrincipal()), fRepository.getClusterTransport()));
+				() -> getConnection(new SystemPrincipal()), fConnectionPool.getDialect(),
+				fRepository.getClusterTransport()));
 		fClusterController.open();
 
 		boolean needsBuildSearchIndex;
@@ -261,8 +264,15 @@ public class JcrWorkspaceProvider implements Closeable, Adaptable {
 		// Schema preparation, migrations, default-node creation, and orphan
 		// removal mutate state shared by every cluster node, so they run under
 		// the workspace startup lease. Standalone mode grants it immediately.
-		try (ClusterController.Lease startupLease = fClusterController.lock("workspace-startup", 3600000L)) {
-			prepareInitialData();
+		// A node that is running keeps the lease for as long as its start
+		// lasts. One that dies in the middle of it keeps the others waiting
+		// for the time-to-live, and one whose start comes to a standstill
+		// gives the lease up, so that the other nodes start all the same. An
+		// index that the database takes hours to build is not a standstill:
+		// the schema script says that it is getting on.
+		try (ClusterController.Lease startupLease = fClusterController.lock("workspace-startup",
+				ClusterController.LEASE_TTL_MILLIS)) {
+			prepareInitialData(startupLease);
 
 			fAccessControlStore = fCloser.register(AccessControlStore.create(this));
 			fAccessControlStore.open();
@@ -471,7 +481,7 @@ public class JcrWorkspaceProvider implements Closeable, Adaptable {
 		IOs.deleteIfExists(getWorkspaceSearchPath());
 	}
 
-	private void prepareInitialData() throws IOException {
+	private void prepareInitialData(ClusterController.Lease startupLease) throws IOException {
 		try (Connection connection = getConnection(new SystemPrincipal())) {
 			// The normalized reference index is backfilled from existing property
 			// rows once it first appears; detect its absence before the DDL below
@@ -486,23 +496,17 @@ public class JcrWorkspaceProvider implements Closeable, Adaptable {
 				}
 			}
 
-			try {
-				for (String statement : Strings.readAll(getClass().getResourceAsStream("workspace-prepare.sql"),
-						StandardCharsets.UTF_8.toString()).toString().split(";")) {
-					statement = statement.trim();
-					if (Strings.isEmpty(statement)) {
-						continue;
-					}
-
-					Update.newBuilder(connection).setStatement(statement).build().execute();
-				}
-				connection.commit();
-			} catch (Throwable ex) {
-				try {
-					connection.rollback();
-				} catch (Throwable ignore) {
-				}
-				throw ex;
+			// Only what is missing is created, one statement to a transaction:
+			// the other nodes of a cluster are at work on these tables, and a
+			// start that locked them all at once could deadlock with one.
+			SchemaScript schema = SchemaScript.create(fConnectionPool.getDialect(),
+					fRepository.getConfiguration().isClusterEnabled(), getWorkspaceName())
+					.watch(startupLease::progress, () -> getConnection(new SystemPrincipal()));
+			int applied = schema.apply(connection, Strings.readAll(
+					getClass().getResourceAsStream("workspace-prepare.sql"), StandardCharsets.UTF_8.toString()).toString());
+			if (applied > 0) {
+				Activator.getDefault().getLogger(getClass()).info("Updated the database schema of the workspace '" +
+						getWorkspaceName() + "' (" + applied + " statements).");
 			}
 
 			// Fix root node format
@@ -657,19 +661,9 @@ public class JcrWorkspaceProvider implements Closeable, Adaptable {
 			// same-path replacement may coexist within a transaction.
 			do {
 				// Ensure the column exists on workspaces created before it was
-				// introduced (a no-op on freshly created ones).
-				try {
-					Update.newBuilder(connection)
-							.setStatement("ALTER TABLE jcr_items ADD COLUMN IF NOT EXISTS active_path VARCHAR")
-							.build().execute();
-					connection.commit();
-				} catch (Throwable ex) {
-					try {
-						connection.rollback();
-					} catch (Throwable ignore) {
-					}
-					throw ex;
-				}
+				// introduced. Not run where the column is there: stating it
+				// again would still lock the table against every other node.
+				schema.apply(connection, "ALTER TABLE jcr_items ADD COLUMN IF NOT EXISTS active_path VARCHAR");
 
 				// Populate the column for existing rows once. New rows maintain it
 				// themselves, so a live row with a NULL active_path can only occur
@@ -739,19 +733,9 @@ public class JcrWorkspaceProvider implements Closeable, Adaptable {
 					}
 				}
 
-				// Create the guarantee. IF NOT EXISTS keeps this idempotent across restarts.
-				try {
-					Update.newBuilder(connection)
-							.setStatement("CREATE UNIQUE INDEX IF NOT EXISTS jcr_items_active_path ON jcr_items (active_path)")
-							.build().execute();
-					connection.commit();
-				} catch (Throwable ex) {
-					try {
-						connection.rollback();
-					} catch (Throwable ignore) {
-					}
-					throw ex;
-				}
+				// Create the guarantee, once: it is not run again where the index is there.
+				schema.apply(connection,
+						"CREATE UNIQUE INDEX IF NOT EXISTS jcr_items_active_path ON jcr_items (active_path)");
 			} while (false);
 
 			// Backfill the normalized reference index (jcr_references) from the
@@ -995,12 +979,20 @@ public class JcrWorkspaceProvider implements Closeable, Adaptable {
 		return fLive;
 	}
 
+	/**
+	 * Opens a session. A place is taken under the lock of the active sessions
+	 * (within {@code maxSessions}, except in the system workspace); the session
+	 * is opened outside it. Opening waits for a database connection, and a
+	 * session that closes needs the lock before its connection goes back to the
+	 * pool: waiting for a connection with the lock held kept every closing
+	 * session from returning one, so that a full pool stayed full.
+	 */
 	public JcrWorkspace createSession(UserPrincipal principal) throws LoginException {
 		synchronized (fActiveSessions) {
 			if (!getWorkspaceName().equals(SYSTEM_WORKSPACE_NAME)) {
 				long timeoutMillis = 10000;
 				long started = System.currentTimeMillis();
-				while (fActiveSessions.size() >= fRepository.getConfiguration().getMaxSessions()) {
+				while (fActiveSessions.size() + fOpeningSessions >= fRepository.getConfiguration().getMaxSessions()) {
 					long millis = System.currentTimeMillis() - started + 1;
 					if (millis > 0) {
 						try {
@@ -1013,20 +1005,30 @@ public class JcrWorkspaceProvider implements Closeable, Adaptable {
 					}
 				}
 			}
-
-			JcrWorkspace workspace = JcrWorkspace.create(principal, this);
-			try {
-				workspace.open();
-			} catch (Throwable ex) {
-				try {
-					workspace.close();
-				} catch (Throwable ignore) {
-				}
-				throw new LoginException("JCR session could not be created.", ex);
-			}
-			fActiveSessions.add(workspace);
-			return workspace;
+			fOpeningSessions++;
 		}
+
+		JcrWorkspace workspace = JcrWorkspace.create(principal, this);
+		boolean opened = false;
+		try {
+			workspace.open();
+			opened = true;
+		} catch (Throwable ex) {
+			try {
+				workspace.close();
+			} catch (Throwable ignore) {
+			}
+			throw new LoginException("JCR session could not be created.", ex);
+		} finally {
+			synchronized (fActiveSessions) {
+				fOpeningSessions--;
+				if (opened) {
+					fActiveSessions.add(workspace);
+				}
+				fActiveSessions.notifyAll();
+			}
+		}
+		return workspace;
 	}
 
 	public void closeSession(JcrWorkspace workspace) {

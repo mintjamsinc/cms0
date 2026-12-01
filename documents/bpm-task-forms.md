@@ -139,7 +139,8 @@ host.openApp(orderApp.id, { view: 'order', orderId: task.businessKey });
 ```
 
 `options` arrives at the target app as the second argument of its
-`window.appLaunch(instance, options)`. One key is consumed by the shell:
+`window.appLaunch(instance, options)` (see
+[webtop-app-windows.md](webtop-app-windows.md)). One key is consumed by the shell:
 `options.initialWindowState` (`{ x, y, width, height }`) places the window
 verbatim instead of cascading it. Every other key is the target app's own
 business.

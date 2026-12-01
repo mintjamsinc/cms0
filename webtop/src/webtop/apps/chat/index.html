@@ -212,6 +212,11 @@
 						<div v-if="current.description" class="ch-head-description text-truncate" :title="current.description">{{ current.description }}</div>
 					</div>
 					<span class="nav-spacer"></span>
+					<!-- Buttons of other apps (app.yml extensions.chat; extensions.ts) -->
+					<button v-for="a in extensionActions()" :key="a.key + '/' + a.id" type="button" class="btn-icon ch-ext-action"
+						:title="a.label" :aria-label="a.label" @click="runExtensionAction(a)">
+						<i class="bi" :class="a.icon"></i>
+					</button>
 					<button v-if="conversation" type="button" class="wt wt-slim" @click="openMembers" :title="t('app.chat.members.title', undefined, 'Participants')">
 						<i class="bi bi-people me-1"></i>{{ membersLabel }}
 					</button>
@@ -228,6 +233,10 @@
 						<div v-if="currentFile" class="ch-head-description text-truncate" :title="currentFile.path">{{ currentFile.path }}</div>
 					</div>
 					<span class="nav-spacer"></span>
+					<button v-for="a in extensionActions()" :key="a.key + '/' + a.id" type="button" class="btn-icon ch-ext-action"
+						:title="a.label" :aria-label="a.label" @click="runExtensionAction(a)">
+						<i class="bi" :class="a.icon"></i>
+					</button>
 					<button v-if="currentFile && !currentFile.isCollection" type="button" class="wt wt-slim" @click="openCurrentFile">
 						{{ t('app.chat.file.open', undefined, 'Open') }}
 					</button>

@@ -27,6 +27,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.security.Principal;
@@ -324,6 +325,12 @@ public class WorkspaceQuery implements Adaptable {
 		return fFilesQuery;
 	}
 
+	private final MaintenanceQuery fMaintenanceQuery = new MaintenanceQuery();
+
+	public MaintenanceQuery maintenance() {
+		return fMaintenanceQuery;
+	}
+
 	private final ItemsQuery fItemsQuery = new ItemsQuery();
 
 	public ItemsQuery items() {
@@ -533,6 +540,35 @@ public class WorkspaceQuery implements Adaptable {
 		}
 	}
 
+	/** When the workspace's recurring maintenance tasks last ran ({@code jcr_maintenance}). */
+	public class MaintenanceQuery {
+		private MaintenanceQuery() {
+		}
+
+		/**
+		 * Returns when the task last ran to its end (epoch milliseconds), or
+		 * -1 when it never has.
+		 */
+		public long getLastCompleted(String taskName) throws IOException, SQLException {
+			try (Query.Result result = newQueryBuilder(
+					"SELECT last_completed FROM jcr_maintenance WHERE task_name = {{name}}")
+					.setVariable("name", taskName).build().setOffset(0).setLimit(1).execute()) {
+				Iterator<AdaptableMap<String, Object>> i = result.iterator();
+				return i.hasNext() ? i.next().getLong("last_completed") : -1;
+			}
+		}
+
+		/** Records that the task ran to its end at the given time. */
+		public void setLastCompleted(String taskName, long time) throws SQLException {
+			int updated = newUpdateBuilder("UPDATE jcr_maintenance SET last_completed = {{time}} WHERE task_name = {{name}}")
+					.setVariable("time", time).setVariable("name", taskName).build().execute();
+			if (updated == 0) {
+				newUpdateBuilder("INSERT INTO jcr_maintenance (task_name, last_completed) VALUES ({{name}}, {{time}})")
+						.setVariable("name", taskName).setVariable("time", time).build().execute();
+			}
+		}
+	}
+
 	public class FilesQuery {
 		private FilesQuery() {
 		}
@@ -557,16 +593,22 @@ public class WorkspaceQuery implements Adaptable {
 		}
 
 		/**
-		 * Marks a file row deleted. Conditional on {@code is_deleted = FALSE}: a
+		 * Marks a file row deleted, and records when. Conditional on
+		 * {@code is_deleted = FALSE}: a
 		 * transaction whose snapshot still references an already-deleted blob (a
 		 * concurrent rewrite or removal of the same node got there first) skips
 		 * the row instead of queueing behind the lock a concurrent {@link #clean}
 		 * chunk holds on it until that chunk commits.
+		 *
+		 * <p>The row and the blob stay until {@link #clean} removes them, so
+		 * whoever still holds the value that names the file — another cluster
+		 * node whose cache has not caught up with this transaction yet — can
+		 * go on reading it meanwhile.
 		 */
 		public void deleteFile(String id) throws SQLException {
-			newUpdateBuilder("UPDATE jcr_files SET is_deleted = TRUE"
+			newUpdateBuilder("UPDATE jcr_files SET is_deleted = TRUE, deleted_at = {{now}}"
 					+ " WHERE file_id = {{id}} AND is_deleted = FALSE")
-					.setVariable("id", id).build().execute();
+					.setVariable("id", id).setVariable("now", System.currentTimeMillis()).build().execute();
 		}
 
 		public boolean exists(String id) throws IOException, SQLException {
@@ -581,7 +623,14 @@ public class WorkspaceQuery implements Adaptable {
 			try (Query.Result result = filesEntity()
 					.findByPrimaryKey(AdaptableMap.<String, Object>newBuilder().put("file_id", id).build()).setOffset(0)
 					.setLimit(1).execute()) {
-				return result.iterator().next().getLong("file_size");
+				Iterator<AdaptableMap<String, Object>> i = result.iterator();
+				if (!i.hasNext()) {
+					// The value that names the file is older than the file's
+					// removal: it was replaced or removed, and long enough ago
+					// for the cleaner to have taken the file away.
+					throw new NoSuchFileException(id, null, "The stored file no longer exists: the value was replaced or removed.");
+				}
+				return i.next().getLong("file_size");
 			}
 		}
 
@@ -615,14 +664,19 @@ public class WorkspaceQuery implements Adaptable {
 		private static final int CLEAN_BATCH_SIZE = 100;
 
 		/**
-		 * Removes the blobs of the {@code jcr_files} rows marked deleted, and
+		 * Removes the blobs of the {@code jcr_files} rows marked deleted at or
+		 * before {@code deletedBefore} (epoch milliseconds; a row without a
+		 * time counts as due), and
 		 * the rows themselves, in chunks of {@value #CLEAN_BATCH_SIZE} with a
 		 * commit after each chunk. A row locked by a concurrent transaction
 		 * (concurrent removals of overlapping subtrees mark the same row
 		 * deleted again) is skipped, not failed: it stays marked and is picked
-		 * up by the run that transaction's commit triggers.
+		 * up by a later run.
+		 *
+		 * @return when the earliest of the rows that are still marked deleted
+		 *         was marked (0 for one without a time), or -1 when none is left
 		 */
-		public void clean(QueryMonitor monitor) throws IOException, SQLException {
+		public long clean(QueryMonitor monitor, long deletedBefore) throws IOException, SQLException {
 			DatabaseDialect dialect = adaptTo(DatabaseDialect.class);
 			boolean useSavepoint = dialect.isTransactionAbortedOnError();
 			// Rows skipped because a concurrent transaction holds their lock.
@@ -633,7 +687,9 @@ public class WorkspaceQuery implements Adaptable {
 				// Fetch a chunk at a time: a bulk removal can mark far more
 				// rows than should be materialized (or locked) at once.
 				List<String> ids = new ArrayList<>();
-				try (Query.Result result = newQueryBuilder("SELECT file_id FROM jcr_files WHERE is_deleted = TRUE")
+				try (Query.Result result = newQueryBuilder("SELECT file_id FROM jcr_files WHERE is_deleted = TRUE"
+						+ " AND (deleted_at IS NULL OR deleted_at <= {{before}})")
+						.setVariable("before", deletedBefore)
 						.build().setOffset(0).setLimit(CLEAN_BATCH_SIZE + skipped.size()).execute()) {
 					for (AdaptableMap<String, Object> r : result) {
 						String id = r.getString("file_id");
@@ -677,6 +733,19 @@ public class WorkspaceQuery implements Adaptable {
 				Activator.getDefault().getLogger(getClass()).info(
 						"Skipped {} deleted file(s) locked by concurrent transactions; they will be cleaned on a later run.",
 						skipped.size());
+			}
+
+			// What is left: skipped above, or not due yet.
+			try (Query.Result result = newQueryBuilder("SELECT COUNT(*) AS remaining, MIN(deleted_at) AS earliest"
+					+ " FROM jcr_files WHERE is_deleted = TRUE").build().execute()) {
+				AdaptableMap<String, Object> r = result.iterator().next();
+				if (r.getLong("remaining") == 0) {
+					return -1;
+				}
+				Long earliest = r.getLong("earliest");
+				return (earliest == null) ? 0 : earliest;
+			} finally {
+				getConnection().commit();
 			}
 		}
 	}
@@ -1982,8 +2051,9 @@ public class WorkspaceQuery implements Adaptable {
 			}
 
 			for (List<String> chunk : chunked(new ArrayList<>(binaryIds))) {
-				newUpdateBuilder("UPDATE jcr_files SET is_deleted = TRUE WHERE file_id IN ({{ids;list}})")
-						.setVariable("ids", chunk).build().execute();
+				newUpdateBuilder("UPDATE jcr_files SET is_deleted = TRUE, deleted_at = {{now}}"
+						+ " WHERE file_id IN ({{ids;list}})")
+						.setVariable("ids", chunk).setVariable("now", System.currentTimeMillis()).build().execute();
 			}
 
 			for (String itemId : all) {

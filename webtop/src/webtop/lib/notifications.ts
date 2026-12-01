@@ -29,6 +29,13 @@
  * `context` names what the notice is about. An app tells the shell what it
  * is showing with {@link setAppContext}; a notice whose context the active
  * window is showing is not raised, since the reader is looking at it.
+ *
+ * A notice that asks for an answer now (an incoming call) may carry buttons
+ * (`actions`, each opening the app with launch options of its own), a time
+ * limit (`until`), stay on the screen (`persistent`) and ring (`sound`; see
+ * lib/notice-sound.ts). Anyone signed in may publish to the topic, so a
+ * notice from it never stays or plays a sound: those come from scripts
+ * (kept notices) and from the reader's own apps (`notify`).
  */
 
 export const NOTIFICATIONS_TOPIC = 'webtop/notifications';
@@ -38,6 +45,16 @@ export interface NoticeText {
 	params?: Record<string, unknown>;
 	fallback?: string;
 }
+
+/** A button of a notice: its click opens the notice's app with these launch options. */
+export interface NoticeAction {
+	label: string | NoticeText;
+	options: Record<string, unknown>;
+	style?: 'primary' | 'danger';
+}
+
+/** A sound the shell plays with a notice's toast: `chime` once, `ring` while the toast is shown. */
+export type NoticeSound = 'chime' | 'ring';
 
 export interface Notice {
 	/** The app (its folder name under apps/) a click opens; the i18n scope of the texts. */
@@ -52,10 +69,23 @@ export interface Notice {
 	context?: string;
 	/** Notices with the same key supersede one another. */
 	key?: string;
+	/** Buttons, at most three (an incoming call: answer, decline). */
+	actions?: NoticeAction[];
+	/** Past this time (ISO 8601) the toast goes and the buttons are no longer offered. */
+	until?: string;
+	/**
+	 * The toast stays until `until` (at most two minutes), or until the notice
+	 * is read or taken back, instead of going after a few seconds. Kept
+	 * notices and an app's own notices only: dropped from a topic message.
+	 */
+	persistent?: boolean;
+	/** A sound played with the toast. Kept notices and an app's own notices only, like `persistent`. */
+	sound?: NoticeSound;
 }
 
 const MAX_TEXT = 500;
 const MAX_KEY = 255;
+const MAX_ACTIONS = 3;
 
 function isRecord(x: unknown): x is Record<string, unknown> {
 	return typeof x === 'object' && x !== null && !Array.isArray(x);
@@ -97,7 +127,27 @@ export function toNotice(payload: unknown): Notice | null {
 	if (context) notice.context = context;
 	const key = short(payload.key);
 	if (key) notice.key = key;
+	if (Array.isArray(payload.actions)) {
+		const actions: NoticeAction[] = [];
+		for (const item of payload.actions) {
+			if (!isRecord(item) || actions.length >= MAX_ACTIONS) continue;
+			const label = text(item.label);
+			if (label === null) continue;
+			const action: NoticeAction = { label, options: isRecord(item.options) ? item.options : {} };
+			if (item.style === 'primary' || item.style === 'danger') action.style = item.style;
+			actions.push(action);
+		}
+		if (actions.length) notice.actions = actions;
+	}
+	if (typeof payload.until === 'string' && !Number.isNaN(Date.parse(payload.until))) notice.until = payload.until;
+	if (payload.persistent === true) notice.persistent = true;
+	if (payload.sound === 'chime' || payload.sound === 'ring') notice.sound = payload.sound;
 	return notice;
+}
+
+/** Whether the notice's time is up (`until` passed); a notice without `until` never is. */
+export function isExpired(notice: { until?: unknown }, now = Date.now()): boolean {
+	return typeof notice.until === 'string' && Date.parse(notice.until) <= now;
 }
 
 /**

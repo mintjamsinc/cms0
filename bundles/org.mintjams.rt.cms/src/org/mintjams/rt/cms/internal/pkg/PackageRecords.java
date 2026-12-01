@@ -66,6 +66,8 @@ public final class PackageRecords {
 	public static final String INSTALL_FILE = "install.yml";
 	/** The folder of the record that holds the images the manifest names. */
 	public static final String IMAGES_FOLDER = "images";
+	/** The file of the record that holds the package's license text. */
+	public static final String LICENSE_FILE = PackageSource.LICENSE_ENTRY;
 
 	private static final int DIGEST_LENGTH = 64;
 	private static final String DIGEST_SEPARATOR = "  ";
@@ -82,6 +84,31 @@ public final class PackageRecords {
 
 	public static String imagesFolderPath(String id) {
 		return folderPath(id) + "/" + IMAGES_FOLDER;
+	}
+
+	public static String licenseFilePath(String id) {
+		return folderPath(id) + "/" + LICENSE_FILE;
+	}
+
+	/**
+	 * Removes the license text of the previous installation of the package,
+	 * so that the record holds one only when the new package ships one.
+	 * Nothing is committed.
+	 */
+	public void resetLicense(String id) throws IOException {
+		try {
+			Resource file = fSession.getResource(licenseFilePath(id));
+			if (file.exists()) {
+				file.remove();
+			}
+		} catch (ResourceException ex) {
+			throw Cause.create(ex).wrap(IOException.class);
+		}
+	}
+
+	/** Writes the package's license text into the record. Nothing is committed. */
+	public void writeLicense(String id, java.io.InputStream in) throws IOException {
+		writeStream(licenseFilePath(id), in);
 	}
 
 	/**
@@ -248,6 +275,12 @@ public final class PackageRecords {
 				imagesPath = imagesFolder.getPath();
 			}
 
+			String licensePath = null;
+			Resource licenseFile = folder.getResource(LICENSE_FILE);
+			if (licenseFile.exists() && !licenseFile.isCollection()) {
+				licensePath = licenseFile.getPath();
+			}
+
 			return new InstalledPackage(id,
 					string(install.get("version")),
 					string(install.get("title")),
@@ -255,7 +288,7 @@ public final class PackageRecords {
 					string(install.get("installedBy")),
 					string(install.get("previousVersion")),
 					string(install.get("source")),
-					manifestText, files, imagesPath);
+					manifestText, files, imagesPath, licensePath);
 		} catch (ResourceException ex) {
 			throw Cause.create(ex).wrap(IOException.class);
 		}

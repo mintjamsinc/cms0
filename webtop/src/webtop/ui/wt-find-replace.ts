@@ -22,6 +22,7 @@
 // replace input replace one/all; Escape emits 'escape' (hosts refocus the
 // editor). Bump `focus-seq` to focus & select the find input (pane open,
 // Ctrl+F).
+// `read-only` hides the replace half, for a document that cannot be changed.
 //
 // `labels` keys (all optional, English fallbacks):
 //   find, replace, findPlaceholder, replacePlaceholder, replaceAll, clear,
@@ -46,6 +47,8 @@ defineComponent('wt-find-replace', {
 		focusSeq: { type: Number, default: 0 },
 		/** I18n labels (see the key list above). */
 		labels: { type: Object, default: () => ({}) },
+		/** Hides the replace half: the host's document cannot be changed. */
+		readOnly: { type: Boolean, default: false },
 	},
 	emits: ['change', 'find-next', 'find-prev', 'replace', 'replace-all', 'escape'],
 	watch: {
@@ -86,6 +89,7 @@ defineComponent('wt-find-replace', {
 			}
 		},
 		onReplaceKeydown(this: any, event: KeyboardEvent): void {
+			if (this.readOnly) return;
 			if (event.key === 'Enter') {
 				event.preventDefault();
 				this.$emit(event.ctrlKey || event.metaKey ? 'replace-all' : 'replace');

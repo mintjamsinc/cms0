@@ -338,9 +338,78 @@ is empty; English when absent. The card itself is shown in each reader's.
 script a `CmsDelegate` service task runs). The conversation is named by
 `channelId` or `fileId`; the text may be empty when a card is given. Options:
 `card`, `links` (identifiers to link), `author` (the user shown; the service
-user when absent) and `kind`. Whoever the text names as `@user` is told, as
-for any message, when they take part in the channel. Nothing is posted to an
-archived channel.
+user when absent), `kind` and `quiet`. Whoever the text names as `@user` is
+told, as for any message, when they take part in the channel. Nothing is
+posted to an archived channel.
+
+`quiet: true` gives nobody a notice for the post: the other user of a direct
+message is not told of it, as they otherwise are of every message. It is for
+what is announced in another way already — the Video Call app posts its call
+card to a direct message quietly, since the call itself rings. Mention marks
+are kept.
+
+## What other apps add
+
+Another app can put buttons in the header of a conversation — the Video Call
+app adds one that starts a call there. The app declares them in its
+`app.yml`, each a module of the app:
+
+```yaml
+# apps/videocall/app.yml
+extensions:
+  chat:
+    call:
+      title: Video call            # for the person who reads app.yml
+      module: chat-extension.js    # inside the app directory
+```
+
+The server hands the declaration to the shell with the app (`App.extensions`:
+`kind`, `identifier`, `title`, `module`); a module path that leaves the app
+directory, or is not a `.js` / `.mjs` file, is dropped. Chat loads each module
+once, when it starts, and calls its default export with a context; the module
+answers with hooks, both optional:
+
+```js
+export default function (ctx) {
+	return {
+		// [{ id, label, icon }] for the conversation shown; synchronous
+		actions(conversation) {
+			if (conversation.kind === 'file' || conversation.archived) return [];
+			return [{ id: 'call', label: ctx.t('app.videocall.chat.callChannel', undefined, 'Call'), icon: 'bi-camera-video' }];
+		},
+		// a button was pressed
+		run(id, conversation) {
+			ctx.openApp({ channelId: conversation.channelId });
+		},
+	};
+}
+```
+
+| `conversation` | |
+|---|---|
+| `kind` | `public`, `private`, `dm` or `file` |
+| `channelId` / `fileId` | which conversation |
+| `title` | as the header shows it |
+| `peerId` | the other user of a direct message |
+| `archived` | whether the channel is archived |
+
+| `ctx` | |
+|---|---|
+| `api` | Chat's `instance.api`: `graphql`, `eventHub`, `content`, `i18n` |
+| `userId`, `locale` | the signed-in user and the display language |
+| `t(id, params, fallback)` | a message of the declaring app's own bundles (`app.<relPath>.*`) |
+| `openApp(options)` | opens the declaring app with launch options |
+
+The hooks hand back data and Chat draws it: a button is an icon in the header
+with its label as the tooltip; the icon is a Bootstrap icon class (`bi-*`). An
+extension shows at most three buttons. A module that cannot be loaded, or a
+hook that throws, is logged in the console and left out; Chat works the same
+without it. An app installed while Chat is open adds its buttons when Chat is
+opened again.
+
+What a module may do is what the app it belongs to may do: it runs in Chat's
+window, so only an installed app — installed by an administrator — can add
+one.
 
 ## Who can do what
 

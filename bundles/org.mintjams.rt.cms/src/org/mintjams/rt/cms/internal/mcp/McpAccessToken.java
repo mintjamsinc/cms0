@@ -26,6 +26,7 @@ package org.mintjams.rt.cms.internal.mcp;
 import java.security.SecureRandom;
 
 import org.mintjams.cms.security.Encryptor;
+import org.mintjams.rt.cms.internal.security.auth.SealedTokens;
 import org.mintjams.rt.cms.internal.security.auth.saml2.Saml2Credentials;
 
 import com.google.gson.JsonObject;
@@ -38,7 +39,7 @@ import com.google.gson.JsonObject;
  * user's identity exactly as the login established it, so every call runs as
  * that user and the repository ACLs decide what it can reach.
  *
- * <p>It is sealed with the cluster-shared secret key (see {@link McpSealed}),
+ * <p>It is sealed with the cluster-shared secret key (see {@link SealedTokens}),
  * so any node can verify it without shared state. What it adds to the identity
  * is what ties it to the connection the user turned on:
  *
@@ -90,13 +91,13 @@ public final class McpAccessToken {
 
 		JsonObject payload = new JsonObject();
 		payload.addProperty("id", id.toString());
-		McpSealed.putIdentity(payload, credentials);
+		SealedTokens.putIdentity(payload, credentials);
 		payload.addProperty("ws", workspaceName);
 		payload.addProperty("gen", generation);
 		payload.addProperty("aat", authorizedAtMillis);
 		payload.addProperty("exp", expires);
 
-		return new Issued(McpSealed.seal(encryptor, PREFIX, TYPE, payload), id.toString(), expires);
+		return new Issued(SealedTokens.seal(encryptor, PREFIX, TYPE, payload), id.toString(), expires);
 	}
 
 	/**
@@ -112,7 +113,7 @@ public final class McpAccessToken {
 			throw new McpAuthException("The access token is not an MCP access token.");
 		}
 
-		JsonObject payload = McpSealed.open(encryptor, PREFIX, TYPE, token);
+		JsonObject payload = SealedTokens.open(encryptor, PREFIX, TYPE, token);
 		if (payload == null) {
 			throw new McpAuthException("The access token is invalid.");
 		}
@@ -125,7 +126,7 @@ public final class McpAccessToken {
 		long expires;
 		try {
 			id = payload.get("id").getAsString();
-			credentials = McpSealed.getIdentity(payload);
+			credentials = SealedTokens.getIdentity(payload);
 			workspace = payload.get("ws").getAsString();
 			generation = payload.get("gen").getAsLong();
 			authorizedAt = payload.get("aat").getAsLong();

@@ -200,6 +200,18 @@ public class NodeCache implements Closeable, Adaptable {
 	}
 
 	/**
+	 * Drops everything and advances the revision. Used when what a transaction
+	 * committed on another cluster node changed cannot be told, so that nothing
+	 * cached can be trusted.
+	 */
+	public synchronized void invalidateAll() {
+		fRevision++;
+		fEntries.clear();
+		fPaths.clear();
+		fTotalSize = 0L;
+	}
+
+	/**
 	 * Evicts until both bounds hold; called after the given entry was put or grown.
 	 * An entry too large for the cache on its own is dropped immediately instead of
 	 * evicting everything else in a futile attempt to make room for it.

@@ -138,6 +138,8 @@
 	"app.content-browser.column.lockedByYou": "あなたがロック中",
 	"app.content-browser.column.lockedBy": "{name} がロック中",
 	"app.content-browser.column.you": "あなた",
+	"app.content-browser.column.checkedOut": "チェックアウト中",
+	"app.content-browser.column.checkedOutTitle": "チェックアウト中（バージョン {version} から）",
 	"app.content-browser.list.folderDeletedTitle": "このフォルダーは削除されました。",
 	"app.content-browser.list.folderDeletedDetail": "フォルダー {path} は存在しません。別のフォルダーへ移動して作業を続けてください。",
 	"app.content-browser.list.loadFailedTitle": "フォルダーを開けませんでした。",

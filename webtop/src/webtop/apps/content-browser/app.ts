@@ -757,6 +757,12 @@ export const App = {
 			},
 			// Track skip-all for checkout during upload
 			skipAllCheckout: false,
+			// A question of an extension (ctx.ask, extensions.ts), drawn here.
+			extAskDialog: {
+				visible: false,
+				question: null as any,
+				resolve: null as null | ((id: string | null) => void),
+			},
 			// aclDialog / aclSearchDebounceTimer moved to wt-inspector.
 			// Navigation bar state
 			navEditMode: false,
@@ -1896,6 +1902,8 @@ export const App = {
 				notify: (text, tone) => {
 					vm.toast = { text, type: tone === 'danger' ? 'error' : tone === 'warning' ? 'warning' : tone === 'success' ? 'success' : 'info' };
 				},
+				ask: (question) => vm.askForExtension(question),
+				launch: (url) => { vm.launchForExtension(url); },
 				refresh: () => { vm._extRefresh(false); },
 			});
 			return extensionHost;
@@ -3477,6 +3485,47 @@ export const App = {
 			}
 			this.conflictDialog.visible = false;
 			this.conflictDialog.resolve = null;
+		},
+		// An extension's question (ctx.ask). One at a time: a new one answers
+		// the one still open as closed.
+		askForExtension(question: any): Promise<string | null> {
+			const vm = this;
+			if (vm.extAskDialog.resolve) vm.extAskDialog.resolve(null);
+			vm.extAskDialog.question = question;
+			vm.extAskDialog.visible = true;
+			return new Promise((resolve) => {
+				vm.extAskDialog.resolve = resolve;
+			});
+		},
+		onExtAskAction(id: string | null) {
+			const button = id === null ? null : (this.extAskDialog.question?.buttons || []).find((b: any) => b.id === id);
+			if (id !== null && (!button || button.disabled)) return;
+			const resolve = this.extAskDialog.resolve;
+			this.extAskDialog.visible = false;
+			this.extAskDialog.resolve = null;
+			this.extAskDialog.question = null;
+			if (resolve) resolve(id);
+		},
+		// An extension starts an app on the computer (ctx.launch): the address
+		// is handed to a hidden frame, so that this page stays where it is, and
+		// the browser asks the user whether to open the app. A navigation to
+		// another scheme is handed out and never loads, so the frame keeps
+		// nothing of the address.
+		launchForExtension(url: string) {
+			let frame = document.getElementById('ext-launcher') as HTMLIFrameElement | null;
+			if (!frame) {
+				frame = document.createElement('iframe');
+				frame.id = 'ext-launcher';
+				frame.setAttribute('aria-hidden', 'true');
+				frame.tabIndex = -1;
+				frame.style.display = 'none';
+				document.body.appendChild(frame);
+			}
+			try {
+				frame.contentWindow!.location.href = url;
+			} catch (_) {
+				frame.src = url;
+			}
 		},
 		// Checkout dialog for versioned file uploads
 		async askCheckout(fileName: string, baseVersionName: string): Promise<string> {
@@ -7642,6 +7691,16 @@ export const App = {
 		// Global keyboard shortcut handler
 		handleKeydown(event: KeyboardEvent) {
 			const vm = this;
+
+			// An extension's question is answered "closed" on Escape, and
+			// holds every other key while it is open.
+			if (vm.extAskDialog.visible) {
+				if (event.key === 'Escape') {
+					event.preventDefault();
+					vm.onExtAskAction(null);
+				}
+				return;
+			}
 
 			// Close full history panel on Escape
 			if (event.key === 'Escape' && vm.fullHistoryPanelOpen) {

@@ -31,7 +31,7 @@ Bundle-ClassPath: lib/camunda-bpmn-model-7.17.0.jar,
  lib/joda-time-2.1.jar,
  lib/js-21.1.0.jar,
  lib/js-scriptengine-21.1.0.jar,
- lib/mybatis-3.5.6.jar,
+ lib/mybatis-3.5.19.jar,
  lib/regex-21.1.0.jar,
  lib/truffle-api-21.1.0.jar,
  .

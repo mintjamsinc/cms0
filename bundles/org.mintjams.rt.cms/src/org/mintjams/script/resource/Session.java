@@ -57,6 +57,9 @@ import org.mintjams.tools.lang.Cause;
 
 public class Session implements Closeable, Adaptable {
 
+	/** How long a node that died in the middle of a deployment keeps the other nodes from deploying. */
+	private static final long DEPLOYMENT_LEASE_TTL_MILLIS = 5 * 60 * 1000L;
+
 	private final javax.jcr.Session fJcrSession;
 	private final WorkspaceScriptContext fContext;
 	private final Workspace fWorkspace;
@@ -240,10 +243,15 @@ public class Session implements Closeable, Adaptable {
 		// or update the same resource concurrently. The second node then
 		// finds everything already up to date and walks through unchanged.
 		// In standalone mode the lease is granted immediately.
+		// A node that is running keeps the lease for as long as the deployment
+		// lasts. One that dies in the middle of it keeps the others waiting for
+		// the time-to-live, and one whose deployment comes to a standstill (its
+		// thread doing nothing at all for ten minutes) gives the lease up, so
+		// that the other nodes start all the same.
 		ClusterLeaseStore.Lease lease = null;
 		ClusterLeaseStore leases = Adaptables.getAdapter(fJcrSession, ClusterLeaseStore.class);
 		if (leases != null) {
-			lease = leases.lock("content-deployment", 3600000L);
+			lease = leases.lock("content-deployment", DEPLOYMENT_LEASE_TTL_MILLIS);
 		}
 		try {
 			Path jcrPath = CmsService.getWorkspacePath(fContext.getWorkspaceName()).resolve("etc/jcr");

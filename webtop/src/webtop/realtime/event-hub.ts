@@ -64,6 +64,7 @@ export class EventHub {
   #client: SubscriptionClient;
   #unsubscribers: Array<() => void> = [];
   #connectionHandlers = new Set<(connected: boolean) => void>();
+  #reconnectHandlers = new Set<() => void>();
   #workspace: string;
 
   constructor(workspace: string) {
@@ -72,6 +73,7 @@ export class EventHub {
       onConnect: () => this.#onConnect(),
       onDisconnect: () => this.#onDisconnect(),
       onError: (error) => this.#onError(error),
+      onResubscribe: () => this.#onResubscribe(),
     });
   }
 
@@ -358,6 +360,31 @@ export class EventHub {
     };
   }
 
+  /**
+   * Follow the stream coming back: the handler is called each time the stream
+   * was lost and is open again with every subscription running on it. A
+   * subscription tells of a change only while the stream is open — what
+   * changed while it was lost (the network gone for a moment, the computer
+   * asleep, the server restarted) is never told — so whoever shows something
+   * it follows by events reads it again here.
+   */
+  watchReconnect(handler: () => void): () => void {
+    this.#reconnectHandlers.add(handler);
+    return () => {
+      this.#reconnectHandlers.delete(handler);
+    };
+  }
+
+  #onResubscribe(): void {
+    for (const handler of [...this.#reconnectHandlers]) {
+      try {
+        handler();
+      } catch (error) {
+        console.warn('[EventHub] A reconnect handler failed:', error);
+      }
+    }
+  }
+
   #notifyConnection(connected: boolean): void {
     for (const handler of [...this.#connectionHandlers]) {
       try {
@@ -394,6 +421,7 @@ export class EventHub {
     this.#unsubscribers = [];
     this.#client.disconnect();
     this.#connectionHandlers.clear();
+    this.#reconnectHandlers.clear();
   }
 
   /**

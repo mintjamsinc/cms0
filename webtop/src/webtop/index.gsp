@@ -143,6 +143,10 @@
 						<div class="notification-text">
 							<div class="notification-title text-truncate">{{ noticeText(n, 'title') }}</div>
 							<div class="notification-body" v-if="noticeText(n, 'message')">{{ noticeText(n, 'message') }}</div>
+							<div class="notification-actions" v-if="noticeActions(n).length">
+								<button v-for="(a, i) in noticeActions(n)" :key="i" type="button" class="notification-action"
+									:class="a.style ? 'is-' + a.style : ''" @click.stop="runNoticeAction(n, a)">{{ noticeActionLabel(n, a) }}</button>
+							</div>
 							<div class="notification-time">{{ noticeTime(n) }}</div>
 						</div>
 						<button type="button" class="notification-remove" :title="t('webtop.notifications.dismiss')"
@@ -539,11 +543,12 @@
 				</div>
 			</div>
 
-			<!-- Toasts: the latest notices, at the corner for a while. A click
-			     opens what the notice is about. -->
+			<!-- Toasts: the latest notices, at the corner for a while (a
+			     persistent one until its time is up). A click opens what the
+			     notice is about; a button opens it the way the button says. -->
 			<div id="toast-stack">
 				<div v-for="n in toastNotifications()" :key="n.id" class="toast-card"
-					:class="{ openable: !!noticeApp(n) }" @click="openNotification(n)">
+					:class="{ openable: !!noticeApp(n), 'is-ringing': n.data && n.data.sound === 'ring' }" @click="openNotification(n)">
 					<div class="notification-icon">
 						<img v-if="noticeAppIconURL(n)" :src="noticeAppIconURL(n)">
 						<i v-else class="bi" :class="noticeIcon(n)"></i>
@@ -551,6 +556,10 @@
 					<div class="notification-text">
 						<div class="notification-title text-truncate">{{ noticeText(n, 'title') }}</div>
 						<div class="notification-body" v-if="noticeText(n, 'message')">{{ noticeText(n, 'message') }}</div>
+						<div class="notification-actions" v-if="noticeActions(n).length">
+							<button v-for="(a, i) in noticeActions(n)" :key="i" type="button" class="notification-action"
+								:class="a.style ? 'is-' + a.style : ''" @click.stop="runNoticeAction(n, a)">{{ noticeActionLabel(n, a) }}</button>
+						</div>
 					</div>
 					<button type="button" class="notification-remove" :title="t('webtop.notifications.dismiss')"
 						@click.stop="dismissToast(n.id)"><i class="bi bi-x-lg"></i></button>

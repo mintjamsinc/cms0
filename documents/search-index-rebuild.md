@@ -15,6 +15,10 @@ background with live, per-node progress.
 - When the index is suspected to have drifted from the content (e.g.
   after restoring content from a backup that predates the index, or
   after an interrupted bulk operation left stale hits).
+- When a node's log says that a transaction was passed over and that the
+  node's search index lacks what it changed (see *Cluster journal* in
+  `documents/clustering.md`), or `An error occurred while writing the
+  journal` names items the search index could not be updated for.
 - When directed by upgrade notes.
 
 There is no need to rebuild after normal operation: every content

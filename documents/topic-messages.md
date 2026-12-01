@@ -103,6 +103,19 @@ const stop = instance.api.eventHub.watchTopic('game/reversi/rooms/*', (event) =>
 });
 ```
 
+A message is delivered only while the stream is open, and is not kept: one
+published while the stream was lost (the network gone for a moment, the
+computer asleep) never arrives. `EventHub.watchReconnect(handler)` calls the
+handler each time the stream was lost and is back with every subscription
+running on it again; an app that shows something it follows by messages
+reads it again there.
+
+```ts
+const stop = instance.api.eventHub.watchReconnect(() => {
+  // Read again what the messages would have told.
+});
+```
+
 ## How it is carried
 
 Every message is posted as one OSGi event on the topic

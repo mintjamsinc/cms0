@@ -27,6 +27,9 @@ package webtop.chat;
  *   links    identifiers of files or folders to link
  *   author   the user shown as the author; the service user when absent
  *   kind     `system` unless given
+ *   quiet    true: nobody is given a notice for the post — the other user of
+ *            a direct message is not told of it — for what is announced in
+ *            another way already (a call rings); mention marks are kept
  *
  * Whoever the text names as @user is told, as for any message, if they take
  * part in the channel. Nothing is posted to an archived channel.
@@ -64,7 +67,9 @@ class ChatSystem {
 				ChatStore.mention(scriptAPI, session, mentioned, target, posted.id as String, author);
 				told.add(mentioned);
 			};
-			ChatNotices.posted(service.getAttribute('ScriptAPI'), session, conversation, posted, told);
+			if (options?.quiet != true) {
+				ChatNotices.posted(service.getAttribute('ScriptAPI'), session, conversation, posted, told);
+			}
 			return posted;
 		} finally {
 			service.close();

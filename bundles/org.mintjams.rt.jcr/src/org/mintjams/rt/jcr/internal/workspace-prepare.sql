@@ -1,3 +1,11 @@
+-- The schema of a workspace's database. SchemaScript goes through this file
+-- at every start of every node, and runs only the statements whose table,
+-- index or column is missing, each in a transaction of its own: the other
+-- nodes of a cluster are at work on these tables meanwhile. A statement is
+-- therefore written in one of the forms SchemaScript tells apart (the
+-- IF NOT EXISTS and IF EXISTS forms below), since anything else is run, and
+-- takes its locks, at every start.
+-- (The file is split on semicolons, so comments must not contain any.)
 CREATE TABLE IF NOT EXISTS jcr_items (
 	item_id VARCHAR NOT NULL,
 	item_name VARCHAR NOT NULL,
@@ -49,7 +57,6 @@ CREATE INDEX IF NOT EXISTS jcr_properties_index3 ON jcr_properties (is_deleted);
 -- pass over all live rows, which made removing a single node O(workspace).
 -- Rows are hard-deleted when the property row is soft-deleted, and a
 -- transactional rollback restores them together with the property row.
--- (This file is split on semicolons, so comments must not contain any.)
 CREATE TABLE IF NOT EXISTS jcr_references (
 	item_id VARCHAR NOT NULL,
 	parent_item_id VARCHAR NOT NULL,
@@ -64,8 +71,14 @@ CREATE TABLE IF NOT EXISTS jcr_files (
 	file_id VARCHAR NOT NULL,
 	file_size BIGINT NOT NULL,
 	is_deleted BOOLEAN NOT NULL DEFAULT FALSE,
+	-- When the row was marked deleted (epoch milliseconds), so that the blob
+	-- can be kept for a while after that. Rows marked before the column
+	-- existed have no time and count as due.
+	deleted_at BIGINT,
 	PRIMARY KEY (file_id)
 );
+-- For a workspace created before the column existed.
+ALTER TABLE jcr_files ADD COLUMN IF NOT EXISTS deleted_at BIGINT;
 CREATE INDEX IF NOT EXISTS jcr_files_index1 ON jcr_files (is_deleted);
 
 CREATE TABLE IF NOT EXISTS jcr_locks (
@@ -117,3 +130,13 @@ CREATE TABLE IF NOT EXISTS jcr_journal (
 CREATE INDEX IF NOT EXISTS jcr_journal_index1 ON jcr_journal (transaction_id, item_id, event_type);
 CREATE INDEX IF NOT EXISTS jcr_journal_index2 ON jcr_journal (transaction_id, item_id, property_name, event_type);
 CREATE INDEX IF NOT EXISTS jcr_journal_index3 ON jcr_journal (event_occurred);
+
+-- When each recurring maintenance task of the workspace last ran to its end
+-- (epoch milliseconds). Kept here rather than in memory so that a restart
+-- does not start the wait for the next run over, and so that the nodes of a
+-- cluster, which share this database, follow one schedule.
+CREATE TABLE IF NOT EXISTS jcr_maintenance (
+	task_name VARCHAR NOT NULL,
+	last_completed BIGINT NOT NULL,
+	PRIMARY KEY (task_name)
+);

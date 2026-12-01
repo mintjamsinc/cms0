@@ -275,7 +275,11 @@ public final class DashboardWorker implements Closeable {
 				throw new IllegalArgumentException("Too many apps folders.");
 			}
 			loadRegistry();
-		} else if (fRegistry == Registry.EMPTY) {
+		} else if (fRegistry == Registry.EMPTY || isRegistryStale(System.currentTimeMillis())) {
+			// The loop reads the declarations again only while somebody looks at a
+			// Dashboard. An app.yml that changed meanwhile (a package installed
+			// with every Dashboard closed) is read here, or the feed, whose cards
+			// are fixed now, would lack the cards that came with it.
 			loadRegistry();
 		}
 		Registry registry = fRegistry;
@@ -430,6 +434,11 @@ public final class DashboardWorker implements Closeable {
 			}
 			this.topics = topics;
 		}
+	}
+
+	/** Whether the declarations are to be read again: an app.yml changed and the change has settled, or they are old. */
+	private boolean isRegistryStale(long now) {
+		return now >= fRegistryStaleAt || now - fRegistryLoadedAt >= REGISTRY_MAX_AGE_MILLIS;
 	}
 
 	@SuppressWarnings("unchecked")
@@ -733,7 +742,7 @@ public final class DashboardWorker implements Closeable {
 			publishWatchers(local, now);
 			Set<String> watched = watchedKeys(local);
 			// Nothing is read, and nothing made, while nobody looks at a Dashboard on any node.
-			if (!watched.isEmpty() && (now >= fRegistryStaleAt || now - fRegistryLoadedAt >= REGISTRY_MAX_AGE_MILLIS)) {
+			if (!watched.isEmpty() && isRegistryStale(now)) {
 				loadRegistry();
 			}
 			Registry registry = fRegistry;

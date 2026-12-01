@@ -68,6 +68,7 @@ import org.snakeyaml.engine.v2.api.LoadSettings;
  *       main: images/main.ja.png
  * requires:
  *   platform: ">=0.1.30"        # the running cms0, see Semver constraints
+ *   workspace: system           # only the system workspace takes the package
  *   packages:
  *     jp.example.commons: ">=1.0"
  * </pre>
@@ -100,6 +101,12 @@ public final class PackageManifest {
 
 	/** The keys of {@code locales} are language tags (BCP 47 syntax, loosely). */
 	public static final Pattern LOCALE_PATTERN = Pattern.compile("^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$");
+
+	/**
+	 * The one value of {@code requires.workspace}: the package is installed
+	 * into the system workspace only.
+	 */
+	public static final String WORKSPACE_SYSTEM = "system";
 
 	/** The image roles a manifest assigns, in the order they are shown. */
 	public static final String IMAGE_ICON = "icon";
@@ -337,6 +344,20 @@ public final class PackageManifest {
 		return string(map(fDocument.get("requires")).get("platform"));
 	}
 
+	/**
+	 * The workspace the package is for, as written, or {@code null} when it
+	 * goes into any workspace. {@link #WORKSPACE_SYSTEM} is the one value
+	 * there is; the manifest check reports any other.
+	 */
+	public String getRequiredWorkspace() {
+		return string(map(fDocument.get("requires")).get("workspace"));
+	}
+
+	/** Whether the package is installed into the system workspace only. */
+	public boolean isSystemWorkspaceOnly() {
+		return WORKSPACE_SYSTEM.equals(getRequiredWorkspace());
+	}
+
 	/** Required packages as id to constraint; empty when none are declared. */
 	public Map<String, String> getRequiredPackages() {
 		Map<String, String> result = new LinkedHashMap<>();
@@ -388,6 +409,7 @@ public final class PackageManifest {
 		m.put("locales", locales);
 		Map<String, Object> requires = new LinkedHashMap<>();
 		requires.put("platform", getRequiredPlatform());
+		requires.put("workspace", getRequiredWorkspace());
 		requires.put("packages", new LinkedHashMap<>(getRequiredPackages()));
 		m.put("requires", requires);
 		return m;

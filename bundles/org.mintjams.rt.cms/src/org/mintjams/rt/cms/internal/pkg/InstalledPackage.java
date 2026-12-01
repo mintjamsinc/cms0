@@ -45,12 +45,13 @@ public final class InstalledPackage {
 	private final String fManifestText;
 	private final Map<String, String> fFiles;
 	private final String fImagesPath;
+	private final String fLicensePath;
 	private PackageManifest fManifest;
 	private boolean fManifestParsed;
 
 	InstalledPackage(String id, String version, String title, String installedAt, String installedBy,
 			String previousVersion, String sourceFileName, String manifestText, Map<String, String> files,
-			String imagesPath) {
+			String imagesPath, String licensePath) {
 		fId = id;
 		fVersion = version;
 		fTitle = title;
@@ -61,6 +62,7 @@ public final class InstalledPackage {
 		fManifestText = manifestText;
 		fFiles = Collections.unmodifiableMap(new LinkedHashMap<>(files));
 		fImagesPath = imagesPath;
+		fLicensePath = licensePath;
 	}
 
 	public String getId() {
@@ -130,6 +132,15 @@ public final class InstalledPackage {
 	 */
 	public String getImagesPath() {
 		return fImagesPath;
+	}
+
+	/**
+	 * The record's copy of the package's license text
+	 * ({@code /etc/packages/<id>/LICENSE.md}), or {@code null} when the
+	 * package shipped none.
+	 */
+	public String getLicensePath() {
+		return fLicensePath;
 	}
 
 	/**
@@ -203,6 +214,7 @@ public final class InstalledPackage {
 		m.put("vendor", vendor);
 		m.put("images", imagePaths(images));
 		m.put("imagesPath", fImagesPath);
+		m.put("licensePath", fLicensePath);
 		m.put("manifest", manifest != null ? manifest.toMap() : null);
 		return m;
 	}

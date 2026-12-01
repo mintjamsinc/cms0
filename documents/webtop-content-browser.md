@@ -360,7 +360,9 @@ The same `extensions` holds what an app adds to the Dashboard
 (`extensions.dashboard`, [webtop-dashboard.md](webtop-dashboard.md)) and
 the desktop widgets (`extensions.widgets`); those are not modules, are not
 turned on by folders, and are not listed in `App.extensions` but in
-`App.dashboard` and `App.widgets`.
+`App.dashboard` and `App.widgets`. Nor are the handlers of desktop sessions
+(`extensions.desktop`, [desktop-apps.md](desktop-apps.md)), which the server
+alone reads.
 
 ### What a folder turns on
 
@@ -430,6 +432,8 @@ export default function (ctx) {
 | `openFolder(path)`, `select(paths)` | Moves the browser. |
 | `refresh()` | Asks the browser to call `states` and `banner` again: for a change the extension learned of that the folder's own events do not show. |
 | `notify(text, tone)` | A toast in the browser's window. |
+| `ask({ title, message, detail, icon, tone, buttons })` | A short question in the browser's own dialog; resolves to the `id` of the button pressed, or `null` when it was closed (Escape, or another question asked over it). `buttons` are `[{ id, label, primary, danger, disabled }]`, at most four; a disabled one cannot be pressed. `detail` is a second, smaller paragraph; `icon` a `bi-*` class before the title. Rejects without a title or message, or without a button. |
+| `launch(url)` | Hands an address of a desktop app's URI scheme (`ms-word:…`) to the computer, which starts the app registered for it; the browser asks the user first. The address goes to a hidden frame and is kept nowhere. Throws for an address of a scheme that would load something in the browser instead (`http`, `https`, `javascript`, `data`, `blob`, `file`, `about`, …). |
 
 `items` and `selection` are rows as `{ path, name, isCollection, mimeType,
 modified, lockOwner }`; a selected row also carries `state`, what the
@@ -465,7 +469,9 @@ and it is for showing, not for protection: whoever can write a folder can
 also turn an extension off there, so what must not happen is refused by the
 server, with access control and locks.
 
-Screens of an extension's own (a comparison, a preview, a confirmation)
+What an extension asks before an action it was chosen for — "open it
+read-only or edit it?", "end the editing?" — it asks with `ask`, where the
+action was chosen. Screens of its own (a comparison, a preview, a form)
 belong in its app's window, opened with `openApp`.
 
 ### Packages

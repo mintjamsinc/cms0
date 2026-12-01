@@ -880,9 +880,13 @@ fails at a different step of adding the connector.
   `/.well-known/openid-configuration/`, plus `/bin/auth.cgi/saml2/login`, where
   a browser that is not signed in is sent from the approval page. Nothing else
   of the CMS has to be published on that port.
-- **`Host` and the scheme.** Pass `Host` as the client sent it and set
-  `X-Forwarded-Proto`; the endpoint's address in the metadata is built from
-  them.
+- **`Host` and the scheme.** Pass `Host` exactly as the client sent it, port
+  included, in both `Host` and `X-Forwarded-Host` (nginx's `$http_host`), and
+  set `X-Forwarded-Proto` (*Behind a reverse proxy* in the README); the
+  endpoint's address in the metadata is built from them, a default port
+  written out (`:443`) left out. With `$host` the port is dropped, and an
+  endpoint published on a port other than the default one is named without
+  it.
 - **The host name of the sign-in.** The login is a cookie of the host the SAML
   service provider answers on (`sp.rootURL` in `saml2.yml`). The approval page
   reads that cookie, so the endpoint has to be published under the same host
@@ -898,31 +902,29 @@ server {
     listen 443 ssl http2;
     server_name cms.example.org;
 
+    # the forwarding headers, for every location below (a location that sets
+    # a header of its own inherits none of these, and has to repeat them)
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-Host $http_host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Port "";
+    proxy_set_header Forwarded "";
+
     location /bin/mcp.cgi/ {
         proxy_buffering off;
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_pass http://localhost:8080;
     }
     location /.well-known/oauth-protected-resource/bin/mcp.cgi/ {
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-Proto $scheme;
         proxy_pass http://localhost:8080;
     }
     location /.well-known/oauth-authorization-server/bin/mcp.cgi/ {
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-Proto $scheme;
         proxy_pass http://localhost:8080;
     }
     location /.well-known/openid-configuration/bin/mcp.cgi/ {
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-Proto $scheme;
         proxy_pass http://localhost:8080;
     }
     location = /bin/auth.cgi/saml2/login {
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-Proto $scheme;
         proxy_pass http://localhost:8080;
     }
 }
@@ -1042,8 +1044,13 @@ await (await fetch('/bin/mcp.cgi/web', {
 | `McpOAuth` | The authorization flow: metadata, registration, the approval page, the token endpoint. |
 | `McpConnections` | A user's connection to a workspace. |
 | `McpAccessToken` | Issuing and verifying access tokens. |
-| `McpSealed` | The encrypted envelope every credential of the flow travels in. |
 | `McpConfiguration` | `mcp.yml`. |
+
+Every credential of the flow travels in the encrypted envelope of
+`org.mintjams.rt.cms.internal.security.auth.SealedTokens`. The envelope is
+shared with the other values the server seals (a document session's access
+token, the state of an account link, a paging cursor) and has no lifetime of
+its own: the lifetimes above are the MCP server's alone.
 
 Preferences reads and changes the connection through the workspace's GraphQL
 schema (`mcpConnection`, `setMcpConnection`; `mcp-schema.graphqls`, wired by

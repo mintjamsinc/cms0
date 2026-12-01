@@ -30,6 +30,14 @@ type WebtopNotice {
   context: String
   """Notices with the same key supersede one another."""
   key: String
+  """Buttons, at most three: [{ label (text or message reference), options (launch options for the app), style (primary, danger) }]."""
+  actions: JSON
+  """Past this time the toast goes and the buttons are no longer offered."""
+  until: DateTime
+  """The toast stays until `until` (at most two minutes), or until the notice is read or taken back."""
+  persistent: Boolean!
+  """A sound the Webtop plays with the toast: chime (once) or ring (while the toast is shown)."""
+  sound: String
   read: Boolean!
   """When the notice was published."""
   at: DateTime!

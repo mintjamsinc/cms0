@@ -148,6 +148,11 @@ public final class ManifestCheck implements PackageCheck {
 			findings.add(Finding.error("manifest.requires.platform",
 					"The platform requirement is not a version constraint: " + platform));
 		}
+		String workspace = manifest.getRequiredWorkspace();
+		if (workspace != null && !PackageManifest.WORKSPACE_SYSTEM.equals(workspace)) {
+			findings.add(Finding.error("manifest.requires.workspace",
+					"The workspace requirement can only be " + PackageManifest.WORKSPACE_SYSTEM + ": " + workspace));
+		}
 		if (requires instanceof Map) {
 			Object packages = ((Map<?, ?>) requires).get("packages");
 			if (packages != null && !(packages instanceof Map)) {

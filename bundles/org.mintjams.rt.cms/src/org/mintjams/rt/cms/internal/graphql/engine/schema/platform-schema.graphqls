@@ -13,6 +13,7 @@
 #
 # Current coverage:
 #   - cluster (Workspace/cluster topology)
+#   - localServices (the local services this node relays to or runs)
 #   - JCR content reads: node, children, references, xpath, query, search,
 #     accessControl, versionHistory, apps — scalar fields, the PropertyValue
 #     union `properties`, lock/version detail and webRender.
@@ -72,6 +73,9 @@ scalar JSON
 type Query {
   """Deployment topology (clustering) of the workspace serving the request. Requires administrative privileges."""
   cluster: Cluster
+
+  """The local services (documents/local-services.md) as the node serving the request knows them: whether it runs each, its processes and the memory they take. Each node runs its own; in a cluster, ask each node, or read the Dashboard card that gathers them. Requires administrative privileges."""
+  localServices: [LocalService!]!
 
   """A single node by absolute path, or null when it does not exist."""
   node(path: String!): Node
@@ -157,6 +161,8 @@ type InstalledPackage {
   images: PackageImages!
   """The record folder that holds the package's images (/etc/packages/<id>/images), or null when it shipped none."""
   imagesPath: String
+  """The record's copy of the package's license text (/etc/packages/<id>/LICENSE.md), or null when it shipped none. Serve it through /bin/download.cgi/<workspace><path>."""
+  licensePath: String
   """The recorded manifest as plain data: id, version, title, description, vendor, homepage, license, category, tags, images (entry names), locales, requires. Null when the record has none."""
   manifest: JSON
 }
@@ -937,6 +943,101 @@ type ClusterLink {
   the node, or the network to it, did not keep up.
   """
   droppedOnOverflow: Int!
+}
+
+# -----------------------------------------------------------------------------
+# Local services (documents/local-services.md)
+# -----------------------------------------------------------------------------
+
+"""A local service as the node that served the request knows it."""
+type LocalService {
+  """The name the service is declared and mounted under (/bin/proxy.cgi/<name>)."""
+  name: String!
+
+  """Where the service listens on this node: host:port on the loopback interface."""
+  address: String!
+
+  """Whether the service runs, and is relayed to, on this node: the administrator's settings enable it."""
+  enabled: Boolean!
+
+  """The file that declares the service: /etc/graphql/<app>/local-services.yml."""
+  declaredIn: String!
+
+  """The administrator's file that enables the service and says what differs per node: /etc/<app>/local-services.yml."""
+  settings: String!
+
+  """Whether this node runs the service itself (it declares a process); otherwise the CMS only relays to it."""
+  managed: Boolean!
+
+  """STARTING, RUNNING, STOPPING, STOPPED, FAILED or DISABLED (not enabled on this node); null for a service the CMS only relays to."""
+  state: String
+
+  """When the service entered its state (ISO-8601 date-time in UTC); null for a service the CMS only relays to."""
+  since: DateTime
+
+  """What the state is about: the pid, why it stopped, why it failed."""
+  message: String
+
+  """The process id, while the process lives."""
+  pid: Long
+
+  """When the process was started (ISO-8601 date-time in UTC), while it lives."""
+  startedAt: DateTime
+
+  """How often the process was started again since the CMS started: it ended, or it stopped answering."""
+  restarts: Int!
+
+  """The digest of the files the process runs from; changes when a package upgrade changes them."""
+  version: String
+
+  """The process and every process it started, while it lives."""
+  processes: [LocalServiceProcess!]!
+
+  """
+  What the service may take of this node's memory, in bytes: its share of what
+  the node has beside the CMS's own JVM. Null for a service the CMS only relays
+  to, and where the node's memory cannot be read.
+  """
+  memoryLimit: Long
+
+  """
+  The service's workers that run on this node: the processes it starts for its
+  work, one for each piece of it (the document editor: one for each open
+  document). Null for a service that declares no workers.
+  """
+  workers: Int
+
+  """
+  How many workers may run at a time on this node: what fits memoryLimit. Null
+  where nothing limits them.
+  """
+  workerLimit: Int
+}
+
+"""One process of a local service."""
+type LocalServiceProcess {
+  pid: Long!
+
+  parentPid: Long
+
+  """The name the process gave itself (on Linux), else the file name of its executable."""
+  name: String!
+
+  """The path of its executable, where it can be read."""
+  command: String
+
+  """The arguments it was started with, where they can be read."""
+  arguments: [String!]
+
+  """When the process was started (ISO-8601 date-time in UTC)."""
+  startedAt: DateTime
+
+  """
+  Its proportional share of memory in bytes (Linux Pss: each shared page divided
+  among the processes sharing it, so the values of a service's processes add up
+  to what the service takes); null where it cannot be read.
+  """
+  memory: Long
 }
 
 # -----------------------------------------------------------------------------

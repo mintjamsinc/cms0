@@ -51,6 +51,11 @@ class Notices {
 	static final int MAX_SHORT = 255;
 	static final int MAX_JSON = 16 * 1024;
 	static final int MAX_RECIPIENTS = 100;
+	/** How many buttons a notice may carry. */
+	static final int MAX_ACTIONS = 3;
+	static final List<String> ACTION_STYLES = ['primary', 'danger'];
+	/** The sounds the Webtop plays for a notice: chime once, ring while its toast is shown. */
+	static final List<String> SOUNDS = ['chime', 'ring'];
 
 	private static final SecureRandom RANDOM = new SecureRandom();
 
@@ -331,6 +336,10 @@ class Notices {
 			options: notice.options,
 			context: notice.context,
 			key: notice.key,
+			actions: notice.actions,
+			until: untilOf(notice.until),
+			persistent: notice.persistent == true,
+			sound: notice.sound,
 			read: isRead(file),
 			at: timeOf(id),
 		];
@@ -437,7 +446,68 @@ class Notices {
 		if (key) {
 			checked.key = key;
 		}
+		List<Map> actions = actions(notice.actions);
+		if (actions) {
+			checked.actions = actions;
+		}
+		String until = instant(notice.until);
+		if (until) {
+			checked.until = until;
+		}
+		if (notice.persistent == true) {
+			checked.persistent = true;
+		}
+		String sound = shortText(notice.sound);
+		if (sound in SOUNDS) {
+			checked.sound = sound;
+		}
 		return checked;
+	}
+
+	/**
+	 * The buttons of a notice, at most MAX_ACTIONS: each a label (text or a
+	 * message reference), the launch options its click opens the app with,
+	 * and a style (primary, danger) or none. Malformed ones are dropped.
+	 */
+	private static List<Map> actions(Object value) {
+		if (!(value instanceof List)) {
+			return [];
+		}
+		List<Map> actions = [];
+		for (Object item : (value as List)) {
+			if (!(item instanceof Map) || actions.size() >= MAX_ACTIONS) {
+				continue;
+			}
+			Object label = text(item.label);
+			if (label == null) {
+				continue;
+			}
+			Map action = [label: label, options: (item.options instanceof Map) ? item.options : [:]];
+			String style = shortText(item.style);
+			if (style in ACTION_STYLES) {
+				action.style = style;
+			}
+			actions.add(action);
+		}
+		return actions;
+	}
+
+	/** A point in time as ISO 8601 (UTC): from a Date, epoch milliseconds or an ISO 8601 text; null for anything else. */
+	private static String instant(Object value) {
+		try {
+			if (value instanceof Date) {
+				return (value as Date).toInstant().toString();
+			}
+			if (value instanceof Number) {
+				return java.time.Instant.ofEpochMilli((value as Number).longValue()).toString();
+			}
+			if (value instanceof CharSequence && value) {
+				return java.time.OffsetDateTime.parse(value.toString()).toInstant().toString();
+			}
+		} catch (Throwable ignore) {
+			// Not a point in time: dropped.
+		}
+		return null;
 	}
 
 	/** A text of a notice: a string, or a message reference { id, params, fallback }; null for anything else. */
@@ -500,6 +570,15 @@ class Notices {
 
 	static Date timeOf(String id) {
 		return new Date(Long.parseLong(id.substring(0, 12), 16));
+	}
+
+	/** The `until` of a kept notice (ISO 8601) as a date; null when there is none or it cannot be read. */
+	private static Date untilOf(Object value) {
+		try {
+			return (value instanceof CharSequence && value) ? Date.from(java.time.Instant.parse(value.toString())) : null;
+		} catch (Throwable ignore) {
+			return null;
+		}
 	}
 
 	private static String callerOf(context) {

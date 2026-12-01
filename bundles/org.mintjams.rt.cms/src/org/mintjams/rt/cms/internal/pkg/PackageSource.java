@@ -46,6 +46,8 @@ import org.mintjams.tools.lang.Cause;
  * package.yml              the manifest ({@link PackageManifest})
  * deploy/...               files mirrored into the workspace at their path
  * provisioning/*.yml       descriptors applied at installation
+ * images/...               the images the manifest names
+ * LICENSE.md               the license text (optional)
  * </pre>
  *
  * <p>The ZIP is never unpacked to the file system: every pass reads the
@@ -60,6 +62,15 @@ public final class PackageSource {
 	public static final String PROVISIONING_PREFIX = "provisioning/";
 	/** The images the manifest's {@code images} refers to; not placed in the workspace. */
 	public static final String IMAGES_PREFIX = "images/";
+
+	/**
+	 * The package's license text, at the top of the ZIP: the package's own
+	 * license first, then those of the third-party software it ships. Not
+	 * placed in the workspace; the installer keeps it in the record.
+	 */
+	public static final String LICENSE_ENTRY = "LICENSE.md";
+	/** A license text larger than this is refused by the layout check. */
+	public static final long LICENSE_SIZE_LIMIT = 1024L * 1024L;
 
 	/** An image an entry under {@code images/} may be, by extension. */
 	private static final java.util.Set<String> IMAGE_EXTENSIONS = java.util.Set.of("png", "jpg", "jpeg", "gif", "webp", "svg");

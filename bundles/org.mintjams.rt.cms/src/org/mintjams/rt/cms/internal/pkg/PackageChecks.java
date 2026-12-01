@@ -34,6 +34,7 @@ import org.mintjams.rt.cms.internal.pkg.checks.PlatformVersionCheck;
 import org.mintjams.rt.cms.internal.pkg.checks.ProvisioningCheck;
 import org.mintjams.rt.cms.internal.pkg.checks.ReservedPathCheck;
 import org.mintjams.rt.cms.internal.pkg.checks.VersionCheck;
+import org.mintjams.rt.cms.internal.pkg.checks.WorkspaceCheck;
 
 /**
  * The checks a package goes through, in order. A new check is added here.
@@ -53,6 +54,7 @@ public final class PackageChecks {
 		checks.add(new ManifestCheck());
 		checks.add(new LayoutCheck());
 		checks.add(new PlatformVersionCheck());
+		checks.add(new WorkspaceCheck());
 		checks.add(new DependencyCheck());
 		checks.add(new VersionCheck());
 		checks.add(new ReservedPathCheck());

@@ -97,8 +97,41 @@ Browser, but unlike a Content Browser extension, nothing turns a card on
 (a folder's `.extensions.yml` has no say): it is there when the app is
 installed and the reader may see it. An open Dashboard
 follows the app.yml files under its apps folder and shows a card added or
-removed some five seconds after the change; a change of the reader's roles
-shows when the Dashboard is opened again.
+removed some five seconds after the change; a Dashboard opened later shows
+the cards as they are declared then. A change of the reader's roles shows
+when the Dashboard is opened again.
+
+### Cards without an app to open
+
+What adds a card need not be an app anyone opens. A package that ships
+background work, not a window, ships an app folder holding only the
+declaration and its messages:
+
+```
+/usr/share/webtop/apps/example-backup/app.yml
+/usr/share/webtop/apps/example-backup/i18n/en.json
+```
+
+```yaml
+identifier: <a UUID of its own>
+title: Example Backup
+enableStartMenu: false
+extensions:
+  dashboard:
+    cards:
+      status:
+        section: operations
+        ...
+```
+
+`enableStartMenu: false` keeps it out of the app menu, and with no page,
+`actions`, `editor` or widgets it shows nowhere else; the cards are named
+after the folder (`example-backup/status`) and their messages are looked up
+in its bundles (`app.example-backup.dashboard.status.title`). Such a card
+either has no `open` or names another app in `open.app`: its own app has
+nothing to open. When one maker ships both — the app people open, in one
+package, and the service, in another — each gets a folder of its own, so
+that both packages fit into one workspace.
 
 ### Names
 

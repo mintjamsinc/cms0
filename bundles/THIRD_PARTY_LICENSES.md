@@ -304,9 +304,21 @@ Refer to `META-INF/LICENSE` and `META-INF/NOTICE` inside
 | `joda-time-2.1.jar` | [Joda-Time](https://www.joda.org/joda-time/) | Apache License 2.0 |
 | `js-21.1.0.jar` | [GraalVM JavaScript](https://github.com/oracle/graaljs) | Universal Permissive License (UPL) 1.0 |
 | `js-scriptengine-21.1.0.jar` | GraalVM JavaScript | Universal Permissive License (UPL) 1.0 |
-| `mybatis-3.5.6.jar` | [MyBatis](https://mybatis.org/) | Apache License 2.0 |
+| `mybatis-3.5.19.jar` | [MyBatis](https://mybatis.org/) (repackaged, see below) | Apache License 2.0 |
 | `regex-21.1.0.jar` | [GraalVM Regex (TRegex)](https://github.com/oracle/graal/tree/master/regex) | Universal Permissive License (UPL) 1.0 |
 | `truffle-api-21.1.0.jar` | [GraalVM Truffle](https://github.com/oracle/graal/tree/master/truffle) | Universal Permissive License (UPL) 1.0 |
+
+The `mybatis-3.5.19.jar` shipped here differs from the upstream release.
+MyBatis relocates [OGNL](https://github.com/orphan-oss/ognl) (Apache
+License 2.0) into its own jar (`org.apache.ibatis.ognl`). The copy in
+3.5.19 is OGNL 3.4.4, which is affected by CVE-2026-113730, and MyBatis
+3.5.19 is the last 3.5 release. MyBatis 3.6.0 relocates a fixed OGNL
+(3.4.16), but it scopes a `<bind>` inside `<foreach>` to the loop, which
+the mapper files of Camunda 7.17 do not expect: every ordered query
+fails. The relocated OGNL classes (`org/apache/ibatis/ognl/`) and the
+OGNL Maven metadata (`META-INF/maven/ognl/`) were therefore replaced
+with the ones from the MyBatis 3.6.0 release jar. Nothing else in the JAR
+was changed.
 
 ---
 

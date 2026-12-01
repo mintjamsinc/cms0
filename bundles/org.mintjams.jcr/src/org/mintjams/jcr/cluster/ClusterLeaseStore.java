@@ -32,10 +32,22 @@ import java.io.IOException;
  *
  * <p>Leases are node-scoped: a lease names its owning node and an expiry,
  * so a crashed node never blocks the cluster for longer than the lease's
- * time-to-live. Because every caller is a per-JVM singleton (a scheduled
- * maintenance thread or a startup step), node scope is exactly the right
- * granularity; these leases do not serialize concurrent executions inside
- * one node. In standalone deployments every lease is granted immediately.
+ * time-to-live. A node that is running keeps the leases it holds, however
+ * long the work under them lasts; the time-to-live is how long a node that
+ * died keeps a lease, and a few minutes is enough for it. A lease keeps
+ * the other nodes out and does not serialize concurrent executions inside
+ * one node: threads of one node that take the same lease share it, and the
+ * node holds it until the last of them has closed it. In standalone
+ * deployments every lease is granted immediately.
+ *
+ * <p>The work under a lease is watched: it is the calling thread's, from
+ * the moment the lease is taken until it is closed. A node that is running
+ * keeps a lease for as long as it holds it. That is right while the work
+ * goes on, and wrong when it has come to a standstill: the nodes waiting
+ * for the lease would wait until somebody stopped this one. So when the
+ * thread has done nothing at all for ten minutes (no processor time used,
+ * the same place in the code, no {@link Lease#progress()}), the node gives
+ * the lease up, and the next node takes it. The work is not interrupted.
  *
  * <p>This is repository infrastructure, not an application lock service.
  * Application code that needs "exactly one execution" of a task uses a
@@ -63,6 +75,14 @@ public interface ClusterLeaseStore {
 	interface Lease extends AutoCloseable {
 		@Override
 		void close();
+
+		/**
+		 * Says that the work under the lease is getting on. Only work that
+		 * waits for something for minutes without its thread doing anything
+		 * (a statement the database takes long to carry out, work handed to
+		 * another thread) has to say so, and often enough.
+		 */
+		default void progress() {}
 	}
 
 }

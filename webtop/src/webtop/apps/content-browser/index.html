@@ -842,7 +842,12 @@
 						</td>
 						<td v-if="!isCloudLocation" class="version-column">
 							<div class="version-block pe-1 text-truncate">
-								<span v-if="item.isVersionable">{{ displayVersion(item) }}</span>
+								<span v-if="item.isVersionable && item.isCheckedOut" class="version-chip"
+									:title="t('app.content-browser.column.checkedOutTitle', { version: item.baseVersionName || '' })">
+									<i class="bi bi-pencil-fill me-1"></i>
+									<span class="version-chip-label">{{ t('app.content-browser.column.checkedOut') }}</span>
+								</span>
+								<span v-else-if="item.isVersionable">{{ displayVersion(item) }}</span>
 								<span v-else class="text-muted">&mdash;</span>
 							</div>
 						</td>
@@ -1336,6 +1341,27 @@
 						<button class="wt wt-primary" @click="onCheckoutDialogAction('checkoutCheckin')">
 							<i class="bi bi-check2-circle me-1"></i>{{ t('app.content-browser.dialog.checkoutUploadCheckin') }}
 						</button>
+					</div>
+				</div>
+			</div>
+		</div>
+
+		<!-- A question of an extension (ctx.ask in extensions.ts) -->
+		<div v-if="extAskDialog.visible && extAskDialog.question" class="dialog-overlay ext-ask-dialog" role="dialog" aria-modal="true">
+			<div class="dialog-frame" style="max-width: 32rem;">
+				<div class="island p-2">
+					<div class="dialog-header" v-if="extAskDialog.question.title">
+						<h3><i v-if="extAskDialog.question.icon" :class="['bi', extAskDialog.question.icon, 'me-2']"></i>{{ extAskDialog.question.title }}</h3>
+					</div>
+					<div class="dialog-body">
+						<p class="mt-0" :class="{ 'mb-0': !extAskDialog.question.detail }" style="white-space: pre-line;">{{ extAskDialog.question.message }}</p>
+						<p v-if="extAskDialog.question.detail" class="text-muted small mb-0" style="white-space: pre-line;">{{ extAskDialog.question.detail }}</p>
+					</div>
+					<div class="dialog-footer flex-wrap">
+						<button v-for="button in extAskDialog.question.buttons" :key="button.id" type="button"
+							:class="['wt', button.danger ? 'wt-danger' : '', button.primary ? 'wt-primary' : '']"
+							:disabled="button.disabled" :data-ext-button="button.id"
+							@click="onExtAskAction(button.id)">{{ button.label }}</button>
 					</div>
 				</div>
 			</div>

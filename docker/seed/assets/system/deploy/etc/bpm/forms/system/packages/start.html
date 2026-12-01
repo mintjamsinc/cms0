@@ -71,7 +71,7 @@
 				</tr>
 				<tr>
 					<td>{{ t('common.workspace', null, 'Workspace') }}</td>
-					<td>{{ inspection.workspace }}</td>
+					<td>{{ inspection.workspace }}<span v-if="manifest.requires && manifest.requires.workspace" class="text-muted"> ({{ t('confirm.workspaceOnly', { workspace: manifest.requires.workspace }, manifest.requires.workspace + ' workspace only') }})</span></td>
 				</tr>
 				<tr v-if="actionText">
 					<td>{{ t('confirm.action.label', null, 'Action') }}</td>
