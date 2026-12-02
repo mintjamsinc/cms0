@@ -45,6 +45,7 @@ import org.mintjams.rt.cms.internal.CmsService;
 import org.mintjams.rt.cms.internal.security.auth.SealedTokens;
 import org.mintjams.rt.cms.internal.security.auth.saml2.Saml2Credentials;
 import org.mintjams.rt.cms.internal.web.CmsServlet;
+import org.mintjams.rt.cms.internal.web.DialogPage;
 import org.mintjams.rt.cms.internal.web.Webs;
 import org.osgi.service.component.annotations.Component;
 import org.osgi.service.http.whiteboard.HttpWhiteboardConstants;
@@ -374,27 +375,17 @@ public class ConnectionsServlet extends CmsServlet {
 		String body = ok ? m.get("You can close this window.", "このウィンドウは閉じてかまいません。") : message;
 		String back = (returnPath != null) ? returnPath : "/";
 
-		StringBuilder html = new StringBuilder();
-		html.append("<!doctype html><html lang=\"").append(m.getLanguage()).append("\"><head><meta charset=\"utf-8\">");
-		html.append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">");
-		html.append("<title>").append(escape(title)).append("</title>");
-		html.append("<style>body{font-family:system-ui,sans-serif;margin:0;padding:3rem 1.5rem;color:#222;background:#f6f6f6}");
-		html.append("main{max-width:28rem;margin:0 auto;background:#fff;border-radius:12px;padding:1.5rem 2rem;box-shadow:0 1px 4px rgba(0,0,0,.08)}");
-		html.append("h1{font-size:1.1rem;margin:0 0 .75rem}p{margin:.5rem 0;line-height:1.5}.error{color:#b3261e}");
-		html.append("a.button{display:inline-block;margin-top:1rem;padding:.4rem 1rem;border-radius:6px;background:#1a73e8;color:#fff;text-decoration:none}</style>");
-		html.append("</head><body><main><h1>").append(escape(title)).append("</h1>");
-		html.append("<p").append(ok ? "" : " class=\"error\"").append(">").append(body).append("</p>");
-		html.append("<p><a class=\"button\" href=\"").append(escape(back)).append("\">")
-				.append(escape(m.get("Back", "戻る"))).append("</a></p></main>");
-		html.append("<script>(function(){try{var c=new BroadcastChannel(").append(jsString(CHANNEL))
-				.append(");c.postMessage(").append(event.toString()).append(");c.close();}catch(e){}")
-				.append("if(window.opener||window.history.length<=1){setTimeout(function(){window.close();},")
-				.append(ok ? "400" : "4000").append(");}})();</script>");
-		html.append("</body></html>");
+		String page = "<p" + (ok ? " class=\"lead\"" : " class=\"error\"") + ">" + body + "</p>"
+				+ "<p class=\"actions\"><a class=\"button primary\" href=\"" + escape(back) + "\">"
+				+ escape(m.get("Back", "戻る")) + "</a></p>";
+		String script = "(function(){try{var c=new BroadcastChannel(" + jsString(CHANNEL) + ");c.postMessage("
+				+ event.toString() + ");c.close();}catch(e){}"
+				+ "if(window.opener||window.history.length<=1){setTimeout(function(){window.close();},"
+				+ (ok ? "400" : "4000") + ");}})();";
 
 		response.setStatus(HttpServletResponse.SC_OK);
 		response.setContentType("text/html; charset=UTF-8");
-		response.getWriter().write(html.toString());
+		response.getWriter().write(DialogPage.render(m.getLanguage(), title, page, script));
 	}
 
 	// ---- helpers -----------------------------------------------------------------

@@ -49,6 +49,7 @@ import org.mintjams.rt.cms.internal.CmsConfiguration;
 import org.mintjams.rt.cms.internal.CmsService;
 import org.mintjams.rt.cms.internal.security.auth.SealedTokens;
 import org.mintjams.rt.cms.internal.security.auth.saml2.Saml2Credentials;
+import org.mintjams.rt.cms.internal.web.DialogPage;
 import org.mintjams.rt.cms.internal.web.Webs;
 
 import com.google.gson.JsonArray;
@@ -296,7 +297,8 @@ final class McpOAuth {
 		boolean post = "POST".equalsIgnoreCase(method);
 		if (!post && !"GET".equalsIgnoreCase(method)) {
 			response.setHeader("Allow", "GET, POST");
-			sendPage(response, HttpServletResponse.SC_METHOD_NOT_ALLOWED, m, null, "<p>Method not allowed.</p>");
+			sendPage(response, HttpServletResponse.SC_METHOD_NOT_ALLOWED, m, null,
+					"<p class=\"error\">Method not allowed.</p>");
 			return;
 		}
 
@@ -357,12 +359,13 @@ final class McpOAuth {
 		}
 		if (!connection.isEnabled()) {
 			sendPage(response, HttpServletResponse.SC_OK, m, null,
-					"<p>" + m.format("The MCP connection of <b>{0}</b> to the workspace <b>{1}</b> is off.",
+					"<p class=\"lead\">" + m.format("The MCP connection of <b>{0}</b> to the workspace <b>{1}</b> is off.",
 							"<b>{0}</b> のワークスペース <b>{1}</b> への MCP 接続はオフになっています。",
 							escape(user.getName()), escape(fWorkspaceName)) + "</p>"
 							+ "<p>" + escape(m.get("Turn it on in Preferences › MCP, then try again.",
 									"「環境設定」›「MCP」でオンにしてから、もう一度お試しください。")) + "</p>"
-							+ "<p><a class=\"button\" href=\"" + escape(authorizeUrl(request, issuer)) + "\">"
+							+ "<p class=\"actions\"><a class=\"button primary\" href=\""
+							+ escape(authorizeUrl(request, issuer)) + "\">"
 							+ escape(m.get("Try again", "再試行")) + "</a></p>");
 			return;
 		}
@@ -444,21 +447,19 @@ final class McpOAuth {
 		if (error != null) {
 			sb.append("<p class=\"error\">").append(escape(error)).append("</p>");
 		}
-		sb.append("<p>").append(m.format("<b>{0}</b> wants to connect to this CMS.",
+		sb.append("<p class=\"lead\">").append(m.format("<b>{0}</b> wants to connect to this CMS.",
 				"<b>{0}</b> がこの CMS への接続を求めています。", escape(client.fName))).append("</p>");
 		sb.append("<dl>");
-		sb.append("<dt>").append(escape(m.get("Server", "サーバー"))).append("</dt><dd>")
-				.append(escape(serverLabel(request, fConfig))).append("</dd>");
-		sb.append("<dt>").append(escape(m.get("Workspace", "ワークスペース"))).append("</dt><dd>")
-				.append(escape(fWorkspaceName)).append("</dd>");
-		sb.append("<dt>").append(escape(m.get("Works as", "実行ユーザー"))).append("</dt><dd>")
-				.append(escape(user.getName())).append("</dd>");
-		sb.append("<dt>").append(escape(m.get("May", "許可する操作"))).append("</dt><dd>")
-				.append(escape(write ? m.get("Read and change content", "コンテンツの読み取りと変更")
-						: m.get("Read content", "コンテンツの読み取り")))
-				.append("</dd>");
-		sb.append("<dt>").append(escape(m.get("Delivered to", "認可の送り先"))).append("</dt><dd>")
-				.append(escape(redirectTarget(redirectUri))).append("</dd>");
+		appendRow(sb, m.get("Server", "サーバー"), escape(serverLabel(request, fConfig)));
+		appendRow(sb, m.get("Workspace", "ワークスペース"), escape(fWorkspaceName));
+		appendRow(sb, m.get("Works as", "実行ユーザー"), escape(user.getName()));
+		// What the client may do is the one line that differs in weight, so it is
+		// set apart, and permission to change content reads as a warning.
+		appendRow(sb, m.get("May", "許可する操作"), "<span class=\"badge" + (write ? " write" : "") + "\">"
+				+ escape(write ? m.get("Read and change content", "コンテンツの読み取りと変更")
+						: m.get("Read content", "コンテンツの読み取り"))
+				+ "</span>");
+		appendRow(sb, m.get("Delivered to", "認可の送り先"), escape(redirectTarget(redirectUri)));
 		sb.append("</dl>");
 		sb.append("<p class=\"note\">").append(escape(m.get(
 				"The client keeps working as you after you sign out, until you turn the connection off in "
@@ -475,12 +476,18 @@ final class McpOAuth {
 						.append("\">");
 			}
 		}
-		sb.append("<p class=\"actions\"><button type=\"submit\" name=\"decision\" value=\"approve\" class=\"primary\">")
-				.append(escape(m.get("Allow", "許可"))).append("</button>");
-		sb.append("<button type=\"submit\" name=\"decision\" value=\"deny\">").append(escape(m.get("Cancel", "キャンセル")))
-				.append("</button></p>");
+		// Cancel, then the action: the order of the buttons of a Webtop dialog.
+		sb.append("<p class=\"actions\"><button type=\"submit\" name=\"decision\" value=\"deny\">")
+				.append(escape(m.get("Cancel", "キャンセル"))).append("</button>");
+		sb.append("<button type=\"submit\" name=\"decision\" value=\"approve\" class=\"primary\">")
+				.append(escape(m.get("Allow", "許可"))).append("</button></p>");
 		sb.append("</form>");
 		return sb.toString();
+	}
+
+	/** A line of the approval page's list; {@code valueHtml} must already be escaped. */
+	private static void appendRow(StringBuilder sb, String label, String valueHtml) {
+		sb.append("<div><dt>").append(escape(label)).append("</dt><dd>").append(valueHtml).append("</dd></div>");
 	}
 
 	/** The authorization request as a GET, for the sign-in to come back to and for "Try again". */
@@ -874,8 +881,9 @@ final class McpOAuth {
 
 	/**
 	 * Sends a page of the approval flow: plain server-rendered HTML with no
-	 * script. {@code redirectUri} is where the form on the page may end up
-	 * sending the browser, or {@code null} when the page has no form.
+	 * script, drawn as a Webtop dialog (see {@link DialogPage}).
+	 * {@code redirectUri} is where the form on the page may end up sending the
+	 * browser, or {@code null} when the page has no form.
 	 */
 	private void sendPage(HttpServletResponse response, int status, Messages m, String redirectUri, String body)
 			throws IOException {
@@ -893,25 +901,7 @@ final class McpOAuth {
 		response.setStatus(status);
 		response.setContentType("text/html");
 		response.setCharacterEncoding("UTF-8");
-		response.getWriter().write("<!DOCTYPE html><html lang=\"" + m.getLanguage() + "\"><head><meta charset=\"utf-8\">"
-				+ "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
-				+ "<title>" + escape(title) + "</title><style>"
-				+ "body{font:15px/1.6 system-ui,sans-serif;max-width:30rem;margin:3rem auto;padding:0 1rem;"
-				+ "color:#222;background:#fff}"
-				+ "h1{font-size:1.3rem}"
-				+ "dl{display:grid;grid-template-columns:max-content 1fr;gap:.35rem 1rem;margin:1.2rem 0;"
-				+ "padding:.8rem 1rem;border:1px solid #ccc;border-radius:6px}"
-				+ "dt{color:#666}dd{margin:0;font-weight:600;overflow-wrap:anywhere}"
-				+ ".note{color:#666;font-size:.9em}.actions{display:flex;gap:.6rem;margin-top:1.4rem}"
-				+ "button,.button{font:inherit;padding:.45rem 1.2rem;border:1px solid #999;border-radius:6px;"
-				+ "background:#f4f4f4;color:inherit;cursor:pointer;text-decoration:none;display:inline-block}"
-				+ "button.primary{background:#0b63ce;border-color:#0b63ce;color:#fff}"
-				+ ".error{color:#a40000}"
-				+ "@media (prefers-color-scheme:dark){body{color:#ddd;background:#1c1c1c}"
-				+ "dl{border-color:#555}dt,.note{color:#aaa}"
-				+ "button,.button{background:#2c2c2c;border-color:#666}"
-				+ "button.primary{background:#2f7de1;border-color:#2f7de1}.error{color:#f88}}"
-				+ "</style></head><body><h1>" + escape(title) + "</h1>" + body + "</body></html>");
+		response.getWriter().write(DialogPage.render(m.getLanguage(), title, body, null));
 		response.getWriter().flush();
 	}
 
