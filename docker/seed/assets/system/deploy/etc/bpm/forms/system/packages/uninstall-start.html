@@ -175,6 +175,7 @@ if (!host) {
 			return {
 				isAdmin: null,          // null = checking, then true / false
 				locale: '',             // the reader's locale, for the manifests' titles and images
+				timeZone: '',           // the reader's time zone from Preferences, for the dates
 				loading: true,
 				packages: [],           // [{id, title, version, installedAt, installedBy, fileCount, requiredBy, selected}]
 				checking: false,
@@ -225,6 +226,7 @@ if (!host) {
 				const locale = (loc && loc.locale) || '';
 				if (locale) document.documentElement.setAttribute('lang', locale);
 				this.locale = locale || navigator.language || '';
+				this.timeZone = (loc && loc.timeZone) || '';
 				this.i18nRevision++;
 			},
 			// The title of an installed package for the reader's locale, from
@@ -246,12 +248,21 @@ if (!host) {
 				if (typeof entry !== 'string' || !entry.startsWith('images/')) return '';
 				return encodeURI('/bin/download.cgi/' + host.workspace + p.imagesPath + '/' + entry.slice('images/'.length));
 			},
+			// A date in the reader's locale and the time zone set in
+			// Preferences. Read through this.locale / this.timeZone so the
+			// binding repaints on 'localization'.
 			formatDate(value) {
 				if (!value) return '—';
 				const d = new Date(value);
 				if (isNaN(d.getTime())) return String(value);
-				const loc = (host.localization && host.localization.locale) || undefined;
-				return d.toLocaleString(loc);
+				const locale = this.locale || undefined;
+				const timeZone = this.timeZone || undefined;
+				try {
+					return d.toLocaleString(locale, { timeZone });
+				} catch {
+					// An unknown time zone or locale tag: the browser's own.
+					return d.toLocaleString();
+				}
 			},
 			async onMounted() {
 				try {
