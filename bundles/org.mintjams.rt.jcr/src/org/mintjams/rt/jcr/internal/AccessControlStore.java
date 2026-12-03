@@ -31,6 +31,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 
 import org.mintjams.rt.jcr.internal.security.SystemPrincipal;
@@ -219,6 +220,11 @@ public class AccessControlStore implements Closeable, Adaptable {
 
 		public boolean hasEntries(String absPath) {
 			return fEntries.containsKey(absPath);
+		}
+
+		/** The paths that carry access control entries, in path order. */
+		public Set<String> getPaths() {
+			return Collections.unmodifiableSet(fEntries.keySet());
 		}
 
 		public boolean hasEntriesUnder(String absPath) {

@@ -205,7 +205,10 @@ public class JcrLockManager implements LockManager, Adaptable {
 			}
 
 			if (!Arrays.asList(fWorkspace.getLockManager().getLockTokens()).contains(lock.getLockToken())) {
-				throw new LockException("Could not unlock node '" + absPath + "'.");
+				if (!canTakeLockToken(lock)) {
+					throw new LockException("Could not unlock node '" + absPath + "'.");
+				}
+				addLockToken(lock.getLockToken());
 			}
 
 			workspaceQuery.items().unlock(item.getIdentifier(), lock.getLockToken());
@@ -215,6 +218,26 @@ public class JcrLockManager implements LockManager, Adaptable {
 		} catch (IOException | SQLException ex) {
 			throw Cause.create(ex).wrap(RepositoryException.class);
 		}
+	}
+
+	/**
+	 * Whether this session may take the token of a lock it does not hold, to
+	 * release the lock on its owner's behalf.
+	 * <p>
+	 * An administrator may, for an open-scoped lock: such a lock is released by
+	 * its owner alone, so one whose owner is away, or no longer exists, would
+	 * otherwise stay for good. The token is taken when the administrator unlocks
+	 * and not before, so an administrator's session is refused a write to a
+	 * locked node like anyone else's. A session-scoped lock is left to the
+	 * session that holds it: it goes when that session closes or its timeout
+	 * passes.
+	 */
+	private boolean canTakeLockToken(JcrLock lock) throws RepositoryException {
+		if (lock.isSessionScoped()) {
+			return false;
+		}
+		Session session = adaptTo(Session.class);
+		return session.isAdmin() || session.isSystem();
 	}
 
 	/**

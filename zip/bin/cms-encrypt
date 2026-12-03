@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Encrypts a value for a configuration file (see libexec/cms-encrypt.sh):
+#
+#   bin/cms-encrypt
+#   <the value, on one line>
+#   ENC[v1:...]
+
+set -euo pipefail
+
+# shellcheck source=cms-env.sh
+. "$(dirname "${BASH_SOURCE[0]}")/cms-env.sh"
+cms_require_java
+
+exec "${CMS_HOME}/libexec/cms-encrypt.sh" "$@"

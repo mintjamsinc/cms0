@@ -1436,6 +1436,14 @@ export interface IdpGroupTreeNode {
   children: IdpGroupTreeNode[];
 }
 
+/** A user id that a user once held (see the `usedUserId` query). */
+export interface IdpUsedUserId {
+  username: string;
+  firstCreated: string | null;
+  lastCreated: string | null;
+  lastDeleted: string | null;
+}
+
 export interface IdpUser {
   username: string;
   sn: string | null;

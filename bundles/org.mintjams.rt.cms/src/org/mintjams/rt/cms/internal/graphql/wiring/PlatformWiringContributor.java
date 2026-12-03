@@ -1464,12 +1464,21 @@ public final class PlatformWiringContributor implements WiringContributor {
 		return result;
 	}
 
+	/** A principal name as entries store it: a group or role id without leading or trailing slashes. */
+	private static String canonicalPrincipalName(String name) {
+		if (name == null || name.indexOf('/') < 0) {
+			return name;
+		}
+		return org.mintjams.jcr.security.PrincipalIds.normalize(name);
+	}
+
 	/** {@code Mutation.deleteAccessControl(input)} — removes the principal's entry; errors when absent. */
 	private static Object deleteAccessControl(DataFetchingEnvironment environment) throws Exception {
 		Session session = session(environment);
 		Map<String, Object> input = inputArg(environment);
 		String path = (String) input.get("path");
-		String principalName = (String) input.get("principal");
+		// A group or role is stored by its canonical hierarchical id ("/sales/teamA" is "sales/teamA").
+		String principalName = canonicalPrincipalName((String) input.get("principal"));
 		if (path == null || principalName == null) {
 			throw new IllegalArgumentException("path and principal are required");
 		}
@@ -1717,7 +1726,7 @@ public final class PlatformWiringContributor implements WiringContributor {
 	 */
 	private static void processAccessControlEntry(AccessControlManager acm, AccessControlList acl,
 			Map<String, Object> entryData, boolean upsert) throws Exception {
-		final String principalName = (String) entryData.get("principal");
+		final String principalName = canonicalPrincipalName((String) entryData.get("principal"));
 		Object privilegesObj = entryData.get("privileges");
 		boolean allow = !Boolean.FALSE.equals(entryData.get("allow"));
 		if (principalName == null || privilegesObj == null) {

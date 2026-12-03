@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Moves the workspace databases from H2 to PostgreSQL, with the CMS stopped
+# (see libexec/cms-migrate-db.sh and documents/database-migration.md):
+#
+#   bin/cms-migrate-db --dry-run
+#   bin/cms-migrate-db
+
+set -euo pipefail
+
+# shellcheck source=cms-env.sh
+. "$(dirname "${BASH_SOURCE[0]}")/cms-env.sh"
+cms_require_java
+
+exec "${CMS_HOME}/libexec/cms-migrate-db.sh" "$@"

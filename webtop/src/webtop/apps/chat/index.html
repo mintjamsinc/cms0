@@ -97,7 +97,7 @@
 						:class="{ active: c.id === currentId, unread: isUnread(c) }" :title="c.peerId || ''" @click="selectChannel(c.id)">
 						<img v-if="avatars[c.peerId]" class="ch-avatar" :src="avatars[c.peerId]" alt="">
 						<i v-else class="bi bi-person"></i>
-						<span class="text-truncate">{{ c.title }}</span>
+						<span class="text-truncate">{{ channelTitle(c) }}</span>
 						<span v-if="isUnread(c)" class="ch-dot" :title="t('app.chat.side.unread', undefined, 'Unread messages')"></span>
 					</button>
 					<div v-if="isChannelsLoaded && !directChannels.length" class="ch-nav-empty">
@@ -206,7 +206,7 @@
 					<i v-else class="bi ch-head-icon" :class="current.kind === 'public' ? 'bi-hash' : (current.kind === 'dm' ? 'bi-person' : 'bi-lock')"></i>
 					<div class="ch-head-text">
 						<div class="ch-head-title text-truncate">
-							{{ current.title }}
+							{{ channelTitle(current) }}
 							<span v-if="current.archived" class="ch-badge">{{ t('app.chat.channel.archived', undefined, 'Archived') }}</span>
 						</div>
 						<div v-if="current.description" class="ch-head-description text-truncate" :title="current.description">{{ current.description }}</div>

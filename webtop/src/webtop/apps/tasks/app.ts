@@ -723,11 +723,19 @@ export const App = {
 						if (!this.currentUserDisplay) {
 							this.currentUserDisplay = me.displayName || me.username;
 						}
-						this.myGroups = (me.effectiveGroups || me.memberOf || [])
-							.map(g => g.groupId || (g as any).name || '')
-							.filter(Boolean)
-							// Roles are candidate groups too (the engine reports them beside the groups).
-							.concat(((me as any).roles || []).map((r: any) => r.name || '').filter(Boolean));
+						// Group and role ids are hierarchical ("sales/teamA"): a member of a
+						// group or a holder of a role is a candidate for its ancestors too, as
+						// the engine decides. Roles are candidate groups as well (the engine
+						// reports them beside the groups).
+						const withAncestors = (id: string): string[] => {
+							const parts = id.split('/').filter(Boolean);
+							return parts.map((_, i) => parts.slice(0, i + 1).join('/'));
+						};
+						const ids = (me.effectiveGroups || me.memberOf || [])
+							.map(g => g.groupId || '')
+							.concat(((me as any).roles || []).map((r: any) => r.roleId || ''))
+							.filter(Boolean);
+						this.myGroups = Array.from(new Set(ids.flatMap(withAncestors)));
 					}
 				}
 			} catch (err) {

@@ -25,13 +25,13 @@ package org.mintjams.rt.cms.internal.security;
 import java.util.ArrayList;
 import java.util.List;
 
+import javax.jcr.ItemNotFoundException;
 import javax.jcr.Node;
-import javax.jcr.PathNotFoundException;
 import javax.jcr.RepositoryException;
 import javax.jcr.Value;
-import javax.jcr.query.Query;
 
 import org.mintjams.jcr.security.Group;
+import org.mintjams.jcr.security.PrincipalIds;
 import org.mintjams.jcr.security.Role;
 import org.mintjams.jcr.security.User;
 import org.mintjams.jcr.spi.security.IdentityProvider;
@@ -47,16 +47,8 @@ public class DefaultIdentityProvider implements IdentityProvider {
 		try {
 			systemSession = CmsService.getRepository().login(new CmsServiceCredentials(), "system");
 
-			try {
-				Node node = systemSession.getNode("/home/users/" + identifier + "/profile");
-				Node contentNode = JCRs.getContentNode(node);
-				if (contentNode.getProperty("identifier").getString().equals(identifier) &&
-						!contentNode.getProperty("isGroup").getBoolean()) {
-					return new UserImpl(node);
-				}
-			} catch (PathNotFoundException ignore) {}
-
-			return null;
+			Node profile = IdentityProfiles.findUserProfile(systemSession, identifier);
+			return (profile != null) ? new UserImpl(profile) : null;
 		} catch (RepositoryException ex) {
 			throw Cause.create(ex).wrap(IllegalStateException.class);
 		} finally {
@@ -91,19 +83,8 @@ public class DefaultIdentityProvider implements IdentityProvider {
 		try {
 			systemSession = CmsService.getRepository().login(new CmsServiceCredentials(), "system");
 
-			{
-				String escapedIdentifier = identifier.replace("'", "\\'");
-				String stmt = "/jcr:root/home/roles//*[@identifier = '" + escapedIdentifier + "']";
-				@SuppressWarnings("deprecation")
-				Query q = systemSession.getWorkspace().getQueryManager().createQuery(stmt, Query.XPATH);
-				q.setOffset(0);
-				q.setLimit(1);
-				if (q.execute().getNodes().hasNext()) {
-					return new RoleImpl(q.execute().getNodes().nextNode());
-				}
-			}
-
-			return null;
+			Node profile = IdentityProfiles.findRoleProfile(systemSession, identifier);
+			return (profile != null) ? new RoleImpl(profile) : null;
 		} catch (RepositoryException ex) {
 			throw Cause.create(ex).wrap(IllegalStateException.class);
 		} finally {
@@ -119,7 +100,8 @@ public class DefaultIdentityProvider implements IdentityProvider {
 		private final String fDisplayName;
 		private final String fEmail;
 		private final boolean fEnabled;
-		private final List<Role> fRoles = new ArrayList<>();
+		/** The ids of the roles the user holds, with their ancestors (hierarchical ids). */
+		private final List<String> fRoleIds;
 
 		public UserImpl(Node node) throws RepositoryException {
 			Node contentNode = JCRs.getContentNode(node);
@@ -127,11 +109,20 @@ public class DefaultIdentityProvider implements IdentityProvider {
 			fDisplayName = contentNode.hasProperty("displayName") ? contentNode.getProperty("displayName").getString() : null;
 			fEmail = contentNode.hasProperty("mail") ? contentNode.getProperty("mail").getString() : null;
 			fEnabled = contentNode.hasProperty("enabled") ? contentNode.getProperty("enabled").getBoolean() : true;
+			List<String> direct = new ArrayList<>();
 			if (contentNode.hasProperty("roles")) {
 				for (Value value : contentNode.getProperty("roles").getValues()) {
-					fRoles.add(new RoleImpl(node.getSession().getNodeByIdentifier(value.getString())));
+					try {
+						String id = IdentityProfiles.idOf(node.getSession().getNodeByIdentifier(value.getString()));
+						if (id != null) {
+							direct.add(id);
+						}
+					} catch (ItemNotFoundException dangling) {
+						// A role that was deleted without being revoked from the user.
+					}
 				}
 			}
+			fRoleIds = PrincipalIds.expand(direct);
 		}
 
 		@Override
@@ -155,8 +146,14 @@ public class DefaultIdentityProvider implements IdentityProvider {
 		}
 
 		@Override
+		/**
+		 * Whether the user holds the role, directly or through a role below it:
+		 * a holder of {@code a/b} holds {@code a} as well. The id may be given
+		 * with a leading slash.
+		 */
 		public boolean hasRole(String roleIdentifier) {
-			return fRoles.stream().anyMatch(r -> r.getIdentifier().equals(roleIdentifier));
+			String id = PrincipalIds.normalize(roleIdentifier);
+			return id != null && fRoleIds.contains(id);
 		}
 	}
 
@@ -167,7 +164,8 @@ public class DefaultIdentityProvider implements IdentityProvider {
 
 		public GroupImpl(Node node) throws RepositoryException {
 			Node contentNode = JCRs.getContentNode(node);
-			fIdentifier = contentNode.getProperty("identifier").getString();
+			// The hierarchical id: the path of the group below /home/groups.
+			fIdentifier = IdentityProfiles.idOf(node);
 			fDisplayName = contentNode.hasProperty("displayName") ? contentNode.getProperty("displayName").getString() : null;
 			fDescription = contentNode.hasProperty("description") ? contentNode.getProperty("description").getString() : null;
 		}
@@ -195,9 +193,8 @@ public class DefaultIdentityProvider implements IdentityProvider {
 
 		public RoleImpl(Node node) throws RepositoryException {
 			Node contentNode = JCRs.getContentNode(node);
-			// Roles created before the identifier was written are known by their folder name.
-			fIdentifier = contentNode.hasProperty("identifier") ? contentNode.getProperty("identifier").getString()
-					: node.getParent().getName();
+			// The hierarchical id: the path of the role below /home/roles.
+			fIdentifier = IdentityProfiles.idOf(node);
 			fDisplayName = contentNode.hasProperty("displayName") ? contentNode.getProperty("displayName").getString() : null;
 			fDescription = contentNode.hasProperty("description") ? contentNode.getProperty("description").getString() : null;
 		}

@@ -605,6 +605,24 @@ public class JcrRepository implements Repository, WorkspaceManager, Closeable, A
 		return liveWorkspaceProvider(workspaceName).getAccessControlRevision();
 	}
 
+	@Override
+	public int renamePrincipals(String workspaceName, java.util.function.Function<String, String> renamer)
+			throws RepositoryException {
+		if (renamer == null) {
+			throw new IllegalArgumentException("Renamer must not be null.");
+		}
+		return liveWorkspaceProvider(workspaceName).renamePrincipals(renamer);
+	}
+
+	@Override
+	public int removePrincipals(String workspaceName, java.util.function.Predicate<String> names)
+			throws RepositoryException {
+		if (names == null) {
+			throw new IllegalArgumentException("Names must not be null.");
+		}
+		return liveWorkspaceProvider(workspaceName).removePrincipals(names);
+	}
+
 	private JcrWorkspaceProvider liveWorkspaceProvider(String workspaceName) throws NoSuchWorkspaceException {
 		JcrWorkspaceProvider workspaceProvider = (workspaceName == null) ? null : fWorkspaceProviders.get(workspaceName);
 		if (workspaceProvider == null || !workspaceProvider.isLive()) {

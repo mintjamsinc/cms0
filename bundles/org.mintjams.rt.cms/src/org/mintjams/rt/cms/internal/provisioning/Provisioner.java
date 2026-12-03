@@ -46,16 +46,21 @@ import javax.jcr.security.Privilege;
 
 import org.mintjams.cms.security.UserCredentials;
 import org.mintjams.jcr.security.AccessControlList;
+import org.mintjams.jcr.security.EveryonePrincipal;
 import org.mintjams.jcr.security.GroupPrincipal;
+import org.mintjams.jcr.security.GuestPrincipal;
+import org.mintjams.jcr.security.PrincipalIds;
 import org.mintjams.jcr.security.PrincipalNotFoundException;
 import org.mintjams.jcr.security.PrincipalProvider;
 import org.mintjams.jcr.security.RolePrincipal;
 import org.mintjams.jcr.security.UserPrincipal;
 import org.mintjams.rt.cms.internal.security.UserHomeAccess;
+import org.mintjams.rt.cms.internal.security.UserIdHistory;
 import org.mintjams.jcr.util.JCRs;
 import org.mintjams.rt.cms.internal.CmsService;
 import org.mintjams.rt.cms.internal.extensions.FolderExtensions;
 import org.mintjams.rt.cms.internal.security.CmsServiceCredentials;
+import org.mintjams.rt.cms.internal.security.IdentityProfiles;
 import org.mintjams.script.resource.Resource;
 import org.mintjams.script.resource.Session;
 import org.mintjams.tools.lang.Cause;
@@ -324,23 +329,29 @@ public class Provisioner implements Closeable {
 	// Identity provisioning (system workspace)
 	// =========================================================================
 
+	/**
+	 * Creates a role unless it exists. A role id is hierarchical (see
+	 * {@link PrincipalIds}): {@code site/editor} is the role {@code editor}
+	 * below the role {@code site}, which must exist already (declare it
+	 * first). The id must not be held by a user or a group.
+	 */
 	private void provisionRole(Map<String, Object> definition) throws Exception {
-		String id = requireId(definition, "role");
-		String folderPath = ROLES_ROOT + "/" + id;
+		String id = requireHierarchicalId(definition, "role");
 		javax.jcr.Session session = identitySession();
-		if (session.nodeExists(folderPath)) {
+		if (IdentityProfiles.findRoleProfile(session, id) != null) {
 			return;
 		}
 
-		requireFreeName(leafName(id), "role", id);
+		requireFreeId(id, "role");
+		requireParent(session, id, "role");
 
-		Node roleFolder = getOrCreateJcrFolder(session, folderPath);
+		Node roleFolder = getOrCreateJcrFolder(session, ROLES_ROOT + "/" + id);
 		Node profile = JCRs.createFile(roleFolder, "profile");
 		profile.addMixin("mix:referenceable");
 		JCRs.setProperty(profile, "jcr:mimeType", ROLE_CONTENT_TYPE);
 		Node contentNode = JCRs.getContentNode(profile);
-		// The leaf segment is the role identifier exposed to the security layer.
-		contentNode.setProperty("identifier", leafName(id));
+		// The hierarchical id is the role identifier exposed to the security layer.
+		contentNode.setProperty("identifier", id);
 		contentNode.setProperty("isRole", true);
 		setStringIfPresent(profile, "displayName", definition);
 		setStringIfPresent(profile, "description", definition);
@@ -348,23 +359,30 @@ public class Provisioner implements Closeable {
 		CmsService.getLogger(getClass()).info("Provisioned role: " + id);
 	}
 
+	/**
+	 * Creates a group unless it exists. A group id is hierarchical:
+	 * {@code sales/teamA} is the group {@code teamA} below the group
+	 * {@code sales}, which must exist already (declare it first), and another
+	 * group than {@code developers/teamA}. The id must not be held by a user or
+	 * a role.
+	 */
 	private void provisionGroup(Map<String, Object> definition) throws Exception {
-		String id = requireId(definition, "group");
-		String folderPath = GROUPS_ROOT + "/" + id;
+		String id = requireHierarchicalId(definition, "group");
 		javax.jcr.Session session = identitySession();
-		if (session.nodeExists(folderPath)) {
+		if (IdentityProfiles.findGroupProfile(session, id) != null) {
 			return;
 		}
 
-		requireNoRole(leafName(id), "group", id);
+		requireFreeId(id, "group");
+		requireParent(session, id, "group");
 
-		Node groupFolder = getOrCreateJcrFolder(session, folderPath);
+		Node groupFolder = getOrCreateJcrFolder(session, GROUPS_ROOT + "/" + id);
 		Node profile = JCRs.createFile(groupFolder, "profile");
 		profile.addMixin("mix:referenceable");
 		JCRs.setProperty(profile, "jcr:mimeType", GROUP_CONTENT_TYPE);
 		Node contentNode = JCRs.getContentNode(profile);
-		// The leaf segment is the group identifier exposed to the security layer.
-		contentNode.setProperty("identifier", leafName(id));
+		// The hierarchical id is the group identifier exposed to the security layer.
+		contentNode.setProperty("identifier", id);
 		contentNode.setProperty("isGroup", true);
 		setStringIfPresent(profile, "displayName", definition);
 		setStringIfPresent(profile, "description", definition);
@@ -391,7 +409,11 @@ public class Provisioner implements Closeable {
 			throw new IOException("A password is required to provision user: " + id);
 		}
 
-		requireNoRole(id, "user", id);
+		// User ids are never hierarchical, and never the id of a group or role.
+		if (!PrincipalIds.isValidName(id)) {
+			throw new IOException("Cannot provision user '" + id + "': a user id must not contain a slash.");
+		}
+		requireFreeId(id, "user");
 
 		Node userFolder = getOrCreateJcrFolder(session, userFolderPath);
 		Node profile = JCRs.createFile(userFolder, "profile");
@@ -424,7 +446,40 @@ public class Provisioner implements Closeable {
 		if (Strings.isNotEmpty(password)) {
 			UserCredentials.setPassword(session, id, password);
 		}
+		// The id history the Identity Manager reads before it creates a user.
+		try {
+			UserIdHistory.recordCreated(session, id);
+		} catch (Exception ex) {
+			CmsService.getLogger(getClass()).warn("Failed to record the user id " + id + " in the history", ex);
+		}
 		CmsService.getLogger(getClass()).info("Provisioned user: " + id);
+	}
+
+	/**
+	 * A new user, group or role must not take an id that a user, a group or a
+	 * role already holds: an access control entry names its principal without
+	 * its kind.
+	 */
+	private void requireFreeId(String id, String kind) throws Exception {
+		String holder = (EveryonePrincipal.NAME.equals(id) || GuestPrincipal.NAME.equals(id)) ? "user"
+				: IdentityProfiles.findConflict(identitySession(), id);
+		if (holder != null) {
+			throw new IOException("Cannot provision " + kind + " '" + id + "': the id is already taken by a " + holder + ".");
+		}
+	}
+
+	/** The parent of a nested group or role must exist: declare it first. */
+	private void requireParent(javax.jcr.Session session, String id, String kind) throws Exception {
+		String parent = PrincipalIds.getParent(id);
+		if (parent == null) {
+			return;
+		}
+		Node parentProfile = "group".equals(kind) ? IdentityProfiles.findGroupProfile(session, parent)
+				: IdentityProfiles.findRoleProfile(session, parent);
+		if (parentProfile == null) {
+			throw new IOException("Cannot provision " + kind + " '" + id + "': the parent " + kind + " '" + parent
+					+ "' does not exist; declare it before its children.");
+		}
 	}
 
 	/**
@@ -432,38 +487,6 @@ public class Provisioner implements Closeable {
 	 * the set as weak references, exactly as the Identity Manager does. Unknown
 	 * ids are skipped so a descriptor never fails on a forward reference.
 	 */
-	/** A new role must not take the name of an existing user, group or role. */
-	private void requireFreeName(String name, String kind, String id) throws IOException {
-		Principal existing;
-		try {
-			existing = fSession.getPrincipalProvider().getPrincipal(name);
-		} catch (PrincipalNotFoundException free) {
-			return;
-		}
-		throw new IOException("Cannot provision " + kind + " '" + id + "': the name '" + name + "' is already taken by "
-				+ describe(existing) + ".");
-	}
-
-	/** A new user or group must not take the name of an existing role. */
-	private void requireNoRole(String name, String kind, String id) throws IOException {
-		try {
-			fSession.getPrincipalProvider().getRolePrincipal(name);
-		} catch (PrincipalNotFoundException free) {
-			return;
-		}
-		throw new IOException("Cannot provision " + kind + " '" + id + "': the name '" + name + "' is already taken by a role.");
-	}
-
-	private static String describe(Principal principal) {
-		if (principal instanceof GroupPrincipal) {
-			return "a group";
-		}
-		if (principal instanceof RolePrincipal) {
-			return "a role";
-		}
-		return "a user";
-	}
-
 	private void setReferences(Node contentNode, String propertyName, String root, List<String> ids) throws Exception {
 		if (ids.isEmpty()) {
 			return;
@@ -472,12 +495,13 @@ public class Provisioner implements Closeable {
 		javax.jcr.Session session = contentNode.getSession();
 		List<Value> values = new ArrayList<>();
 		for (String id : ids) {
-			String profilePath = root + "/" + id + "/profile";
-			if (!session.nodeExists(profilePath)) {
+			// Groups and roles by hierarchical id: "/sales/teamA" and "sales/teamA" are one group.
+			Node profile = GROUPS_ROOT.equals(root) ? IdentityProfiles.findGroupProfile(session, id)
+					: IdentityProfiles.findRoleProfile(session, id);
+			if (profile == null) {
 				CmsService.getLogger(getClass()).warn("Skipping unknown reference '" + id + "' under " + root);
 				continue;
 			}
-			Node profile = session.getNode(profilePath);
 			if (!profile.isNodeType("mix:referenceable")) {
 				profile.addMixin("mix:referenceable");
 			}
@@ -679,6 +703,14 @@ public class Provisioner implements Closeable {
 		if (Strings.isEmpty(name)) {
 			throw new IOException("An ACL principal must be specified as a user, a group or a role on: " + path);
 		}
+		// Groups and roles are named by hierarchical id; "/sales/teamA" is stored as "sales/teamA".
+		if (kind == PrincipalKind.GROUP || kind == PrincipalKind.ROLE || name.indexOf(PrincipalIds.SEPARATOR) >= 0) {
+			String id = PrincipalIds.normalize(name);
+			if (id == null) {
+				throw new IOException("Invalid ACL principal '" + name + "' on: " + path);
+			}
+			name = id;
+		}
 
 		PrincipalProvider provider = fSession.getPrincipalProvider();
 		final String principalName = name;
@@ -823,9 +855,13 @@ public class Provisioner implements Closeable {
 		return id;
 	}
 
-	private static String leafName(String id) {
-		int i = id.lastIndexOf('/');
-		return (i < 0) ? id : id.substring(i + 1);
+	/** The id of a group or role entry, in canonical hierarchical form. */
+	private String requireHierarchicalId(Map<String, Object> definition, String kind) throws IOException {
+		String id = PrincipalIds.normalize(requireId(definition, kind));
+		if (!PrincipalIds.isValidId(id)) {
+			throw new IOException("Invalid " + kind + " id: " + definition.get("id"));
+		}
+		return id;
 	}
 
 	private void setStringIfPresent(Node fileNode, String name, Map<String, Object> definition) throws Exception {

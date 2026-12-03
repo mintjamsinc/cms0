@@ -28,6 +28,8 @@ import java.util.List;
 
 import javax.jcr.Session;
 
+import org.mintjams.jcr.security.PrincipalIds;
+
 /**
  * Decides who is offered a Webtop app, from the {@code roles} list of its
  * {@code app.yml}. Shared by {@link QueryExecutor} and the platform wiring,
@@ -40,7 +42,8 @@ import javax.jcr.Session;
  * <ul>
  * <li>No {@code roles}: the app is offered to everyone.</li>
  * <li>{@code roles}: the app is offered to the holders of at least one of the
- * roles (the roles a user holds directly, as in access control), and to
+ * roles (as in access control, holding a nested role such as
+ * {@code site/editor} counts as holding {@code site} as well), and to
  * administrators, whatever the list names.</li>
  * <li>An empty list, or a value that is not a list of names: administrators
  * only.</li>
@@ -94,9 +97,9 @@ public final class AppRoles {
 	}
 
 	private static void add(List<String> names, String name) {
-		String trimmed = name.trim();
-		if (!trimmed.isEmpty()) {
-			names.add(trimmed);
+		String id = PrincipalIds.normalize(name.trim());
+		if (id != null) {
+			names.add(id);
 		}
 	}
 

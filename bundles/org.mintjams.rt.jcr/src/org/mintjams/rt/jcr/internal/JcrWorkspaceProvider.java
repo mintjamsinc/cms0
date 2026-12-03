@@ -43,8 +43,10 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 import javax.jcr.LoginException;
@@ -59,6 +61,7 @@ import org.mintjams.jcr.security.AdminPrincipal;
 import org.mintjams.jcr.security.EveryonePrincipal;
 import org.mintjams.jcr.security.GroupPrincipal;
 import org.mintjams.jcr.security.LoginTimedOutException;
+import org.mintjams.jcr.security.PrincipalIds;
 import org.mintjams.jcr.security.RolePrincipal;
 import org.mintjams.jcr.security.UserPrincipal;
 import org.mintjams.jcr.util.JCRs;
@@ -68,6 +71,8 @@ import org.mintjams.rt.jcr.internal.cluster.ClusterController;
 import org.mintjams.rt.jcr.internal.cluster.ClusterJournal;
 import org.mintjams.rt.jcr.internal.nodetype.JcrNodeType;
 import org.mintjams.rt.jcr.internal.observation.JournalObserver;
+import org.mintjams.rt.jcr.internal.security.JcrAccessControlEntry;
+import org.mintjams.rt.jcr.internal.security.JcrAccessControlList;
 import org.mintjams.rt.jcr.internal.security.JcrAccessControlManager;
 import org.mintjams.rt.jcr.internal.security.ServicePrincipal;
 import org.mintjams.rt.jcr.internal.security.SystemPrincipal;
@@ -323,6 +328,10 @@ public class JcrWorkspaceProvider implements Closeable, Adaptable {
 
 			fWorkspaceOrphanMonitor = fCloser.register(WorkspaceOrphanMonitor.create(this));
 			fWorkspaceOrphanMonitor.open();
+
+			WorkspaceAccessControlCleaner workspaceAccessControlCleaner = fCloser
+					.register(WorkspaceAccessControlCleaner.create(this));
+			workspaceAccessControlCleaner.open();
 
 			removeOrphanNodes();
 		}
@@ -1102,6 +1111,142 @@ public class JcrWorkspaceProvider implements Closeable, Adaptable {
 		}
 	}
 
+	/**
+	 * Renames principals in the committed access control entries of this
+	 * workspace: every entry whose principal {@code renamer} maps to another
+	 * name is rewritten to name that principal, in place, keeping the order of
+	 * the entries. A name the renamer maps to {@code null} or to itself, and a
+	 * new name that no principal holds, leave the entry as it is. The lists are
+	 * rewritten through the access control manager, as any change of a policy,
+	 * so the search index and the other cluster nodes follow.
+	 *
+	 * @return the number of access control lists rewritten
+	 */
+	public int renamePrincipals(Function<String, String> renamer) throws RepositoryException {
+		return rewriteAccessControl(name -> {
+			String renamed = renamer.apply(name);
+			return renamed != null && !renamed.equals(name);
+		}, (path, principal) -> {
+			String newName = renamer.apply(principal.getName());
+			if (newName == null || newName.equals(principal.getName())) {
+				return principal;
+			}
+			try {
+				return Activator.getDefault().getPrincipal(newName);
+			} catch (org.mintjams.jcr.security.PrincipalNotFoundException ex) {
+				Activator.getDefault().getLogger(getClass()).warn("The access control entry for '"
+						+ principal.getName() + "' on " + getWorkspaceName() + ":" + path
+						+ " is left as it is: no principal '" + newName + "' exists.");
+				return principal;
+			}
+		}, "renamed", () -> false);
+	}
+
+	/**
+	 * Removes from the committed access control lists of this workspace every
+	 * entry whose principal name {@code names} accepts, as when the user, group
+	 * or role it names is deleted. The other entries of each list are kept in
+	 * their order; a list left with no entry is removed. The lists are
+	 * rewritten through the access control manager, as any change of a policy,
+	 * so the search index and the other cluster nodes follow.
+	 *
+	 * @return the number of access control lists rewritten
+	 */
+	public int removePrincipals(Predicate<String> names) throws RepositoryException {
+		return removePrincipals(names, () -> false);
+	}
+
+	/**
+	 * As {@link #removePrincipals(Predicate)}, for a caller that may have to
+	 * stop half way: {@code cancelled} is asked before each list, and the
+	 * lists not reached yet are left as they are. {@code names} is asked for
+	 * each entry once when the lists are looked through and once more when a
+	 * list is rewritten, and it is the second answer that removes the entry.
+	 */
+	public int removePrincipals(Predicate<String> names, BooleanSupplier cancelled) throws RepositoryException {
+		return rewriteAccessControl(names, (path, principal) -> names.test(principal.getName()) ? null : principal,
+				"removed", cancelled);
+	}
+
+	/** Rewrites one entry: the principal to keep, another one to name instead, or {@code null} to drop the entry. */
+	private interface EntryRewrite {
+		Principal apply(String path, Principal principal) throws RepositoryException;
+	}
+
+	/**
+	 * Rewrites the access control lists holding an entry whose principal name
+	 * {@code affected} accepts, entry by entry through {@code rewrite}, as the
+	 * system. A list that fails is logged and left as it is; the others go on.
+	 */
+	private int rewriteAccessControl(Predicate<String> affected, EntryRewrite rewrite, String what,
+			BooleanSupplier cancelled) throws RepositoryException {
+		AccessControlStore.Snapshot snapshot;
+		try {
+			snapshot = fAccessControlStore.getSnapshot();
+		} catch (IOException ex) {
+			throw Cause.create(ex).wrap(RepositoryException.class);
+		}
+		List<String> paths = new ArrayList<>();
+		for (String path : snapshot.getPaths()) {
+			for (AccessControlStore.Entry entry : snapshot.getEntries(path)) {
+				if (affected.test(entry.getPrincipalName())) {
+					paths.add(path);
+					break;
+				}
+			}
+		}
+		if (paths.isEmpty()) {
+			return 0;
+		}
+
+		int count = 0;
+		try (JcrWorkspace workspace = createSession(new SystemPrincipal())) {
+			javax.jcr.Session session = workspace.getSession();
+			JcrAccessControlManager acm = Adaptables.getAdapter(workspace, JcrAccessControlManager.class);
+			for (String path : paths) {
+				if (cancelled.getAsBoolean()) {
+					break;
+				}
+				try {
+					if (!session.nodeExists(path)) {
+						continue;
+					}
+					javax.jcr.security.AccessControlPolicy[] policies = acm.getPolicies(path);
+					if (policies.length == 0) {
+						continue;
+					}
+					JcrAccessControlList current = (JcrAccessControlList) policies[0];
+					JcrAccessControlList rewritten = JcrAccessControlList.create(path, acm);
+					boolean changed = false;
+					for (javax.jcr.security.AccessControlEntry ace : current.getAccessControlEntries()) {
+						Principal principal = rewrite.apply(path, ace.getPrincipal());
+						if (principal != ace.getPrincipal()) {
+							changed = true;
+						}
+						if (principal != null) {
+							rewritten.addAccessControlEntry(principal, ((JcrAccessControlEntry) ace).isAllow(), ace.getPrivileges());
+						}
+					}
+					if (!changed) {
+						continue;
+					}
+					acm.setPolicy(path, rewritten);
+					session.save();
+					count++;
+				} catch (Throwable ex) {
+					try {
+						session.refresh(false);
+					} catch (Throwable ignore) {}
+					Activator.getDefault().getLogger(getClass()).warn("The access control entries on "
+							+ getWorkspaceName() + ":" + path + " could not be " + what + ".", ex);
+				}
+			}
+		} catch (IOException ex) {
+			throw Cause.create(ex).wrap(RepositoryException.class);
+		}
+		return count;
+	}
+
 	private long privilegesMask(UserPrincipal user, Collection<GroupPrincipal> groups, Collection<RolePrincipal> roles,
 			String absPath)
 			throws RepositoryException {
@@ -1124,17 +1269,24 @@ public class JcrWorkspaceProvider implements Closeable, Adaptable {
 			return read;
 		}
 
+		// The groups and roles count with their ancestors (hierarchical ids):
+		// an entry that names a parent group applies to the members of its
+		// child groups, whether or not the caller passed the ancestors.
 		List<String> principals = new ArrayList<>();
 		principals.add(new EveryonePrincipal().getName());
 		if (groups != null) {
+			List<String> names = new ArrayList<>();
 			for (GroupPrincipal group : groups) {
-				principals.add(group.getName());
+				names.add(group.getName());
 			}
+			principals.addAll(PrincipalIds.expand(names));
 		}
 		if (roles != null) {
+			List<String> names = new ArrayList<>();
 			for (RolePrincipal role : roles) {
-				principals.add(role.getName());
+				names.add(role.getName());
 			}
+			principals.addAll(PrincipalIds.expand(names));
 		}
 		principals.add(user.getName());
 

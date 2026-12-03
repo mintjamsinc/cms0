@@ -28,6 +28,7 @@ import java.util.Collection;
 import java.util.List;
 
 import org.mintjams.jcr.security.GroupPrincipal;
+import org.mintjams.jcr.security.PrincipalIds;
 import org.mintjams.jcr.security.PrincipalNotFoundException;
 import org.mintjams.jcr.security.RolePrincipal;
 import org.mintjams.jcr.security.UserPrincipal;
@@ -66,24 +67,35 @@ public class Saml2PrincipalProvider implements PrincipalProvider {
 			throw new PrincipalNotFoundException("Principal '" + principal.getName() + "' is not found.");
 		}
 
-		List<GroupPrincipal> l = new ArrayList<>();
+		// Each value is a group's hierarchical id, as the identity provider
+		// sends it ("/sales/teamA"); values may also be joined by commas. The
+		// user is a member of every group named and of each of its ancestors:
+		// "/a/b/c" gives a, a/b and a/b/c, and the same groups sent one by one
+		// ("/a", "/a/b", "/a/b/c") give them once.
 		ExpressionContext el = fConfig.getExpressionContext();
 		String name = el.getString("config.user.attributes.memberOf.name");
+		if (Strings.isEmpty(name)) {
+			return new ArrayList<>();
+		}
 		Saml2Credentials creds = Adaptables.getAdapter(principal, Saml2Credentials.class);
 		List<String> groups = creds.getAttributes().get(name);
+		List<String> ids = new ArrayList<>();
 		if (groups != null) {
 			for (String e : groups) {
-				for (String group : e.split("\\s*[,\\/]\\s*")) {
-					if (Strings.isEmpty(group)) {
-						continue;
-					}
-
-					GroupPrincipal p = new DefaultGroupPrincipal(group);
-					if (!l.contains(p)) {
-						l.add(p);
+				if (e == null) {
+					continue;
+				}
+				for (String group : e.split(",")) {
+					String id = PrincipalIds.normalize(group);
+					if (id != null) {
+						ids.add(id);
 					}
 				}
 			}
+		}
+		List<GroupPrincipal> l = new ArrayList<>();
+		for (String id : PrincipalIds.expand(ids)) {
+			l.add(new DefaultGroupPrincipal(id));
 		}
 		return l;
 	}

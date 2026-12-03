@@ -83,6 +83,7 @@ import org.mintjams.rt.cms.internal.security.CmsServiceCredentials;
 import org.mintjams.rt.cms.internal.security.DefaultIdentityProvider;
 import org.mintjams.rt.cms.internal.security.DefaultPrincipalProvider;
 import org.mintjams.rt.cms.internal.security.FelixWebConsoleSecurityProvider;
+import org.mintjams.rt.cms.internal.security.HierarchicalPrincipals;
 import org.mintjams.rt.cms.internal.security.ServiceUserAuthenticator;
 import org.mintjams.rt.cms.internal.security.auth.saml2.Saml2Authenticator;
 import org.mintjams.rt.cms.internal.security.auth.saml2.Saml2PrincipalProvider;
@@ -517,6 +518,17 @@ public class CmsService {
 		getLogger(getClass()).info("Starting the workspace services: " + workspaceName);
 		try {
 			prepareStandardFolders(workspaceName);
+			// Group and role ids are hierarchical: bring the identity store and
+			// the access control entries of this workspace up to them, so that
+			// entries written before (or while a group moved and this workspace
+			// was not live) keep naming the group or role they were granted to.
+			try {
+				HierarchicalPrincipals.migrateProfileIdentifiers();
+				HierarchicalPrincipals.reconcileAccessControl(workspaceName);
+			} catch (Throwable ex) {
+				getLogger(getClass()).warn("An error occurred while bringing the access control entries of the workspace '"
+						+ workspaceName + "' up to hierarchical group and role ids.", ex);
+			}
 			try {
 				recoverJobs(workspaceName);
 			} catch (Throwable ex) {

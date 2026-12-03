@@ -30,6 +30,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.Calendar;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -49,13 +50,15 @@ import javax.jcr.Value;
 import javax.jcr.security.Privilege;
 
 import org.mintjams.cms.security.UserCredentials;
-import org.mintjams.jcr.Workspace;
-import org.mintjams.jcr.security.PrincipalNotFoundException;
+import org.mintjams.jcr.security.PrincipalIds;
 import org.mintjams.jcr.util.JCRs;
 import org.mintjams.rt.cms.internal.CmsService;
 import org.mintjams.rt.cms.internal.WorkspaceUserHomes;
 import org.mintjams.rt.cms.internal.security.CmsServiceCredentials;
+import org.mintjams.rt.cms.internal.security.HierarchicalPrincipals;
+import org.mintjams.rt.cms.internal.security.IdentityProfiles;
 import org.mintjams.rt.cms.internal.security.UserHomeAccess;
+import org.mintjams.rt.cms.internal.security.UserIdHistory;
 import org.mintjams.rt.cms.internal.util.ISO8601;
 
 import graphql.schema.DataFetcher;
@@ -108,6 +111,7 @@ public final class PlatformIdpWiringContributor implements WiringContributor {
 				.dataFetcher("Query", "user", (DataFetcher<Object>) PlatformIdpWiringContributor::user)
 				.dataFetcher("Query", "me", (DataFetcher<Object>) PlatformIdpWiringContributor::me)
 				.dataFetcher("Query", "users", (DataFetcher<Object>) PlatformIdpWiringContributor::users)
+				.dataFetcher("Query", "usedUserId", (DataFetcher<Object>) PlatformIdpWiringContributor::usedUserId)
 				.dataFetcher("Query", "role", (DataFetcher<Object>) PlatformIdpWiringContributor::role)
 				.dataFetcher("Query", "roles", (DataFetcher<Object>) PlatformIdpWiringContributor::roles)
 				.dataFetcher("Query", "roleTree", (DataFetcher<Object>) PlatformIdpWiringContributor::roleTree)
@@ -179,8 +183,8 @@ public final class PlatformIdpWiringContributor implements WiringContributor {
 		int first = intArg(environment, "first", 20);
 		String afterCursor = environment.getArgument("after");
 		String query = environment.getArgument("query");
-		String roleId = environment.getArgument("roleId");
-		String groupId = environment.getArgument("groupId");
+		String roleId = PrincipalIds.normalize(environment.<String>getArgument("roleId"));
+		String groupId = PrincipalIds.normalize(environment.<String>getArgument("groupId"));
 		boolean includeDescendants = Boolean.TRUE.equals(environment.getArgument("includeDescendants"));
 
 		if (!session.nodeExists(USERS_ROOT)) {
@@ -236,6 +240,58 @@ public final class PlatformIdpWiringContributor implements WiringContributor {
 		});
 	}
 
+	/**
+	 * Whether a user once held the id (see {@link UserIdHistory}), for the
+	 * warning the Identity Manager shows before it creates a user under it.
+	 * The history is closed to everyone, so it is read with service privileges,
+	 * and only for a caller who may create users.
+	 */
+	private static Object usedUserId(DataFetchingEnvironment environment) throws Exception {
+		Session session = callerSession(environment);
+		String username = environment.getArgument("username");
+		if (username == null || !PrincipalIds.isValidName(username)) {
+			return null;
+		}
+		if (!isAdmin(session) && !(session.nodeExists(USERS_ROOT)
+				&& session.hasPermission(USERS_ROOT + "/" + username, Session.ACTION_ADD_NODE))) {
+			return null;
+		}
+		UserIdHistory.Entry entry;
+		Session systemSession = systemSession();
+		try {
+			entry = UserIdHistory.get(systemSession, username);
+		} finally {
+			systemSession.logout();
+		}
+		if (entry == null) {
+			return null;
+		}
+		Map<String, Object> result = new HashMap<>();
+		result.put("username", entry.username);
+		result.put("firstCreated", entry.firstCreated == null ? null : formatDate(entry.firstCreated));
+		result.put("lastCreated", entry.lastCreated == null ? null : formatDate(entry.lastCreated));
+		result.put("lastDeleted", entry.lastDeleted == null ? null : formatDate(entry.lastDeleted));
+		return result;
+	}
+
+	/** Records an id in the history; the history never stops a user from being created or deleted. */
+	private static void recordUserId(String username, boolean deleted) {
+		try {
+			Session systemSession = systemSession();
+			try {
+				if (deleted) {
+					UserIdHistory.recordDeleted(systemSession, username);
+				} else {
+					UserIdHistory.recordCreated(systemSession, username);
+				}
+			} finally {
+				systemSession.logout();
+			}
+		} catch (Exception ex) {
+			CmsService.getLogger(PlatformIdpWiringContributor.class).warn("Failed to record the user id " + username + " in the history", ex);
+		}
+	}
+
 	/** The names of every user, in the order of the identity store. */
 	private static List<String> userNames() throws Exception {
 		List<String> names = new ArrayList<>();
@@ -260,7 +316,7 @@ public final class PlatformIdpWiringContributor implements WiringContributor {
 
 	private static Object role(DataFetchingEnvironment environment) throws Exception {
 		Session session = callerSession(environment);
-		String roleId = environment.getArgument("roleId");
+		String roleId = PrincipalIds.normalize(environment.<String>getArgument("roleId"));
 		if (roleId == null) {
 			return null;
 		}
@@ -379,7 +435,7 @@ public final class PlatformIdpWiringContributor implements WiringContributor {
 
 	private static Object group(DataFetchingEnvironment environment) throws Exception {
 		Session session = callerSession(environment);
-		String groupId = environment.getArgument("groupId");
+		String groupId = PrincipalIds.normalize(environment.<String>getArgument("groupId"));
 		if (groupId == null) {
 			return null;
 		}
@@ -523,17 +579,19 @@ public final class PlatformIdpWiringContributor implements WiringContributor {
 		if (username == null) {
 			return errorResult("username is required", "INVALID_INPUT");
 		}
+		// User ids are never hierarchical: a slash belongs to group and role ids.
+		if (!PrincipalIds.isValidName(username)) {
+			return errorResult("Invalid username: " + username, "INVALID_INPUT");
+		}
 		if (!service && password == null) {
 			return errorResult("password is required", "INVALID_INPUT");
 		}
 		if (!isValidMailInput(input)) {
 			return errorResult("Invalid email address", "INVALID_INPUT");
 		}
-		try {
-			Workspace.class.cast(session.getWorkspace()).getPrincipalProvider().getPrincipal(username);
-			return errorResult("User, group or role with the same name already exists: " + username, "ALREADY_EXISTS");
-		} catch (PrincipalNotFoundException ignore) {
-			// expected when the principal does not exist — continue
+		String conflict = idConflict(username);
+		if (conflict != null) {
+			return errorResult("A " + conflict + " with the same id already exists: " + username, "ALREADY_EXISTS");
 		}
 
 		Node usersFolder = ensureFolder(session, USERS_ROOT);
@@ -582,6 +640,7 @@ public final class PlatformIdpWiringContributor implements WiringContributor {
 		if (password != null && !password.isEmpty()) {
 			storePassword(username, password);
 		}
+		recordUserId(username, false);
 
 		Node savedProfile = session.getNode(USERS_ROOT + "/" + username + "/profile");
 		return userResult(mapUser(session, username, savedProfile, JCRs.getContentNode(savedProfile)));
@@ -682,6 +741,11 @@ public final class PlatformIdpWiringContributor implements WiringContributor {
 		}
 		session.getNode(userFolderPath).remove();
 		session.save();
+		// Kept after the user is gone, so that taking the id again warns the administrator.
+		recordUserId(username, true);
+		// Entries naming the user would grant a user created later under the
+		// same name.
+		HierarchicalPrincipals.removeFromAccessControl(Collections.singletonList(username));
 		// Second factors first (the IdP also keeps a passkey index outside the
 		// user's folder), then the folder with the password.
 		try {
@@ -811,11 +875,11 @@ public final class PlatformIdpWiringContributor implements WiringContributor {
 		Node contentNode = JCRs.getContentNode(session.getNode(profilePath));
 		List<Value> current = getWeakRefs(contentNode, "roles");
 		for (String roleId : roleIds) {
-			String rolePath = ROLES_ROOT + "/" + roleId + "/profile";
-			if (!session.nodeExists(rolePath)) {
+			// By hierarchical id; "/sales/teamA" and "sales/teamA" name the same role.
+			Node roleProfile = IdentityProfiles.findRoleProfile(session, roleId);
+			if (roleProfile == null) {
 				continue;
 			}
-			Node roleProfile = session.getNode(rolePath);
 			ensureMixReferenceable(roleProfile);
 			if (!hasRef(current, roleProfile.getIdentifier())) {
 				current.add(session.getValueFactory().createValue(roleProfile, true));
@@ -847,9 +911,9 @@ public final class PlatformIdpWiringContributor implements WiringContributor {
 		}
 		List<String> uuidsToRemove = new ArrayList<>();
 		for (String roleId : roleIds) {
-			String rolePath = ROLES_ROOT + "/" + roleId + "/profile";
-			if (session.nodeExists(rolePath)) {
-				uuidsToRemove.add(session.getNode(rolePath).getIdentifier());
+			Node roleProfile = IdentityProfiles.findRoleProfile(session, roleId);
+			if (roleProfile != null) {
+				uuidsToRemove.add(roleProfile.getIdentifier());
 			}
 		}
 		Node contentNode = JCRs.getContentNode(session.getNode(profilePath));
@@ -879,29 +943,29 @@ public final class PlatformIdpWiringContributor implements WiringContributor {
 		Session session = callerSession(environment);
 		Map<String, Object> input = inputArg(environment);
 		String name = (String) input.get("name");
-		String parentRoleId = (String) input.get("parentRoleId");
+		String parentRoleId = PrincipalIds.normalize((String) input.get("parentRoleId"));
 		if (name == null || name.isEmpty()) {
 			return errorResult("name is required", "INVALID_INPUT");
 		}
-		String roleFolderPath = (parentRoleId != null && !parentRoleId.isEmpty())
-				? ROLES_ROOT + "/" + parentRoleId + "/" + name
-				: ROLES_ROOT + "/" + name;
+		if (!PrincipalIds.isValidName(name)) {
+			return errorResult("Invalid role name: " + name, "INVALID_INPUT");
+		}
+		// The role is known by its hierarchical id, the path below /home/roles.
+		String newRoleId = PrincipalIds.child(parentRoleId, name);
+		String roleFolderPath = ROLES_ROOT + "/" + newRoleId;
 		if (session.nodeExists(roleFolderPath)) {
 			return errorResult("Role already exists", "ALREADY_EXISTS");
 		}
-		try {
-			Workspace.class.cast(session.getWorkspace()).getPrincipalProvider().getPrincipal(name);
-			return errorResult("User, group or role with the same name already exists: " + name, "ALREADY_EXISTS");
-		} catch (PrincipalNotFoundException ignore) {
-			// expected when the principal does not exist — continue
+		String conflict = idConflict(newRoleId);
+		if (conflict != null) {
+			return errorResult("A " + conflict + " with the same id already exists: " + newRoleId, "ALREADY_EXISTS");
 		}
 		Node parentFolder;
-		if (parentRoleId != null && !parentRoleId.isEmpty()) {
-			String parentPath = ROLES_ROOT + "/" + parentRoleId;
-			if (!session.nodeExists(parentPath)) {
+		if (parentRoleId != null) {
+			if (IdentityProfiles.findRoleProfile(session, parentRoleId) == null) {
 				return errorResult("Parent role not found: " + parentRoleId, "NOT_FOUND");
 			}
-			parentFolder = session.getNode(parentPath);
+			parentFolder = session.getNode(ROLES_ROOT + "/" + parentRoleId);
 		} else {
 			parentFolder = ensureFolder(session, ROLES_ROOT);
 		}
@@ -910,13 +974,13 @@ public final class PlatformIdpWiringContributor implements WiringContributor {
 		profileFile.addMixin("mix:referenceable");
 		JCRs.setProperty(profileFile, "jcr:mimeType", "application/vnd.webtop.role");
 		Node contentNode = JCRs.getContentNode(profileFile);
-		// The name is the identifier the access control layer knows the role by.
-		contentNode.setProperty("identifier", name);
+		// The hierarchical id is the identifier the access control layer knows the role by.
+		contentNode.setProperty("identifier", newRoleId);
 		contentNode.setProperty("isRole", true);
 		setStringIfPresent(contentNode, "displayName", input);
 		setStringIfPresent(contentNode, "description", input);
 		session.save();
-		String roleId = roleFolderPath.substring(ROLES_ROOT.length() + 1);
+		String roleId = newRoleId;
 		Node savedProfile = session.getNode(roleFolderPath + "/profile");
 		return roleResult(mapRole(session, roleId, savedProfile, JCRs.getContentNode(savedProfile)));
 	}
@@ -924,7 +988,7 @@ public final class PlatformIdpWiringContributor implements WiringContributor {
 	private static Object updateRole(DataFetchingEnvironment environment) throws Exception {
 		Session session = callerSession(environment);
 		Map<String, Object> input = inputArg(environment);
-		String roleId = (String) input.get("roleId");
+		String roleId = PrincipalIds.normalize((String) input.get("roleId"));
 		if (roleId == null) {
 			return errorResult("roleId is required", "INVALID_INPUT");
 		}
@@ -943,7 +1007,7 @@ public final class PlatformIdpWiringContributor implements WiringContributor {
 	private static Object deleteRole(DataFetchingEnvironment environment) throws Exception {
 		Session session = callerSession(environment);
 		Map<String, Object> input = inputArg(environment);
-		String roleId = (String) input.get("roleId");
+		String roleId = PrincipalIds.normalize((String) input.get("roleId"));
 		boolean removeFromUsers = getBoolInput(input, "removeFromUsers", false);
 		boolean recursive = getBoolInput(input, "recursive", false);
 		if (roleId == null) {
@@ -960,8 +1024,11 @@ public final class PlatformIdpWiringContributor implements WiringContributor {
 		if (removeFromUsers) {
 			removeRoleSubtreeFromUsers(roleFolder);
 		}
+		List<String> removedIds = principalIdsUnder(roleFolder, roleId);
 		roleFolder.remove();
 		session.save();
+		// The role and the roles below it go; so do the entries naming them.
+		HierarchicalPrincipals.removeFromAccessControl(removedIds);
 		Map<String, Object> result = new HashMap<>();
 		result.put("roleId", roleId);
 		result.put("errors", null);
@@ -1019,27 +1086,28 @@ public final class PlatformIdpWiringContributor implements WiringContributor {
 	private static Object createGroup(DataFetchingEnvironment environment) throws Exception {
 		Session session = callerSession(environment);
 		Map<String, Object> input = inputArg(environment);
-		String parentGroupId = (String) input.get("parentGroupId");
+		String parentGroupId = PrincipalIds.normalize((String) input.get("parentGroupId"));
 		String name = (String) input.get("name");
 		if (name == null) {
 			return errorResult("name is required", "INVALID_INPUT");
 		}
-		String groupFolderPath = (parentGroupId != null && !parentGroupId.isEmpty())
-				? GROUPS_ROOT + "/" + parentGroupId + "/" + name
-				: GROUPS_ROOT + "/" + name;
-		try {
-			Workspace.class.cast(session.getWorkspace()).getPrincipalProvider().getPrincipal(name);
-			return errorResult("User, group or role with the same name already exists: " + name, "ALREADY_EXISTS");
-		} catch (PrincipalNotFoundException ignore) {
-			// expected when the principal does not exist — continue
+		if (!PrincipalIds.isValidName(name)) {
+			return errorResult("Invalid group name: " + name, "INVALID_INPUT");
+		}
+		// The group is known by its hierarchical id, the path below /home/groups:
+		// "teamA" below "sales" is "sales/teamA", another group than "developers/teamA".
+		String newGroupId = PrincipalIds.child(parentGroupId, name);
+		String groupFolderPath = GROUPS_ROOT + "/" + newGroupId;
+		String conflict = idConflict(newGroupId);
+		if (conflict != null) {
+			return errorResult("A " + conflict + " with the same id already exists: " + newGroupId, "ALREADY_EXISTS");
 		}
 		Node parentFolder;
-		if (parentGroupId != null && !parentGroupId.isEmpty()) {
-			String parentPath = GROUPS_ROOT + "/" + parentGroupId;
-			if (!session.nodeExists(parentPath)) {
+		if (parentGroupId != null) {
+			if (IdentityProfiles.findGroupProfile(session, parentGroupId) == null) {
 				return errorResult("Parent group not found: " + parentGroupId, "NOT_FOUND");
 			}
-			parentFolder = session.getNode(parentPath);
+			parentFolder = session.getNode(GROUPS_ROOT + "/" + parentGroupId);
 		} else {
 			parentFolder = ensureFolder(session, GROUPS_ROOT);
 		}
@@ -1048,12 +1116,12 @@ public final class PlatformIdpWiringContributor implements WiringContributor {
 		profileFile.addMixin("mix:referenceable");
 		JCRs.setProperty(profileFile, "jcr:mimeType", "application/vnd.webtop.group");
 		Node contentNode = JCRs.getContentNode(profileFile);
-		contentNode.setProperty("identifier", name);
+		contentNode.setProperty("identifier", newGroupId);
 		contentNode.setProperty("isGroup", true);
 		setStringIfPresent(contentNode, "displayName", input);
 		setStringIfPresent(contentNode, "description", input);
 		session.save();
-		String groupId = groupFolderPath.substring(GROUPS_ROOT.length() + 1);
+		String groupId = newGroupId;
 		Node savedProfile = session.getNode(groupFolderPath + "/profile");
 		return groupResult(mapGroup(session, groupId, savedProfile, JCRs.getContentNode(savedProfile)));
 	}
@@ -1061,7 +1129,7 @@ public final class PlatformIdpWiringContributor implements WiringContributor {
 	private static Object updateGroup(DataFetchingEnvironment environment) throws Exception {
 		Session session = callerSession(environment);
 		Map<String, Object> input = inputArg(environment);
-		String groupId = (String) input.get("groupId");
+		String groupId = PrincipalIds.normalize((String) input.get("groupId"));
 		if (groupId == null) {
 			return errorResult("groupId is required", "INVALID_INPUT");
 		}
@@ -1080,7 +1148,7 @@ public final class PlatformIdpWiringContributor implements WiringContributor {
 	private static Object deleteGroup(DataFetchingEnvironment environment) throws Exception {
 		Session session = callerSession(environment);
 		Map<String, Object> input = inputArg(environment);
-		String groupId = (String) input.get("groupId");
+		String groupId = PrincipalIds.normalize((String) input.get("groupId"));
 		boolean recursive = getBoolInput(input, "recursive", false);
 		if (groupId == null) {
 			return errorResult("groupId is required", "INVALID_INPUT");
@@ -1093,48 +1161,113 @@ public final class PlatformIdpWiringContributor implements WiringContributor {
 		if (!recursive && hasChildGroups(groupFolder)) {
 			return errorResult("Group has children. Use recursive=true to delete", "HAS_CHILDREN");
 		}
+		List<String> removedIds = principalIdsUnder(groupFolder, groupId);
 		groupFolder.remove();
 		session.save();
+		// The group and the groups below it go; so do the entries naming them.
+		HierarchicalPrincipals.removeFromAccessControl(removedIds);
 		Map<String, Object> result = new HashMap<>();
 		result.put("groupId", groupId);
 		result.put("errors", null);
 		return result;
 	}
 
+	/**
+	 * Moves and/or renames a group. The group's hierarchical id changes, and so
+	 * do the ids of the groups below it: their {@code identifier} follows (the
+	 * earlier one is kept in {@code previousIdentifiers}), and the access
+	 * control entries of every live workspace that name them are rewritten to
+	 * the new ids, so the grants stay with the groups.
+	 */
 	private static Object moveGroup(DataFetchingEnvironment environment) throws Exception {
 		Session session = callerSession(environment);
 		Map<String, Object> input = inputArg(environment);
-		String groupId = (String) input.get("groupId");
-		String newParentGroupId = (String) input.get("newParentGroupId");
+		String groupId = PrincipalIds.normalize((String) input.get("groupId"));
+		String newParentGroupId = PrincipalIds.normalize((String) input.get("newParentGroupId"));
 		String newName = (String) input.get("newName");
 		if (groupId == null) {
 			return errorResult("groupId is required", "INVALID_INPUT");
 		}
-		String srcPath = GROUPS_ROOT + "/" + groupId;
-		if (!session.nodeExists(srcPath)) {
+		if (IdentityProfiles.findGroupProfile(session, groupId) == null) {
 			return errorResult("Group not found: " + groupId, "NOT_FOUND");
 		}
-		String currentName = groupId.contains("/") ? groupId.substring(groupId.lastIndexOf('/') + 1) : groupId;
-		String finalName = (newName != null && !newName.isEmpty()) ? newName : currentName;
-		String destParentPath;
-		if (newParentGroupId != null && !newParentGroupId.isEmpty()) {
-			destParentPath = GROUPS_ROOT + "/" + newParentGroupId;
-			if (!session.nodeExists(destParentPath)) {
+		if (newName != null && !newName.isEmpty() && !PrincipalIds.isValidName(newName)) {
+			return errorResult("Invalid group name: " + newName, "INVALID_INPUT");
+		}
+		String finalName = (newName != null && !newName.isEmpty()) ? newName : PrincipalIds.getName(groupId);
+		if (newParentGroupId != null) {
+			if (PrincipalIds.isSelfOrDescendant(newParentGroupId, groupId)) {
+				return errorResult("A group cannot be moved below itself: " + groupId, "INVALID_INPUT");
+			}
+			if (IdentityProfiles.findGroupProfile(session, newParentGroupId) == null) {
 				return errorResult("New parent group not found: " + newParentGroupId, "NOT_FOUND");
 			}
-		} else {
-			destParentPath = GROUPS_ROOT;
 		}
-		String destPath = destParentPath + "/" + finalName;
-		session.move(srcPath, destPath);
-		session.save();
-		String newGroupId = destPath.substring(GROUPS_ROOT.length() + 1);
+		String newGroupId = PrincipalIds.child(newParentGroupId, finalName);
+		String srcPath = GROUPS_ROOT + "/" + groupId;
+		String destPath = GROUPS_ROOT + "/" + newGroupId;
+		if (!newGroupId.equals(groupId)) {
+			if (session.nodeExists(destPath)) {
+				return errorResult("A group with the same id already exists: " + newGroupId, "ALREADY_EXISTS");
+			}
+			// Every group of the subtree takes a new id; none may be held by a
+			// user or a role.
+			Map<String, String> renamed = new LinkedHashMap<>();
+			for (String id : principalIdsUnder(session.getNode(srcPath), groupId)) {
+				String rebased = PrincipalIds.rebase(id, groupId, newGroupId);
+				String conflict = idConflict(rebased);
+				if (conflict != null) {
+					return errorResult("A " + conflict + " with the same id already exists: " + rebased, "ALREADY_EXISTS");
+				}
+				renamed.put(id, rebased);
+			}
+			session.move(srcPath, destPath);
+			IdentityProfiles.updateIdentifiers(session.getNode(destPath));
+			session.save();
+			HierarchicalPrincipals.renameInAccessControl(renamed);
+		}
 		Node savedProfile = session.getNode(destPath + "/profile");
 		Map<String, Object> result = new HashMap<>();
 		result.put("group", mapGroup(session, newGroupId, savedProfile, JCRs.getContentNode(savedProfile)));
 		result.put("previousGroupId", groupId);
 		result.put("errors", null);
 		return result;
+	}
+
+	/** The ids of the groups (or roles) in a group (or role) folder's subtree, the folder's own included. */
+	private static List<String> principalIdsUnder(Node folder, String id) throws Exception {
+		List<String> ids = new ArrayList<>();
+		if (folder.hasNode("profile")) {
+			ids.add(id);
+		}
+		for (NodeIterator i = folder.getNodes(); i.hasNext();) {
+			Node child = i.nextNode();
+			if ("profile".equals(child.getName())) {
+				continue;
+			}
+			ids.addAll(principalIdsUnder(child, id + "/" + child.getName()));
+		}
+		return ids;
+	}
+
+	/**
+	 * What already holds {@code id} in the identity store: {@code "user"},
+	 * {@code "group"} or {@code "role"}, or {@code null} when it is free. A
+	 * user, a group and a role never share an id, since an access control
+	 * entry names its principal without its kind. Read with the service's
+	 * session, so a caller that cannot see every profile still meets them.
+	 */
+	static String idConflict(String id) throws Exception {
+		if (org.mintjams.jcr.security.EveryonePrincipal.NAME.equals(id)
+				|| org.mintjams.jcr.security.GuestPrincipal.NAME.equals(id)) {
+			return "user";
+		}
+		Session systemSession = CmsService.getRepository().login(new CmsServiceCredentials(), "system");
+		try {
+			return IdentityProfiles.findConflict(systemSession, id);
+		} finally {
+			systemSession.logout();
+		}
 	}
 
 	/** Success result {group, errors: null} for the group create/update mutations. */
@@ -1151,7 +1284,7 @@ public final class PlatformIdpWiringContributor implements WiringContributor {
 	private static Object addGroupMembers(DataFetchingEnvironment environment) throws Exception {
 		Session session = callerSession(environment);
 		Map<String, Object> input = inputArg(environment);
-		String groupId = (String) input.get("groupId");
+		String groupId = PrincipalIds.normalize((String) input.get("groupId"));
 		List<String> usernames = (List<String>) input.get("usernames");
 		if (groupId == null || usernames == null) {
 			return errorResult("groupId and usernames are required", "INVALID_INPUT");
@@ -1184,7 +1317,7 @@ public final class PlatformIdpWiringContributor implements WiringContributor {
 	private static Object removeGroupMembers(DataFetchingEnvironment environment) throws Exception {
 		Session session = callerSession(environment);
 		Map<String, Object> input = inputArg(environment);
-		String groupId = (String) input.get("groupId");
+		String groupId = PrincipalIds.normalize((String) input.get("groupId"));
 		List<String> usernames = (List<String>) input.get("usernames");
 		if (groupId == null || usernames == null) {
 			return errorResult("groupId and usernames are required", "INVALID_INPUT");
@@ -1473,11 +1606,11 @@ public final class PlatformIdpWiringContributor implements WiringContributor {
 	private static void setRoleReferences(Session session, Node contentNode, List<String> roleIds) throws Exception {
 		List<Value> values = new ArrayList<>();
 		for (String roleId : roleIds) {
-			String rolePath = ROLES_ROOT + "/" + roleId + "/profile";
-			if (!session.nodeExists(rolePath)) {
+			// By hierarchical id; "/sales/teamA" and "sales/teamA" name the same role.
+			Node roleProfile = IdentityProfiles.findRoleProfile(session, roleId);
+			if (roleProfile == null) {
 				continue;
 			}
-			Node roleProfile = session.getNode(rolePath);
 			ensureMixReferenceable(roleProfile);
 			values.add(session.getValueFactory().createValue(roleProfile, true));
 		}
@@ -1489,11 +1622,11 @@ public final class PlatformIdpWiringContributor implements WiringContributor {
 	private static void setGroupReferences(Session session, Node contentNode, List<String> groupIds) throws Exception {
 		List<Value> values = new ArrayList<>();
 		for (String groupId : groupIds) {
-			String groupPath = GROUPS_ROOT + "/" + groupId + "/profile";
-			if (!session.nodeExists(groupPath)) {
+			// By hierarchical id; "/sales/teamA" and "sales/teamA" name the same group.
+			Node groupProfile = IdentityProfiles.findGroupProfile(session, groupId);
+			if (groupProfile == null) {
 				continue;
 			}
-			Node groupProfile = session.getNode(groupPath);
 			ensureMixReferenceable(groupProfile);
 			values.add(session.getValueFactory().createValue(groupProfile, true));
 		}

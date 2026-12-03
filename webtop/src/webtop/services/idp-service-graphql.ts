@@ -7,6 +7,7 @@ import { GraphQLClient, createGraphQLClient } from '../graphql/client.js';
 import { IDP_QUERIES, IDP_MUTATIONS } from '../graphql/queries/idp.js';
 import type {
   IdpUser,
+  IdpUsedUserId,
   IdpRole,
   IdpRoleTreeNode,
   IdpGroup,
@@ -58,6 +59,7 @@ import type {
 // Re-export types for convenience
 export type {
   IdpUser,
+  IdpUsedUserId,
   IdpRole,
   IdpRoleTreeNode,
   IdpGroup,
@@ -131,6 +133,18 @@ export class IdpServiceGraphQL {
       IDP_QUERIES.GET_ME
     );
     return data.me;
+  }
+
+  /**
+   * The history record of a user id that a user once held, or null when the
+   * id is not known to have been used (or the caller may not create users).
+   */
+  async getUsedUserId(username: string): Promise<IdpUsedUserId | null> {
+    const data = await this.#client.query<{ usedUserId: IdpUsedUserId | null }>(
+      IDP_QUERIES.GET_USED_USER_ID,
+      { username }
+    );
+    return data.usedUserId;
   }
 
   async listUsers(options: ListUsersOptions = {}): Promise<IdpUserConnection> {

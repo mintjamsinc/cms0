@@ -96,6 +96,17 @@ export const IDP_QUERIES = {
     }
   `,
 
+  GET_USED_USER_ID: `
+    query GetUsedUserId($username: String!) {
+      usedUserId(username: $username) {
+        username
+        firstCreated
+        lastCreated
+        lastDeleted
+      }
+    }
+  `,
+
   LIST_USERS: `
     query ListUsers(
       $first: Int

@@ -30,6 +30,16 @@ An **administrator** renames the channel, adds and removes participants,
 appoints other administrators and archives the channel. A channel always keeps
 at least one administrator: the last one cannot leave or be removed.
 
+An **administrator of the workspace** (the `administrator` role) can do the
+same in every channel, private or open, without being one of its
+administrators or even a participant. This is how a channel is looked after
+whose administrators no longer exist — a deleted user stays named as the
+administrator, and nobody else could appoint a new one. *Browse channels*
+lists the private channels as well for such a user; a channel opened from
+there is managed from its menu like any other (add yourself or someone else
+as a participant, then appoint an administrator). A workspace administrator
+can read every channel in any case, holding `jcr:all`.
+
 A user who takes part through a group cannot leave on their own; the group is
 taken off the channel by an administrator.
 
@@ -38,6 +48,14 @@ user's name. *New direct message* in the toolbar opens them, creating them the
 first time; the same two users always get the same one. They have no
 administrator, no title and no participants to manage, and are not archived.
 Three or more people talk in a private channel.
+
+When the other user is **deleted**, the direct messages stay with what was
+said, under *Unknown user*: the other user is known by the grant on the
+channel alone, and the grant goes with the user. A user created again under
+the same id arrives at the same direct messages, their id following from the
+two user ids. *New direct message* from either side then grants them again,
+and the conversation goes on **with its history** — the new user reads what
+was written to and by the deleted one.
 
 An **archived** channel leaves every sidebar and takes no more messages. Its
 messages stay. It is found again under *Browse channels* with *Include archived

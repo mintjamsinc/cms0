@@ -261,6 +261,7 @@ once:
 | `blob-cleaner` | `WorkspaceCleaner` | Removing deleted blobs from shared storage, five minutes after they were marked (see *Blob store*) |
 | `blob-garbage-collection` | `WorkspaceGarbageCollection` | The daily sweep: unreferenced blobs, old commit markers and journal entries (see *Blob store*) |
 | `orphan-monitor` | `WorkspaceOrphanMonitor` | Orphan scan (avoids duplicate warnings) |
+| `access-control-cleaner` | `WorkspaceAccessControlCleaner` | The daily removal of access control entries whose principal no longer exists (see `documents/access-control.md`) |
 | `content-deployment` | `Session#deploy`, `PackageInstaller` (CMS layer) | Content deployment at startup; installing and uninstalling a package |
 | `secrets-encryption` | `SecretsWatcher` (CMS layer, on the system workspace) | Encrypting the values of the secrets file (see `documents/secrets.md`) |
 

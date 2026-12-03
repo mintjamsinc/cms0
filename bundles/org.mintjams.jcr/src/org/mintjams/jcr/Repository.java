@@ -23,6 +23,8 @@
 package org.mintjams.jcr;
 
 import java.util.Collection;
+import java.util.function.Function;
+import java.util.function.Predicate;
 
 import javax.jcr.RepositoryException;
 
@@ -54,8 +56,11 @@ public interface Repository extends javax.jcr.Repository {
 	 * Decides whether a user holds the given privileges on a path of a workspace
 	 * from the committed access control entries, without opening a session. The
 	 * rules are those a session of the user would be subject to; the user and
-	 * the groups are the ones {@link #getPrincipalProvider()} resolves. The node
-	 * need not exist. Meant for callers that evaluate many paths for many users,
+	 * the groups are the ones {@link #getPrincipalProvider()} resolves. Groups
+	 * and roles count with their ancestors (hierarchical ids, see
+	 * {@link org.mintjams.jcr.security.PrincipalIds}), whether or not the caller
+	 * passes them: an entry naming {@code sales} applies to a member of
+	 * {@code sales/teamA}. The node need not exist. Meant for callers that evaluate many paths for many users,
 	 * such as event delivery, where a login per decision would be the cost.
 	 *
 	 * @throws javax.jcr.NoSuchWorkspaceException when the workspace is not live
@@ -81,5 +86,34 @@ public interface Repository extends javax.jcr.Repository {
 	 * @throws javax.jcr.NoSuchWorkspaceException when the workspace is not live
 	 */
 	long getAccessControlRevision(String workspaceName) throws RepositoryException;
+
+	/**
+	 * Renames principals in the committed access control entries of a
+	 * workspace, as when a group or role is moved and its hierarchical id
+	 * changes (see {@link org.mintjams.jcr.security.PrincipalIds}). Every entry
+	 * whose principal {@code renamer} maps to another name is rewritten to name
+	 * that principal, keeping its place in the list; an entry the renamer maps
+	 * to {@code null} or to the same name, or to a name no principal holds, is
+	 * left as it is. The lists are changed as any policy change is, so the
+	 * search index and the other cluster nodes follow.
+	 *
+	 * @return the number of access control lists rewritten
+	 * @throws javax.jcr.NoSuchWorkspaceException when the workspace is not live
+	 */
+	int renamePrincipals(String workspaceName, Function<String, String> renamer) throws RepositoryException;
+
+	/**
+	 * Removes from the committed access control lists of a workspace every
+	 * entry whose principal name {@code names} accepts, as when the user,
+	 * group or role it names is deleted: an entry left behind would match
+	 * nobody, and would grant a principal created later under the same id. The
+	 * other entries of each list keep their order; a list left empty is
+	 * removed. The lists are changed as any policy change is, so the search
+	 * index and the other cluster nodes follow.
+	 *
+	 * @return the number of access control lists rewritten
+	 * @throws javax.jcr.NoSuchWorkspaceException when the workspace is not live
+	 */
+	int removePrincipals(String workspaceName, Predicate<String> names) throws RepositoryException;
 
 }

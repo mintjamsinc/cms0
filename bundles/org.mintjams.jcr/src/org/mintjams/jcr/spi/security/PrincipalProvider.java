@@ -27,6 +27,7 @@ import java.util.Collection;
 
 import org.mintjams.jcr.security.GroupPrincipal;
 import org.mintjams.jcr.security.PrincipalNotFoundException;
+import org.mintjams.jcr.security.PrincipalUnavailableException;
 import org.mintjams.jcr.security.RolePrincipal;
 import org.mintjams.jcr.security.UserPrincipal;
 
@@ -40,6 +41,37 @@ public interface PrincipalProvider {
 	 * @throws PrincipalNotFoundException if no such principal exists
 	 */
 	Principal getPrincipal(String name) throws PrincipalNotFoundException;
+
+	/**
+	 * Tells whether a principal is known by the specified name, for the callers
+	 * that act on its absence and so must tell "does not exist" from "cannot be
+	 * told": {@link #getPrincipal(String)} reports both as
+	 * {@link PrincipalNotFoundException}.
+	 *
+	 * <p>{@code false} is a statement: this provider could look, and no
+	 * principal is known by the name. A provider that could not look (its
+	 * store cannot be read, the service behind it does not answer) throws
+	 * {@link PrincipalUnavailableException}. A provider that does not resolve
+	 * names at all throws {@link UnsupportedOperationException}, as it does
+	 * from {@link #getPrincipal(String)}, and is not asked.
+	 *
+	 * <p>The default implementation cannot make that statement: it answers
+	 * {@code true} for a name {@link #getPrincipal(String)} resolves, and
+	 * otherwise says that it cannot tell.
+	 *
+	 * @param name the principal name
+	 * @return {@code true} if a principal is known by the name, {@code false} if none is
+	 * @throws PrincipalUnavailableException if it cannot be told at the moment
+	 */
+	default boolean hasPrincipal(String name) throws PrincipalUnavailableException {
+		try {
+			getPrincipal(name);
+			return true;
+		} catch (PrincipalNotFoundException ex) {
+			throw new PrincipalUnavailableException("The principal provider " + getClass().getName()
+					+ " does not tell a principal that does not exist from one that cannot be looked up: " + name, ex);
+		}
+	}
 
 	/**
 	 * Returns the user principal with the specified name.
@@ -60,7 +92,9 @@ public interface PrincipalProvider {
 	GroupPrincipal getGroupPrincipal(String name) throws PrincipalNotFoundException;
 
 	/**
-	 * Returns the collection of group principals that the specified principal is a member of.
+	 * Returns the collection of group principals that the specified principal is a member of:
+	 * the groups it belongs to directly and every ancestor of them, by their hierarchical ids
+	 * (see {@link org.mintjams.jcr.security.PrincipalIds}), each once.
 	 * 
 	 * @param principal the principal
 	 * @return the collection of group principals that the specified principal is a member of
@@ -81,7 +115,8 @@ public interface PrincipalProvider {
 	 * Returns the collection of role principals held by the specified user principal.
 	 * 
 	 * @param principal the user principal
-	 * @return the collection of role principals the user holds directly
+	 * @return the collection of role principals the user holds: the roles granted directly
+	 *         and every ancestor of them, by their hierarchical ids, each once
 	 * @throws PrincipalNotFoundException if the specified principal does not exist
 	 */
 	Collection<RolePrincipal> getRolesOf(Principal principal) throws PrincipalNotFoundException;

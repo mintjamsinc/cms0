@@ -231,7 +231,9 @@ public class JcrUserStore implements UserStore {
 					continue;
 				}
 				IdpUser user = buildUser(userFolder.getName(), contentNode);
-				if (user.getRoles().contains("/administrator")) {
+				// A holder of a role below administrator holds administrator as well
+				// (role ids are hierarchical), as the CMS decides.
+				if (user.getRoles().stream().anyMatch(r -> r.equals("/administrator") || r.startsWith("/administrator/"))) {
 					count++;
 				}
 			}

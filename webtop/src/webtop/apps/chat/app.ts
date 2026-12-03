@@ -243,7 +243,7 @@ const App = {
 		extensionConversation(): ChatExtensionConversation | null {
 			const c = this.current as ChatChannel | null;
 			if (c) {
-				return { kind: c.kind as ChatExtensionConversation['kind'], channelId: c.id, title: c.title, peerId: c.peerId, archived: !!c.archived };
+				return { kind: c.kind as ChatExtensionConversation['kind'], channelId: c.id, title: this.channelTitle(c), peerId: c.peerId, archived: !!c.archived };
 			}
 			if (this.currentFileId) {
 				const file = this.currentFile as ChatFile | null;
@@ -737,7 +737,8 @@ const App = {
 					{ id: 'follow', label: this.t('app.chat.channel.follow', undefined, 'Add to sidebar'), icon: 'bi bi-plus-lg' } :
 					{ id: 'unfollow', label: this.t('app.chat.channel.unfollow', undefined, 'Remove from sidebar'), icon: 'bi bi-dash-lg' });
 			}
-			if (c.kind === 'private' && !c.archived) {
+			// A channel only visited (an administrator of the workspace looking after it) is not one to leave.
+			if (c.kind === 'private' && !c.archived && !this.isVisiting) {
 				items.push({ id: 'leave', label: this.t('app.chat.channel.leave', undefined, 'Leave channel'), icon: 'bi bi-box-arrow-right', danger: true });
 			}
 			if (c.isAdmin) {
@@ -1039,7 +1040,12 @@ const App = {
 			return kind === 'public' ? 'bi bi-hash' : (kind === 'dm' ? 'bi bi-person' : 'bi bi-lock');
 		},
 		hitTitle(h: ChatSearchHit): string {
-			return h.file ? h.file.name : (h.channel?.title || '');
+			return h.file ? h.file.name : (h.channel ? this.channelTitle(h.channel) : '');
+		},
+		/** The name a channel is shown under. Direct messages whose other user no longer exists have none. */
+		channelTitle(c: ChatChannel): string {
+			if (c.kind === 'dm' && !c.peerId) return this.t('app.chat.direct.unknown', undefined, 'Unknown user');
+			return c.title;
 		},
 		/** The text of the hit, its mentions shown by name. */
 		hitText(h: ChatSearchHit): string {

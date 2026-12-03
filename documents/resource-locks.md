@@ -73,6 +73,16 @@ write unless the session holds the lock's token — an open-scoped lock's
 token is held by every session of its owner, a session-scoped lock's by the
 session that took it alone.
 
+An open-scoped lock is released by its owner — or by an **administrator**
+(the `administrator` role), on the owner's behalf: when an administrator
+unlocks, the session takes the lock's token and releases the lock (GraphQL
+`unlockNode`, the Resource API's `unlock`, *Unlock* in the Content Browser).
+This is the way out when the owner is away or has been deleted; deleting a
+user does not release the locks the user held. The token is taken at the
+unlock and not before, so a write by an administrator to a node someone else
+locked is refused like anyone's: unlock first. A session-scoped lock is not
+released this way; it goes with its session or its timeout.
+
 ## Timeouts
 
 A timeout bounds how long a crashed owner — process kill, OOM, power loss, cases

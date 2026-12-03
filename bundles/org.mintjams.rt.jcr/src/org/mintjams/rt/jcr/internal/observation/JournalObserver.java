@@ -1198,7 +1198,9 @@ public class JournalObserver implements Adaptable, Closeable {
 							l.add(grantee);
 						}
 					} else {
-						if (grantee.equals(EveryonePrincipal.NAME)) {
+						// The grantee carries its kind ("everyone@group"); a deny
+						// for everyone revokes every grant made above it.
+						if (ace.getPrincipal().getName().equals(EveryonePrincipal.NAME)) {
 							l.clear();
 						} else {
 							l.remove(grantee);

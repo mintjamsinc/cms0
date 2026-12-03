@@ -44,9 +44,20 @@ public interface Session extends javax.jcr.Session {
 
 	UserPrincipal getUserPrincipal();
 
+	/**
+	 * The groups the user of this session is a member of, by their
+	 * hierarchical ids (see {@link org.mintjams.jcr.security.PrincipalIds}):
+	 * the groups the user belongs to directly and every ancestor of them, each
+	 * once. A member of {@code a/b/c} is reported in {@code a}, {@code a/b} and
+	 * {@code a/b/c}.
+	 */
 	Collection<GroupPrincipal> getGroups();
 
-	/** The roles the user of this session holds directly. */
+	/**
+	 * The roles the user of this session holds, by their hierarchical ids:
+	 * the roles granted directly and every ancestor of them, each once, as
+	 * {@link #getGroups()} does for groups.
+	 */
 	Collection<RolePrincipal> getRoles();
 
 	boolean isAdmin();

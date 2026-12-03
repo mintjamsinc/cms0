@@ -53,6 +53,8 @@ import org.mintjams.jcr.JcrPath;
 import org.mintjams.jcr.NamespaceProvider;
 import org.mintjams.jcr.security.AccessControlManager;
 import org.mintjams.jcr.security.EveryonePrincipal;
+import org.mintjams.jcr.security.GroupPrincipal;
+import org.mintjams.jcr.security.PrincipalIds;
 import org.mintjams.jcr.security.PrincipalNotFoundException;
 import org.mintjams.jcr.security.UnknownPrincipal;
 import org.mintjams.rt.jcr.internal.AccessControlStore;
@@ -362,13 +364,18 @@ public class JcrAccessControlManager implements AccessControlManager, Adaptable 
 		return ((JcrPrivilege) privilegeFromName(privilegeName)).getBits();
 	}
 
-	/** The principal names privilege evaluation matches entries against: everyone, groups, roles, user. */
+	/**
+	 * The principal names privilege evaluation matches entries against:
+	 * everyone, the groups and roles (each with its ancestors, by hierarchical
+	 * id: an entry that names a parent group applies to the members of its
+	 * child groups), and the user.
+	 */
 	private List<String> sessionPrincipalNames() throws RepositoryException {
 		JcrSession session = adaptTo(JcrSession.class);
 		List<String> principals = new ArrayList<>();
 		principals.add(new EveryonePrincipal().getName());
-		principals.addAll(session.getGroups().stream().map(Principal::getName).collect(Collectors.toList()));
-		principals.addAll(session.getRoles().stream().map(Principal::getName).collect(Collectors.toList()));
+		principals.addAll(PrincipalIds.expand(session.getGroups().stream().map(Principal::getName).collect(Collectors.toList())));
+		principals.addAll(PrincipalIds.expand(session.getRoles().stream().map(Principal::getName).collect(Collectors.toList())));
 		principals.add(session.getUserPrincipal().getName());
 		return principals;
 	}
@@ -546,17 +553,33 @@ public class JcrAccessControlManager implements AccessControlManager, Adaptable 
 			} catch (IOException | SQLException ex) {
 				throw Cause.create(ex).wrap(RepositoryException.class);
 			}
-			List<AccessControlEntry> entries = Arrays.asList(acl.getAccessControlEntries());
-			for (AccessControlEntry ace : entries) {
+			// Each entry is stored under the principal as the identity store knows
+			// it: a group or role given as "/sales/teamA" is stored by its
+			// canonical hierarchical id "sales/teamA", and with its kind.
+			List<AccessControlEntry> entries = new ArrayList<>();
+			for (AccessControlEntry ace : acl.getAccessControlEntries()) {
 				String name = ace.getPrincipal().getName();
 				if (stored.contains(name)) {
+					entries.add(ace);
 					continue;
 				}
+				Principal resolved;
 				try {
-					Activator.getDefault().getPrincipal(name);
+					resolved = Activator.getDefault().getPrincipal(name);
 				} catch (PrincipalNotFoundException ex) {
 					throw new AccessControlException("Unknown principal: " + name, ex);
 				}
+				if (resolved.getName().equals(name)
+						&& (resolved instanceof GroupPrincipal) == (ace.getPrincipal() instanceof GroupPrincipal)) {
+					entries.add(ace);
+					continue;
+				}
+				JcrAccessControlEntry canonical = JcrAccessControlEntry.create(resolved)
+						.setAllow(((JcrAccessControlEntry) ace).isAllow());
+				for (Privilege privilege : ace.getPrivileges()) {
+					canonical.addPrivilege(privilege);
+				}
+				entries.add(canonical);
 			}
 
 			removePolicy(absPath);

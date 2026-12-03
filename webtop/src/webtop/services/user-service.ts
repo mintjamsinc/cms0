@@ -21,8 +21,11 @@ export class User {
 	}
 
 	get isAdmin(): boolean {
+		// Role ids are hierarchical ("site/editor"): the holder of administrator, or of
+		// a role below it, is an administrator, as the server decides. A role named
+		// "administrator" below another role ("site/administrator") is not.
 		return !!this.#data?.roles?.some(
-			r => r.name === 'administrator' || r.roleId === 'administrator'
+			r => r.roleId === 'administrator' || (r.roleId || '').startsWith('administrator/')
 		);
 	}
 

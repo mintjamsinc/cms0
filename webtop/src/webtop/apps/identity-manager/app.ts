@@ -26,6 +26,7 @@ import type {
 	IdpRoleTreeNode,
 	IdpGroup,
 	IdpGroupTreeNode,
+	IdpMutationError,
 	Passkey,
 	UserSecurity,
 } from "../../graphql/types.js";
@@ -147,6 +148,12 @@ export const App = {
 				type: '',
 				data: {} as Record<string, unknown>,
 			} as DialogState,
+			// True while a create request is in flight: the dialog stays as it
+			// is, with its buttons disabled, until the result is known.
+			dialogBusy: false,
+			// Why a create request was refused. Shown at the top of the create
+			// dialog's body, so the input stays in view while it is corrected.
+			dialogError: '',
 		};
 	},
 
@@ -296,6 +303,71 @@ export const App = {
 
 		t(messageId: string, params?: Record<string, any>, fallback?: string): string {
 			return translate(this.localization, this.instance, messageId, params, fallback);
+		},
+
+		/**
+		 * The message for the in-band errors of an IdP mutation, in the user's
+		 * language. The server sends English text with a code; the messages
+		 * this application can meet are mapped here, anything else is shown
+		 * as the server sent it.
+		 */
+		errorText(errors: IdpMutationError[] | null | undefined): string {
+			return (errors || []).map((e) => this.localizeError(e)).join('\n');
+		},
+
+		localizeError(error: IdpMutationError): string {
+			const message = error?.message || '';
+			const p = 'app.identity-manager.error.';
+			const kinds: Record<string, [string, string]> = {
+				user: ['app.identity-manager.kind.user', 'user'],
+				group: ['app.identity-manager.kind.group', 'group'],
+				role: ['app.identity-manager.kind.role', 'role'],
+			};
+			let m: RegExpMatchArray | null;
+			if ((m = message.match(/^A (user|group|role) with the same id already exists: (.*)$/))) {
+				const kind = this.t(kinds[m[1]][0], undefined, kinds[m[1]][1]);
+				return this.t(p + 'idExists', { kind, id: m[2] }, `A ${kind} with the same ID already exists: ${m[2]}`);
+			}
+			if (message === 'Role already exists') {
+				return this.t(p + 'roleExists', undefined, 'A role with the same ID already exists.');
+			}
+			const named: [RegExp, string, string][] = [
+				[/^User not found: (.*)$/, 'userNotFound', 'User not found: {name}'],
+				[/^Group not found: (.*)$/, 'groupNotFound', 'Group not found: {name}'],
+				[/^Role not found: (.*)$/, 'roleNotFound', 'Role not found: {name}'],
+				[/^(?:New parent|Parent) group not found: (.*)$/, 'parentGroupNotFound', 'Parent group not found: {name}'],
+				[/^Parent role not found: (.*)$/, 'parentRoleNotFound', 'Parent role not found: {name}'],
+				[/^Invalid username: (.*)$/, 'invalidUsername', 'This username cannot be used: {name}'],
+				[/^Invalid group name: (.*)$/, 'invalidGroupName', 'This group name cannot be used: {name}'],
+				[/^Invalid role name: (.*)$/, 'invalidRoleName', 'This role name cannot be used: {name}'],
+			];
+			for (const [pattern, key, fallback] of named) {
+				if ((m = message.match(pattern))) {
+					return this.t(p + key, { name: m[1] }, fallback.replace('{name}', m[1]));
+				}
+			}
+			const fixed: Record<string, [string, string]> = {
+				'username is required': ['usernameRequired', 'Enter a username.'],
+				'password is required': ['passwordRequired', 'Enter a password.'],
+				'name is required': ['nameRequired', 'Enter a name.'],
+				'Invalid email address': ['invalidEmail', 'Enter a valid email address.'],
+				'Only an administrator can reset a password': ['resetPasswordDenied', 'Only an administrator can reset a password.'],
+				'Second factors are not available on this server': ['secondFactorsUnavailable', 'Second factors are not available on this server.'],
+			};
+			if (fixed[message]) {
+				return this.t(p + fixed[message][0], undefined, fixed[message][1]);
+			}
+			const byCode: Record<string, [string, string]> = {
+				SELF_MODIFICATION_FORBIDDEN: ['selfEdit', 'You cannot edit your own account here.'],
+				PERMISSION_DENIED: ['permissionDenied', 'You do not have permission for this operation.'],
+				HAS_CHILDREN: ['hasChildren', 'It has children and cannot be deleted.'],
+				PASSWORD_TOO_WEAK: ['passwordTooWeak', 'The password is too weak.'],
+			};
+			const entry = byCode[error?.code as string];
+			if (entry) {
+				return this.t(p + entry[0], undefined, entry[1]);
+			}
+			return message || this.t(p + 'unknown', undefined, 'The operation failed.');
 		},
 
 		// =====================================================================
@@ -552,7 +624,7 @@ export const App = {
 					enabled: this.editForm.enabled,
 				});
 				if (result.errors) {
-					this.errorMessage = result.errors.map((e: { message: string }) => e.message).join(', ');
+					this.errorMessage = this.errorText(result.errors);
 					return;
 				}
 
@@ -588,14 +660,14 @@ export const App = {
 				const errors: string[] = [];
 				if (rolesToAssign.length > 0) {
 					const result = await this.idp!.assignRoles({ username, roles: rolesToAssign });
-					if (result.errors) errors.push(...result.errors.map((e: { message: string }) => e.message));
+					if (result.errors) errors.push(...result.errors.map((e: IdpMutationError) => this.errorText([e])));
 				}
 				if (rolesToRevoke.length > 0) {
 					const result = await this.idp!.revokeRoles({ username, roles: rolesToRevoke });
-					if (result.errors) errors.push(...result.errors.map((e: { message: string }) => e.message));
+					if (result.errors) errors.push(...result.errors.map((e: IdpMutationError) => this.errorText([e])));
 				}
 				if (errors.length > 0) {
-					this.errorMessage = errors.join(', ');
+					this.errorMessage = errors.join('\n');
 					// Show what was saved; the checkboxes that failed stay pending.
 					await this.reloadSelectedUser({});
 					return;
@@ -616,7 +688,7 @@ export const App = {
 					newPassword: this.passwordForm.newPassword,
 				});
 				if (result.errors) {
-					this.errorMessage = result.errors.map((e: { message: string }) => e.message).join(', ');
+					this.errorMessage = this.errorText(result.errors);
 					return;
 				}
 				this.passwordForm.newPassword = '';
@@ -634,7 +706,7 @@ export const App = {
 					usernames: [this.selectedUser.username],
 				});
 				if (result.errors) {
-					this.errorMessage = result.errors.map((e: { message: string }) => e.message).join(', ');
+					this.errorMessage = this.errorText(result.errors);
 					return;
 				}
 				await this.reloadSelectedUser({});
@@ -689,7 +761,7 @@ export const App = {
 			this.dialog = {
 				type: 'confirmDelete',
 				data: {
-					message: this.t('app.identity-manager.dialog.deleteUserConfirm', { name: this.selectedUser.username }, `Delete user "${this.selectedUser.username}"? This action cannot be undone.`),
+					message: this.t('app.identity-manager.dialog.deleteUserConfirm', { name: this.selectedUser.username }, `Delete user "${this.selectedUser.username}"? Their access permissions are removed as well. This action cannot be undone.`),
 					target: 'user',
 					id: this.selectedUser.username,
 				},
@@ -854,7 +926,7 @@ export const App = {
 					description: this.groupEditForm.description || undefined,
 				});
 				if (result.errors) {
-					this.errorMessage = result.errors.map((e: { message: string }) => e.message).join(', ');
+					this.errorMessage = this.errorText(result.errors);
 					return;
 				}
 				await this.loadGroupTree();
@@ -952,7 +1024,7 @@ export const App = {
 					usernames,
 				});
 				if (result.errors) {
-					this.errorMessage = result.errors.map((e: { message: string }) => e.message).join(', ');
+					this.errorMessage = this.errorText(result.errors);
 					return;
 				}
 				this.stagedMembers = [];
@@ -968,10 +1040,14 @@ export const App = {
 			if (!this.selectedGroup) return;
 			try {
 				this.errorMessage = '';
-				await this.idp!.removeGroupMembers({
+				const result = await this.idp!.removeGroupMembers({
 					groupId: this.selectedGroup.groupId,
 					usernames: [username],
 				});
+				if (result.errors) {
+					this.errorMessage = this.errorText(result.errors);
+					return;
+				}
 				await this.loadGroupMembers();
 			} catch (err) {
 				this.errorMessage = err instanceof Error ? err.message : String(err);
@@ -983,7 +1059,7 @@ export const App = {
 			this.dialog = {
 				type: 'confirmDelete',
 				data: {
-					message: this.t('app.identity-manager.dialog.deleteGroupConfirm', { name: this.selectedGroup.groupId }, `Delete group "${this.selectedGroup.groupId}"? This will also delete all child groups.`),
+					message: this.t('app.identity-manager.dialog.deleteGroupConfirm', { name: this.selectedGroup.groupId }, `Delete group "${this.selectedGroup.groupId}"? This will also delete all child groups, and the access permissions granted to them are removed.`),
 					target: 'group',
 					id: this.selectedGroup.groupId,
 				},
@@ -1124,7 +1200,7 @@ export const App = {
 					description: this.roleEditForm.description || undefined,
 				});
 				if (result.errors) {
-					this.errorMessage = result.errors.map((e: { message: string }) => e.message).join(', ');
+					this.errorMessage = this.errorText(result.errors);
 					return;
 				}
 				await this.loadRoleTree();
@@ -1141,7 +1217,7 @@ export const App = {
 			this.dialog = {
 				type: 'confirmDelete',
 				data: {
-					message: this.t('app.identity-manager.dialog.deleteRoleConfirm', { name: this.selectedRole.roleId }, `Delete role "${this.selectedRole.roleId}"? This will also delete all child roles and remove it from all users.`),
+					message: this.t('app.identity-manager.dialog.deleteRoleConfirm', { name: this.selectedRole.roleId }, `Delete role "${this.selectedRole.roleId}"? This will also delete all child roles, remove it from all users, and remove the access permissions granted to them.`),
 					target: 'role',
 					id: this.selectedRole.roleId,
 				},
@@ -1153,6 +1229,7 @@ export const App = {
 		// =====================================================================
 
 		showCreateDialog() {
+			this.dialogError = '';
 			if (this.activeSection === 'users') {
 				this.dialog = {
 					type: 'createUser',
@@ -1182,12 +1259,98 @@ export const App = {
 
 		closeDialog() {
 			this.dialog = { type: '', data: {} };
+			this.dialogError = '';
 		},
 
+		/**
+		 * Cancel, ✕ and Escape of a create dialog. Ignored while the request
+		 * is in flight, and while a notice is shown on top of the dialog (the
+		 * notice is what Escape closes then).
+		 */
+		dismissDialog() {
+			if (this.dialogBusy || this.errorMessage) return;
+			this.closeDialog();
+		},
+
+		/**
+		 * Create button of the New User dialog. An id in use is refused here,
+		 * before anything else is asked. An id that a deleted user held leads
+		 * to what that user left (chat history, application data), so it is
+		 * confirmed first in the confirmUsedUserId dialog.
+		 */
 		async createUser() {
+			if (this.dialogBusy) return;
+			const d = this.dialog.data;
+			const username = ((d.username as string) || '').trim();
+			d.username = username;
+			this.dialogBusy = true;
 			try {
-				this.errorMessage = '';
-				const d = this.dialog.data;
+				this.dialogError = '';
+				// The id history also lists the users that exist, so look for
+				// one first: it gets the notice, not the re-creation warning.
+				let existing: IdpUser | null = null;
+				try {
+					existing = await this.idp!.getUser(username);
+				} catch (err) {
+					// Left to the server, which refuses an id in use.
+					console.warn('Failed to look for an existing user', err);
+				}
+				if (existing) {
+					this.dialogError = this.localizeError({
+						field: null,
+						message: 'A user with the same id already exists: ' + username,
+						code: 'ALREADY_EXISTS',
+					});
+					return;
+				}
+				try {
+					const used = await this.idp!.getUsedUserId(username);
+					if (used) {
+						this.dialog = {
+							type: 'confirmUsedUserId',
+							data: { form: { ...d }, lastDeleted: used.lastDeleted },
+						};
+						return;
+					}
+				} catch (err) {
+					// The history only adds a warning: it never stops the creation.
+					console.warn('Failed to read the user id history', err);
+				}
+				await this.submitCreateUser(d);
+			} finally {
+				this.dialogBusy = false;
+			}
+		},
+
+		/**
+		 * Creates the user after the administrator confirmed the used id. The
+		 * confirmation stays open while the user is created; only a failure
+		 * leads back to the form, with the input kept and the reason shown in it.
+		 */
+		async confirmUsedUserId() {
+			if (this.dialogBusy) return;
+			const form = this.dialog.data.form as Record<string, unknown>;
+			this.dialogBusy = true;
+			try {
+				const created = await this.submitCreateUser(form);
+				if (!created) {
+					this.dialog = { type: 'createUser', data: form };
+				}
+			} finally {
+				this.dialogBusy = false;
+			}
+		},
+
+		/** Cancel of the used-id confirmation: back to the form with the input kept. */
+		cancelUsedUserId() {
+			if (this.dialogBusy || this.dialog.type !== 'confirmUsedUserId') return;
+			this.dialog = { type: 'createUser', data: this.dialog.data.form as Record<string, unknown> };
+		},
+
+		/** Creates the user; false when it failed (dialogError says why). */
+		async submitCreateUser(d: Record<string, unknown>): Promise<boolean> {
+			try {
+				this.dialogError = '';
 				const service = !!d.service;
 				const result = await this.idp!.createUser({
 					username: d.username as string,
@@ -1199,22 +1362,26 @@ export const App = {
 					service: service || undefined,
 				});
 				if (result.errors) {
-					this.errorMessage = result.errors.map((e: { message: string }) => e.message).join(', ');
-					return;
+					this.dialogError = this.errorText(result.errors);
+					return false;
 				}
 				this.closeDialog();
 				await this.loadUsers();
 				if (result.user) {
 					await this.selectUser(result.user);
 				}
+				return true;
 			} catch (err) {
-				this.errorMessage = err instanceof Error ? err.message : String(err);
+				this.dialogError = err instanceof Error ? err.message : String(err);
+				return false;
 			}
 		},
 
 		async createGroup() {
+			if (this.dialogBusy) return;
+			this.dialogBusy = true;
 			try {
-				this.errorMessage = '';
+				this.dialogError = '';
 				const d = this.dialog.data;
 				const result = await this.idp!.createGroup({
 					name: d.name as string,
@@ -1222,7 +1389,7 @@ export const App = {
 					displayName: (d.displayName as string) || undefined,
 				});
 				if (result.errors) {
-					this.errorMessage = result.errors.map((e: { message: string }) => e.message).join(', ');
+					this.dialogError = this.errorText(result.errors);
 					return;
 				}
 				this.closeDialog();
@@ -1240,13 +1407,17 @@ export const App = {
 					});
 				}
 			} catch (err) {
-				this.errorMessage = err instanceof Error ? err.message : String(err);
+				this.dialogError = err instanceof Error ? err.message : String(err);
+			} finally {
+				this.dialogBusy = false;
 			}
 		},
 
 		async createRole() {
+			if (this.dialogBusy) return;
+			this.dialogBusy = true;
 			try {
-				this.errorMessage = '';
+				this.dialogError = '';
 				const d = this.dialog.data;
 				const result = await this.idp!.createRole({
 					name: d.name as string,
@@ -1255,7 +1426,7 @@ export const App = {
 					description: (d.description as string) || undefined,
 				});
 				if (result.errors) {
-					this.errorMessage = result.errors.map((e: { message: string }) => e.message).join(', ');
+					this.dialogError = this.errorText(result.errors);
 					return;
 				}
 				this.closeDialog();
@@ -1273,7 +1444,9 @@ export const App = {
 					});
 				}
 			} catch (err) {
-				this.errorMessage = err instanceof Error ? err.message : String(err);
+				this.dialogError = err instanceof Error ? err.message : String(err);
+			} finally {
+				this.dialogBusy = false;
 			}
 		},
 
@@ -1290,7 +1463,7 @@ export const App = {
 				if (target === 'user') {
 					const result = await this.idp!.deleteUser({ username: id as string });
 					if (result.errors) {
-						this.errorMessage = result.errors.map((e: { message: string }) => e.message).join(', ');
+						this.errorMessage = this.errorText(result.errors);
 						return;
 					}
 					this.selectedUser = null;
@@ -1298,7 +1471,7 @@ export const App = {
 				} else if (target === 'group') {
 					const result = await this.idp!.deleteGroup({ groupId: id as string, recursive: true });
 					if (result.errors) {
-						this.errorMessage = result.errors.map((e: { message: string }) => e.message).join(', ');
+						this.errorMessage = this.errorText(result.errors);
 						return;
 					}
 					this.selectedGroup = null;
@@ -1306,7 +1479,7 @@ export const App = {
 				} else if (target === 'role') {
 					const result = await this.idp!.deleteRole({ roleId: id as string, removeFromUsers: true, recursive: true });
 					if (result.errors) {
-						this.errorMessage = result.errors.map((e: { message: string }) => e.message).join(', ');
+						this.errorMessage = this.errorText(result.errors);
 						return;
 					}
 					this.selectedRole = null;
@@ -1314,14 +1487,14 @@ export const App = {
 				} else if (target === 'totp') {
 					const result = await this.securityService!.disableTotp({ username: id as string });
 					if (result.errors) {
-						this.errorMessage = result.errors.map((e: { message: string }) => e.message).join(', ');
+						this.errorMessage = this.errorText(result.errors);
 						return;
 					}
 					this.userSecurity = result.security;
 				} else if (target === 'passkey') {
 					const result = await this.securityService!.deletePasskey({ username: id as string, id: passkeyId as string });
 					if (result.errors) {
-						this.errorMessage = result.errors.map((e: { message: string }) => e.message).join(', ');
+						this.errorMessage = this.errorText(result.errors);
 						return;
 					}
 					this.userSecurity = result.security;

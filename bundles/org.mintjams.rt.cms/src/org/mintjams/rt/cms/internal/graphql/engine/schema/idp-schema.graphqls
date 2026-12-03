@@ -10,7 +10,7 @@
 # served at /bin/graphql.cgi.
 #
 # Coverage:
-#   Reads: user, me, users (IDP-1a); role, roles, roleTree (IDP-1b);
+#   Reads: user, me, users, usedUserId (IDP-1a); role, roles, roleTree (IDP-1b);
 #     group, groups, groupTree (IDP-1c). The User/Role/Group object types are
 #     defined here (User references Role/Group).
 #   Mutations: user — createUser, updateUser, deleteUser, changePassword,
@@ -38,6 +38,20 @@ extend type Query {
 
   """Users (Relay connection) with text/role/group filters. orderBy/orderDirection/last/before are accepted but not applied (handmade parity)."""
   users(first: Int = 20, after: String, last: Int, before: String, query: String, roleId: String, groupId: String, includeDescendants: Boolean = false, orderBy: UserOrderField, orderDirection: OrderDirection): UserConnection!
+
+  """The record of a user id that a user has held (created or deleted), kept after the user is deleted; null when the id is not known to have been used, or when the caller may not create users. The Identity Manager reads it to warn before an id is taken again."""
+  usedUserId(username: String!): UsedUserId
+}
+
+"""A user id in the id history (/home/history/users/<username> in the system workspace). Ids deleted before the history existed are not recorded."""
+type UsedUserId {
+  username: String!
+  """When a user was first created under the id (null: created before the history existed)."""
+  firstCreated: DateTime
+  """When a user was last created under the id."""
+  lastCreated: DateTime
+  """When the user holding the id was last deleted (null: never deleted)."""
+  lastDeleted: DateTime
 }
 
 """A directory user (/home/users/<username>/profile). `enabled` defaults true, `isService` false when unset."""

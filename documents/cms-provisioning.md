@@ -104,11 +104,14 @@ by provisioning are indistinguishable from those created in the UI:
   `mix:referenceable`, `identifier`, `isRole=true`.
 
 `id` may be a nested path (e.g. `ops/readonly`) to build the role/group
-hierarchy; declare parents before children.
-The last segment is the identifier the security layer knows the role or group
-by, and it must be unique across users, groups and roles: provisioning fails
-when a role takes a name a user or a group already has, or a user or a group
-takes a role's name.
+hierarchy; declare parents before children (provisioning fails when the parent
+does not exist). The whole path is the id the security layer knows the role or
+group by (`identifier`), so `sales/teamA` and `developers/teamA` are different
+groups; a leading `/` is dropped. A member of a group is a member of its
+ancestors and a holder of a role holds its ancestors (see
+[access control](access-control.md)). The id must be unique across users,
+groups and roles: provisioning fails when a user, a group or a role takes an
+id another of any kind already has. A user `id` has no `/`.
 
 ## Service accounts
 

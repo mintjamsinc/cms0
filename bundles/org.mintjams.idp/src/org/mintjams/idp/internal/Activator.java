@@ -289,8 +289,11 @@ public class Activator implements BundleActivator {
 
 	/**
 	 * Every role profile carries the identifier the access control layer knows
-	 * the role by (its folder name) and the {@code isRole} flag. Roles created
-	 * before these were written are brought up to date here.
+	 * the role by (its hierarchical id: the path below {@code /home/roles},
+	 * such as {@code site/editor}) and the {@code isRole} flag. Roles created
+	 * before these were written are brought up to date here; an identifier
+	 * written before ids were hierarchical is brought up to the id by the CMS
+	 * when a workspace starts.
 	 */
 	private void ensureRoleProfiles(Node rolesFolder) throws Exception {
 		int updated = completeRoleProfiles(rolesFolder);
@@ -322,43 +325,50 @@ public class Activator implements BundleActivator {
 			}
 		}
 		if (jcrSession.nodeExists("/home/groups")) {
-			collectProfileFolderNames(jcrSession.getNode("/home/groups"), taken);
+			collectProfileIds(jcrSession.getNode("/home/groups"), null, taken);
 		}
 		java.util.Set<String> roles = new java.util.HashSet<>();
-		collectProfileFolderNames(rolesFolder, roles);
+		collectProfileIds(rolesFolder, null, roles);
 		for (String role : roles) {
 			if (taken.contains(role)) {
-				log.warn("The role '{}' has the name of a user or a group; it cannot be granted in access control until one of them is renamed.", role);
+				log.warn("The role '{}' has the id of a user or a group; it cannot be granted in access control until one of them is renamed.", role);
 			}
 		}
 	}
 
-	private void collectProfileFolderNames(Node folder, java.util.Set<String> names) throws Exception {
+	/** Collects the hierarchical ids (paths below the folder) of the profiles in the folder's subtree. */
+	private void collectProfileIds(Node folder, String parentId, java.util.Set<String> ids) throws Exception {
 		for (javax.jcr.NodeIterator i = folder.getNodes(); i.hasNext();) {
 			Node child = i.nextNode();
 			if (!child.isNodeType("nt:folder")) {
 				continue;
 			}
+			String id = (parentId == null) ? child.getName() : parentId + "/" + child.getName();
 			if (child.hasNode("profile")) {
-				names.add(child.getName());
+				ids.add(id);
 			}
-			collectProfileFolderNames(child, names);
+			collectProfileIds(child, id, ids);
 		}
 	}
 
 	private int completeRoleProfiles(Node folder) throws Exception {
+		return completeRoleProfiles(folder, null);
+	}
+
+	private int completeRoleProfiles(Node folder, String parentId) throws Exception {
 		int updated = 0;
 		for (javax.jcr.NodeIterator i = folder.getNodes(); i.hasNext();) {
 			Node child = i.nextNode();
 			if (!child.isNodeType("nt:folder")) {
 				continue;
 			}
+			String id = (parentId == null) ? child.getName() : parentId + "/" + child.getName();
 			if (child.hasNode("profile")) {
 				Node profile = child.getNode("profile");
 				Node content = JCRs.getContentNode(profile);
 				boolean changed = false;
 				if (!content.hasProperty("identifier")) {
-					JCRs.setProperty(profile, "identifier", child.getName());
+					JCRs.setProperty(profile, "identifier", id);
 					changed = true;
 				}
 				if (!content.hasProperty("isRole")) {
@@ -369,7 +379,7 @@ public class Activator implements BundleActivator {
 					updated++;
 				}
 			}
-			updated += completeRoleProfiles(child);
+			updated += completeRoleProfiles(child, id);
 		}
 		return updated;
 	}

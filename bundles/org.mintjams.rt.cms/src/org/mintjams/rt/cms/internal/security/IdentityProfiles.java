@@ -22,242 +22,292 @@
 
 package org.mintjams.rt.cms.internal.security;
 
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
 import javax.jcr.Node;
 import javax.jcr.NodeIterator;
 import javax.jcr.PathNotFoundException;
+import javax.jcr.Property;
 import javax.jcr.RepositoryException;
 import javax.jcr.Session;
+import javax.jcr.Value;
 import javax.jcr.nodetype.NodeType;
-import javax.jcr.query.Query;
+
+import org.mintjams.jcr.security.PrincipalIds;
 
 /**
- * Finds the profiles of the identity store in the {@code system} workspace.
+ * The profiles of the identity store in the {@code system} workspace, found
+ * by the ids the security layer knows users, groups and roles by.
  *
- * <p>Roles are found the same way as groups below, by the last segment of
- * their path under {@code /home/roles}.
+ * <p>A user lives at {@code /home/users/<user id>/profile}; user ids contain
+ * no slash. Groups and roles are hierarchical: a group lives at
+ * {@code /home/groups/<group id>/profile} and a role at
+ * {@code /home/roles/<role id>/profile}, where the id is the slash separated
+ * path below the root (see {@link PrincipalIds}), such as {@code sales/teamA}.
+ * The path is the id, so a profile is found by reading one node, never by
+ * searching: {@code sales/teamA} and {@code developers/teamA} are two groups.
  *
- * <p>A group lives at {@code /home/groups/<group id>/profile}, where the group
- * id is a path: groups nest, and the last segment of the id is the identifier
- * the security layer knows the group by (the {@code identifier} property of
- * the profile's content). So a top-level group is found at a path built from
- * its identifier, while a nested one has to be searched for.
+ * <p>The {@code identifier} property of a group or role profile repeats the
+ * id, for the readers that see the profile alone (the principal search, the
+ * identity provider). When a group moves, its id and the ids of the groups
+ * below it change: {@link #updateIdentifiers} brings the property up to date
+ * and keeps the earlier ids in {@code previousIdentifiers}, by which access
+ * control entries that still name an earlier id are found again.
  *
- * <p>The search index is the quick way to search, but it is brought up to
- * date after a commit, on another thread, and it can be lost: a group that
- * was committed a moment ago is not in it yet. Everything that decides
- * access or identity by a group's existence must not depend on it, so a miss
- * in the index is confirmed by reading the folders under {@code /home/groups}
- * from the repository itself. The index then only saves time; it never gives
- * the answer. Package provisioning creates a group and, in the next step,
- * an access control entry that names it; the entry is validated against the
- * identity store, and without that confirmation the installation failed with
- * an unknown principal.
+ * <p>A user, a group and a role never share an id: an access control entry
+ * names its principal without saying its kind. {@link #findConflict} tells
+ * whether an id is taken.
  */
-final class IdentityProfiles {
+public final class IdentityProfiles {
 
-	private static final String GROUPS_ROOT = "/home/groups";
-	private static final String ROLES_ROOT = "/home/roles";
-	private static final String ROLE_CONTENT_TYPE = "application/vnd.webtop.role";
+	public static final String USERS_ROOT = "/home/users";
+	public static final String GROUPS_ROOT = "/home/groups";
+	public static final String ROLES_ROOT = "/home/roles";
+	public static final String GROUP_CONTENT_TYPE = "application/vnd.webtop.group";
+	public static final String ROLE_CONTENT_TYPE = "application/vnd.webtop.role";
+	public static final String IDENTIFIER = "identifier";
+	public static final String PREVIOUS_IDENTIFIERS = "previousIdentifiers";
+
 	private static final String PROFILE = "profile";
 	private static final String CONTENT = "jcr:content";
 
 	private IdentityProfiles() {}
 
+	// ---- lookups ------------------------------------------------------------
+
 	/**
-	 * Returns the {@code profile} file of the group with the given identifier,
-	 * or {@code null} when there is no such group.
-	 *
-	 * @param session  a session on the {@code system} workspace that reads the
-	 *                 identity store
-	 * @param identifier the group identifier (the last segment of the group id)
+	 * The {@code profile} file of the user with the given id, or {@code null}
+	 * when there is no such user.
 	 */
-	static Node findGroupProfile(Session session, String identifier) throws RepositoryException {
-		if (identifier == null || identifier.isEmpty() || identifier.indexOf('/') >= 0) {
+	public static Node findUserProfile(Session session, String id) throws RepositoryException {
+		if (id == null || id.isEmpty() || id.indexOf(PrincipalIds.SEPARATOR) >= 0 || !PrincipalIds.isValidName(id)) {
 			return null;
 		}
-
-		// A top-level group: its folder is named by the identifier.
-		try {
-			Node profile = groupProfileAt(session, GROUPS_ROOT + "/" + identifier, identifier);
-			if (profile != null) {
-				return profile;
-			}
-		} catch (RepositoryException | RuntimeException ignore) {
-			// The identifier does not make a valid path; it may still be a
-			// property value somewhere below.
-		}
-
-		// The search index, when it has the group.
-		Node indexed = queryGroupProfile(session, identifier);
-		if (indexed != null) {
-			return indexed;
-		}
-
-		// The repository itself: the index may not have caught up with the
-		// commit that created the group, or may have lost it.
-		if (!session.nodeExists(GROUPS_ROOT)) {
+		Node profile = profileAt(session, USERS_ROOT + "/" + id);
+		if (profile == null) {
 			return null;
 		}
-		return walk(session.getNode(GROUPS_ROOT), identifier);
+		Node content = profile.getNode(CONTENT);
+		if (content.hasProperty("isGroup") && content.getProperty("isGroup").getBoolean()) {
+			return null;
+		}
+		if (content.hasProperty("isRole") && content.getProperty("isRole").getBoolean()) {
+			return null;
+		}
+		return profile;
 	}
 
 	/**
-	 * The profile of the role the security layer knows by {@code identifier}
-	 * (the last segment of its path under {@code /home/roles}), or {@code null}.
-	 * Same three steps as {@link #findGroupProfile}: the top-level path, the
-	 * search index, then the repository itself.
+	 * The {@code profile} file of the group with the given id, or {@code null}
+	 * when there is no such group. The id is normalized first, so
+	 * {@code /sales/teamA} finds {@code sales/teamA}.
 	 */
-	static Node findRoleProfile(Session session, String identifier) throws RepositoryException {
-		if (identifier == null || identifier.isEmpty() || identifier.indexOf('/') >= 0) {
+	public static Node findGroupProfile(Session session, String id) throws RepositoryException {
+		String normalized = PrincipalIds.normalize(id);
+		if (!PrincipalIds.isValidId(normalized)) {
 			return null;
 		}
-
-		try {
-			Node profile = roleProfileAt(session, ROLES_ROOT + "/" + identifier, identifier);
-			if (profile != null) {
-				return profile;
-			}
-		} catch (RepositoryException | RuntimeException ignore) {
-			// The identifier does not make a valid path; it may still be a
-			// property value somewhere below.
-		}
-
-		Node indexed = queryRoleProfile(session, identifier);
-		if (indexed != null) {
-			return indexed;
-		}
-
-		if (!session.nodeExists(ROLES_ROOT)) {
-			return null;
-		}
-		return walkRoles(session.getNode(ROLES_ROOT), identifier);
+		Node profile = profileAt(session, GROUPS_ROOT + "/" + normalized);
+		return (profile != null && isGroupProfile(profile)) ? profile : null;
 	}
 
-	@SuppressWarnings("deprecation")
-	private static Node queryRoleProfile(Session session, String identifier) throws RepositoryException {
-		String escaped = identifier.replace("'", "\\'");
-		String stmt = "/jcr:root/home/roles//*[@identifier = '" + escaped + "']";
-		Query q = session.getWorkspace().getQueryManager().createQuery(stmt, Query.XPATH);
-		q.setOffset(0);
-		q.setLimit(1);
-		for (NodeIterator i = q.execute().getNodes(); i.hasNext();) {
-			Node hit = i.nextNode();
-			Node profile = hit.getName().equals(CONTENT) ? hit.getParent() : hit;
-			if (isRoleProfile(profile, identifier)) {
-				return profile;
-			}
+	/**
+	 * The {@code profile} file of the role with the given id, or {@code null}
+	 * when there is no such role. The id is normalized first.
+	 */
+	public static Node findRoleProfile(Session session, String id) throws RepositoryException {
+		String normalized = PrincipalIds.normalize(id);
+		if (!PrincipalIds.isValidId(normalized)) {
+			return null;
+		}
+		Node profile = profileAt(session, ROLES_ROOT + "/" + normalized);
+		return (profile != null && isRoleProfile(profile)) ? profile : null;
+	}
+
+	/**
+	 * What already holds {@code id}: {@code "user"}, {@code "group"} or
+	 * {@code "role"}, or {@code null} when the id is free. A group or role id
+	 * is normalized first; only a top-level one can be taken by a user.
+	 */
+	public static String findConflict(Session session, String id) throws RepositoryException {
+		String normalized = PrincipalIds.normalize(id);
+		if (normalized == null) {
+			return null;
+		}
+		if (!PrincipalIds.isNested(normalized) && session.nodeExists(USERS_ROOT + "/" + normalized + "/" + PROFILE)) {
+			return "user";
+		}
+		if (session.nodeExists(GROUPS_ROOT + "/" + normalized + "/" + PROFILE)) {
+			return "group";
+		}
+		if (session.nodeExists(ROLES_ROOT + "/" + normalized + "/" + PROFILE)) {
+			return "role";
 		}
 		return null;
 	}
 
-	private static Node walkRoles(Node folder, String identifier) throws RepositoryException {
-		for (NodeIterator i = folder.getNodes(); i.hasNext();) {
-			Node child = i.nextNode();
-			if (!child.isNodeType(NodeType.NT_FOLDER)) {
-				continue;
-			}
-			Node profile = roleProfileAt(child.getSession(), child.getPath(), identifier);
-			if (profile != null) {
-				return profile;
-			}
-			Node found = walkRoles(child, identifier);
-			if (found != null) {
-				return found;
-			}
-		}
-		return null;
-	}
-
-	private static Node roleProfileAt(Session session, String folderPath, String identifier) throws RepositoryException {
+	private static Node profileAt(Session session, String folderPath) throws RepositoryException {
 		try {
 			Node profile = session.getNode(folderPath + "/" + PROFILE);
-			return isRoleProfile(profile, identifier) ? profile : null;
+			return profile.hasNode(CONTENT) ? profile : null;
 		} catch (PathNotFoundException ignore) {
+			return null;
+		} catch (RepositoryException | RuntimeException ignore) {
+			// The id does not make a valid path.
 			return null;
 		}
 	}
 
-	/**
-	 * A role profile is recognised by its content type; its identifier is the
-	 * {@code identifier} property, or the folder name while an installation
-	 * created before that property was written has not been brought up to date.
-	 */
-	private static boolean isRoleProfile(Node profile, String identifier) throws RepositoryException {
+	public static boolean isGroupProfile(Node profile) throws RepositoryException {
 		if (!profile.hasNode(CONTENT)) {
 			return false;
 		}
 		Node content = profile.getNode(CONTENT);
-		boolean role = (content.hasProperty("isRole") && content.getProperty("isRole").getBoolean())
+		return (content.hasProperty("isGroup") && content.getProperty("isGroup").getBoolean())
+				|| (content.hasProperty("jcr:mimeType") && GROUP_CONTENT_TYPE.equals(content.getProperty("jcr:mimeType").getString()));
+	}
+
+	public static boolean isRoleProfile(Node profile) throws RepositoryException {
+		if (!profile.hasNode(CONTENT)) {
+			return false;
+		}
+		Node content = profile.getNode(CONTENT);
+		return (content.hasProperty("isRole") && content.getProperty("isRole").getBoolean())
 				|| (content.hasProperty("jcr:mimeType") && ROLE_CONTENT_TYPE.equals(content.getProperty("jcr:mimeType").getString()));
-		if (!role) {
-			return false;
-		}
-		if (content.hasProperty("identifier")) {
-			return content.getProperty("identifier").getString().equals(identifier);
-		}
-		return profile.getParent().getName().equals(identifier);
 	}
 
-	/** The identifier of a role profile: see {@link #isRoleProfile}. */
-	static String roleIdentifier(Node profile) throws RepositoryException {
-		Node content = profile.getNode(CONTENT);
-		if (content.hasProperty("identifier")) {
-			return content.getProperty("identifier").getString();
-		}
-		return profile.getParent().getName();
-	}
+	// ---- ids ----------------------------------------------------------------
 
-	@SuppressWarnings("deprecation")
-	private static Node queryGroupProfile(Session session, String identifier) throws RepositoryException {
-		String escaped = identifier.replace("'", "\\'");
-		String stmt = "/jcr:root/home/groups//*[@identifier = '" + escaped + "' and @isGroup = true]";
-		Query q = session.getWorkspace().getQueryManager().createQuery(stmt, Query.XPATH);
-		q.setOffset(0);
-		q.setLimit(1);
-		for (NodeIterator i = q.execute().getNodes(); i.hasNext();) {
-			Node hit = i.nextNode();
-			Node profile = hit.getName().equals(CONTENT) ? hit.getParent() : hit;
-			if (isGroupProfile(profile, identifier)) {
-				return profile;
+	/**
+	 * The id of the group or role whose {@code profile} file this is: its path
+	 * below {@code /home/groups} or {@code /home/roles}. Returns {@code null}
+	 * for a node that is not such a profile.
+	 */
+	public static String idOf(Node profile) throws RepositoryException {
+		String path = profile.getPath();
+		String suffix = "/" + PROFILE;
+		if (!path.endsWith(suffix)) {
+			return null;
+		}
+		for (String root : new String[] { GROUPS_ROOT, ROLES_ROOT }) {
+			if (path.startsWith(root + "/")) {
+				return path.substring(root.length() + 1, path.length() - suffix.length());
 			}
 		}
 		return null;
 	}
 
-	private static Node walk(Node folder, String identifier) throws RepositoryException {
+	/** The id of a role profile: see {@link #idOf}. */
+	public static String roleIdentifier(Node profile) throws RepositoryException {
+		return idOf(profile);
+	}
+
+	/**
+	 * Brings the {@code identifier} of every group or role profile in the
+	 * folder's subtree (the folder's own included) up to the profile's id. An
+	 * identifier that changes is kept in {@code previousIdentifiers}. Does not
+	 * save.
+	 *
+	 * @return the number of profiles changed
+	 */
+	public static int updateIdentifiers(Node folder) throws RepositoryException {
+		int updated = 0;
+		if (folder.hasNode(PROFILE)) {
+			Node profile = folder.getNode(PROFILE);
+			if (isGroupProfile(profile) || isRoleProfile(profile)) {
+				if (updateIdentifier(profile)) {
+					updated++;
+				}
+			}
+		}
 		for (NodeIterator i = folder.getNodes(); i.hasNext();) {
 			Node child = i.nextNode();
 			if (!child.isNodeType(NodeType.NT_FOLDER)) {
 				continue;
 			}
-			Node profile = groupProfileAt(child.getSession(), child.getPath(), identifier);
-			if (profile != null) {
-				return profile;
-			}
-			Node found = walk(child, identifier);
-			if (found != null) {
-				return found;
-			}
+			updated += updateIdentifiers(child);
 		}
-		return null;
+		return updated;
 	}
 
-	private static Node groupProfileAt(Session session, String folderPath, String identifier) throws RepositoryException {
-		try {
-			Node profile = session.getNode(folderPath + "/" + PROFILE);
-			return isGroupProfile(profile, identifier) ? profile : null;
-		} catch (PathNotFoundException ignore) {
-			return null;
-		}
-	}
-
-	private static boolean isGroupProfile(Node profile, String identifier) throws RepositoryException {
-		if (!profile.hasNode(CONTENT)) {
+	private static boolean updateIdentifier(Node profile) throws RepositoryException {
+		String id = idOf(profile);
+		if (id == null) {
 			return false;
 		}
 		Node content = profile.getNode(CONTENT);
-		return content.hasProperty("isGroup") && content.getProperty("isGroup").getBoolean()
-				&& content.hasProperty("identifier") && content.getProperty("identifier").getString().equals(identifier);
+		String current = content.hasProperty(IDENTIFIER) ? content.getProperty(IDENTIFIER).getString() : null;
+		if (id.equals(current)) {
+			return false;
+		}
+		if (current != null && !current.isEmpty()) {
+			Set<String> previous = new LinkedHashSet<>(previousIdentifiers(content));
+			previous.add(current);
+			previous.remove(id);
+			content.setProperty(PREVIOUS_IDENTIFIERS, previous.toArray(String[]::new));
+		}
+		content.setProperty(IDENTIFIER, id);
+		return true;
+	}
+
+	private static List<String> previousIdentifiers(Node content) throws RepositoryException {
+		List<String> l = new ArrayList<>();
+		if (!content.hasProperty(PREVIOUS_IDENTIFIERS)) {
+			return l;
+		}
+		Property p = content.getProperty(PREVIOUS_IDENTIFIERS);
+		if (p.isMultiple()) {
+			for (Value v : p.getValues()) {
+				l.add(v.getString());
+			}
+		} else {
+			l.add(p.getString());
+		}
+		return l;
+	}
+
+	/**
+	 * The current id of every group and role by each id it was known by
+	 * before (its {@code previousIdentifiers}). An earlier id that more than
+	 * one group or role was known by maps to {@code null}: an entry naming it
+	 * cannot be told apart.
+	 */
+	public static Map<String, String> previousIdentifierMap(Session session) throws RepositoryException {
+		Map<String, String> map = new HashMap<>();
+		for (String root : new String[] { GROUPS_ROOT, ROLES_ROOT }) {
+			if (session.nodeExists(root)) {
+				collectPreviousIdentifiers(session.getNode(root), map);
+			}
+		}
+		return map;
+	}
+
+	private static void collectPreviousIdentifiers(Node folder, Map<String, String> map) throws RepositoryException {
+		for (NodeIterator i = folder.getNodes(); i.hasNext();) {
+			Node child = i.nextNode();
+			if (!child.isNodeType(NodeType.NT_FOLDER)) {
+				continue;
+			}
+			if (child.hasNode(PROFILE)) {
+				Node profile = child.getNode(PROFILE);
+				if (profile.hasNode(CONTENT)) {
+					String id = idOf(profile);
+					for (String previous : previousIdentifiers(profile.getNode(CONTENT))) {
+						if (map.containsKey(previous) && !id.equals(map.get(previous))) {
+							map.put(previous, null);
+						} else {
+							map.put(previous, id);
+						}
+					}
+				}
+			}
+			collectPreviousIdentifiers(child, map);
+		}
 	}
 
 }

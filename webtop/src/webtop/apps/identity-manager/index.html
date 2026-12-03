@@ -286,7 +286,7 @@
 									<div class="property-group-title">{{ t('app.identity-manager.user.secondFactors', undefined, 'Two-step verification and passkeys') }}</div>
 									<wt-inline-message v-if="isSelf" type="info">{{ t('app.identity-manager.user.secondFactorsSelfNote', undefined, 'Manage your own second factors from Preferences.') }}</wt-inline-message>
 									<template v-else>
-										<div v-if="securityLoading" class="text-muted">{{ t('common.loading', undefined, 'Loading…') }}</div>
+										<div v-if="securityLoading" class="text-muted">{{ t('app.identity-manager.status.loading', undefined, 'Loading...') }}</div>
 										<div v-else-if="!userSecurity" class="text-muted">{{ t('app.identity-manager.user.secondFactorsUnavailable', undefined, 'Not available.') }}</div>
 										<template v-else>
 											<div class="factor-row">
@@ -560,25 +560,13 @@
 		<!-- Loading Overlay -->
 		<wt-spinner v-if="isLoading" overlay size="lg"></wt-spinner>
 
-		<!-- Error Dialog -->
-		<wt-dialog :open="!!errorMessage" size="sm" @close="errorMessage = ''">
-			<template v-slot:title="d">
-				<i class="bi bi-exclamation-triangle-fill text-warning me-2"></i>{{ t('app.identity-manager.dialog.noticeTitle', undefined, 'Notice') }}
-			</template>
-			<template v-slot="d">
-				<p class="mt-0 mb-0">{{ errorMessage }}</p>
-			</template>
-			<template v-slot:footer="d">
-				<button class="wt wt-primary" @click="errorMessage = ''">{{ t('app.identity-manager.action.ok', undefined, 'OK') }}</button>
-			</template>
-		</wt-dialog>
-
 		<!-- Create User Dialog -->
-		<wt-dialog :open="dialog.type === 'createUser'" @close="closeDialog">
+		<wt-dialog :open="dialog.type === 'createUser'" @close="dismissDialog">
 			<template v-slot:title="d">
 				<i class="bi bi-person-plus me-2"></i>{{ t('app.identity-manager.action.newUser', undefined, 'New User') }}
 			</template>
 			<template v-slot="d">
+				<wt-inline-message v-if="dialogError" type="error" class="mb-3 notice-message">{{ dialogError }}</wt-inline-message>
 				<div class="form-row">
 					<wt-field class="flex-grow-1" :label="t('app.identity-manager.field.username', undefined, 'Username')" required>
 						<input type="text" class="wt w-100" v-model="dialog.data.username">
@@ -610,18 +598,35 @@
 				</wt-field>
 			</template>
 			<template v-slot:footer="d">
-				<button class="wt" @click="closeDialog">{{ t('app.identity-manager.action.cancel', undefined, 'Cancel') }}</button>
+				<button class="wt" @click="dismissDialog" :disabled="dialogBusy">{{ t('app.identity-manager.action.cancel', undefined, 'Cancel') }}</button>
 				<button class="wt wt-primary" @click="createUser"
-					:disabled="!dialog.data.username || (!dialog.data.service && !dialog.data.password)">{{ t('app.identity-manager.action.create', undefined, 'Create') }}</button>
+					:disabled="dialogBusy || !dialog.data.username || (!dialog.data.service && !dialog.data.password)">{{ t('app.identity-manager.action.create', undefined, 'Create') }}</button>
+			</template>
+		</wt-dialog>
+
+		<!-- Used User Id Confirmation (an id a deleted user held) -->
+		<wt-dialog :open="dialog.type === 'confirmUsedUserId'" size="sm" @close="cancelUsedUserId">
+			<template v-slot:title="d">
+				<i class="bi bi-exclamation-triangle-fill me-2"></i>{{ t('app.identity-manager.dialog.usedUserIdTitle', undefined, 'Confirm User ID') }}
+			</template>
+			<template v-slot="d">
+				<p class="mt-0 mb-2">{{ t('app.identity-manager.dialog.usedUserIdLead', undefined, 'This user ID has been used before.') }}</p>
+				<p class="mt-0 mb-0">{{ t('app.identity-manager.dialog.usedUserIdDetail', undefined, 'If you re-create a user with this ID, past chat history and the history and data of each app may carry over and become visible to the new user. Make sure the re-creation is intended, and take care with the data that carries over.') }}</p>
+				<p v-if="dialog.data.lastDeleted" class="mt-2 mb-0 text-muted fs-small">{{ t('app.identity-manager.dialog.usedUserIdLastDeleted', { date: formatDate(dialog.data.lastDeleted) }, 'Last deleted: {date}') }}</p>
+			</template>
+			<template v-slot:footer="d">
+				<button class="wt" @click="cancelUsedUserId" :disabled="dialogBusy">{{ t('app.identity-manager.action.cancel', undefined, 'Cancel') }}</button>
+				<button class="wt wt-danger" @click="confirmUsedUserId" :disabled="dialogBusy">{{ t('app.identity-manager.action.createAnyway', undefined, 'Create with This ID') }}</button>
 			</template>
 		</wt-dialog>
 
 		<!-- Create Group Dialog -->
-		<wt-dialog :open="dialog.type === 'createGroup'" @close="closeDialog">
+		<wt-dialog :open="dialog.type === 'createGroup'" @close="dismissDialog">
 			<template v-slot:title="d">
 				<i class="bi bi-folder-plus me-2"></i>{{ t('app.identity-manager.action.newGroup', undefined, 'New Group') }}
 			</template>
 			<template v-slot="d">
+				<wt-inline-message v-if="dialogError" type="error" class="mb-3 notice-message">{{ dialogError }}</wt-inline-message>
 				<wt-field :label="t('app.identity-manager.field.name', undefined, 'Name')" required>
 					<input type="text" class="wt w-100" v-model="dialog.data.name" :placeholder="t('app.identity-manager.dialog.groupNamePlaceholder', undefined, 'e.g. tokyo')">
 				</wt-field>
@@ -633,18 +638,19 @@
 				</wt-field>
 			</template>
 			<template v-slot:footer="d">
-				<button class="wt" @click="closeDialog">{{ t('app.identity-manager.action.cancel', undefined, 'Cancel') }}</button>
+				<button class="wt" @click="dismissDialog" :disabled="dialogBusy">{{ t('app.identity-manager.action.cancel', undefined, 'Cancel') }}</button>
 				<button class="wt wt-primary" @click="createGroup"
-					:disabled="!dialog.data.name">{{ t('app.identity-manager.action.create', undefined, 'Create') }}</button>
+					:disabled="dialogBusy || !dialog.data.name">{{ t('app.identity-manager.action.create', undefined, 'Create') }}</button>
 			</template>
 		</wt-dialog>
 
 		<!-- Create Role Dialog -->
-		<wt-dialog :open="dialog.type === 'createRole'" @close="closeDialog">
+		<wt-dialog :open="dialog.type === 'createRole'" @close="dismissDialog">
 			<template v-slot:title="d">
 				<i class="bi bi-shield-plus me-2"></i>{{ t('app.identity-manager.action.newRole', undefined, 'New Role') }}
 			</template>
 			<template v-slot="d">
+				<wt-inline-message v-if="dialogError" type="error" class="mb-3 notice-message">{{ dialogError }}</wt-inline-message>
 				<wt-field :label="t('app.identity-manager.field.name', undefined, 'Name')" required>
 					<input type="text" class="wt w-100" v-model="dialog.data.name" :placeholder="t('app.identity-manager.dialog.roleNamePlaceholder', undefined, 'e.g. editor')">
 				</wt-field>
@@ -659,9 +665,9 @@
 				</wt-field>
 			</template>
 			<template v-slot:footer="d">
-				<button class="wt" @click="closeDialog">{{ t('app.identity-manager.action.cancel', undefined, 'Cancel') }}</button>
+				<button class="wt" @click="dismissDialog" :disabled="dialogBusy">{{ t('app.identity-manager.action.cancel', undefined, 'Cancel') }}</button>
 				<button class="wt wt-primary" @click="createRole"
-					:disabled="!dialog.data.name">{{ t('app.identity-manager.action.create', undefined, 'Create') }}</button>
+					:disabled="dialogBusy || !dialog.data.name">{{ t('app.identity-manager.action.create', undefined, 'Create') }}</button>
 			</template>
 		</wt-dialog>
 
@@ -678,6 +684,21 @@
 				<button class="wt wt-danger" @click="executeDelete">
 					<i class="bi bi-trash me-1"></i>{{ t('app.identity-manager.action.delete', undefined, 'Delete') }}
 				</button>
+			</template>
+		</wt-dialog>
+
+		<!-- Error Dialog. Kept last: the overlays share one z-index, so the
+		     later element is the one on top, and a notice raised while another
+		     dialog is open has to show above it. -->
+		<wt-dialog :open="!!errorMessage" size="sm" @close="errorMessage = ''">
+			<template v-slot:title="d">
+				<i class="bi bi-exclamation-triangle-fill text-warning me-2"></i>{{ t('app.identity-manager.dialog.noticeTitle', undefined, 'Notice') }}
+			</template>
+			<template v-slot="d">
+				<p class="mt-0 mb-0 notice-message">{{ errorMessage }}</p>
+			</template>
+			<template v-slot:footer="d">
+				<button class="wt wt-primary" @click="errorMessage = ''">{{ t('app.identity-manager.action.ok', undefined, 'OK') }}</button>
 			</template>
 		</wt-dialog>
 

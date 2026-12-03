@@ -156,10 +156,23 @@ class ChatApi {
 		}
 	}
 
+	/**
+	 * Whether the caller administers the channel: as one of its administrators,
+	 * or as an administrator of the workspace (the administrator role), who
+	 * reads every channel anyway and so can look after one whose administrators
+	 * are gone. Direct messages have nothing to administer.
+	 */
+	private boolean administers(Map channel) {
+		if (channel.kind == ChatChannels.DIRECT) {
+			return false;
+		}
+		return (channel.admins as List).contains(userId) || session.isAdmin();
+	}
+
 	/** The channel, which the caller must administer. */
 	private Map administered(service, String id) {
 		Map channel = joinedChannel(service, id);
-		if (!(channel.admins as List).contains(userId)) {
+		if (!administers(channel)) {
 			throw new IllegalStateException('Only an administrator of the channel can do this.');
 		}
 		return channel;
@@ -174,7 +187,7 @@ class ChatApi {
 			description: channel.description,
 			kind: channel.kind,
 			archived: channel.archived,
-			isAdmin: (channel.admins as List).contains(userId),
+			isAdmin: administers(channel),
 			following: following,
 			peerId: null,
 			watchPath: channel.path,
@@ -182,10 +195,12 @@ class ChatApi {
 			readAt: reads[ChatHome.channelKey(channel.id as String)],
 		];
 		if (channel.kind == ChatChannels.DIRECT) {
-			// A direct message is shown under the other user's name.
-			String peer = ChatChannels.memberIds(service, channel.id as String).find { it != userId } ?: userId;
+			// A direct message is shown under the other user's name. The other
+			// user is known by the grant alone, which goes when the user is
+			// deleted: then there is no peer, and the client says so.
+			String peer = ChatChannels.memberIds(service, channel.id as String).find { it != userId };
 			described.peerId = peer;
-			described.title = displayName(service, peer, false);
+			described.title = peer ? displayName(service, peer, false) : '';
 		}
 		return described;
 	}
@@ -245,7 +260,9 @@ class ChatApi {
 	/**
 	 * The channels to pick from: the public ones and, when archived channels are
 	 * asked for, also the archived private ones the caller takes part in, which
-	 * no sidebar shows any more. Narrowed to those whose name or description
+	 * no sidebar shows any more. An administrator of the workspace is offered
+	 * the private channels as well, taking part or not: this is the way to one
+	 * that needs looking after. Narrowed to those whose name or description
 	 * contains the keyword.
 	 */
 	List<Map> findChannels(String keyword, boolean includeArchived) {
@@ -259,7 +276,10 @@ class ChatApi {
 				if (channel == null || (channel.archived && !includeArchived)) {
 					continue;
 				}
-				if (channel.kind != ChatChannels.PUBLIC && !(channel.archived && canRead(channel.path as String))) {
+				if (channel.kind == ChatChannels.DIRECT) {
+					continue;
+				}
+				if (channel.kind != ChatChannels.PUBLIC && !session.isAdmin() && !(channel.archived && canRead(channel.path as String))) {
 					continue;
 				}
 				if (text && !"${channel.title}\n${channel.description}".toString().toLowerCase().contains(text)) {

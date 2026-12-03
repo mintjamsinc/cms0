@@ -125,11 +125,17 @@ class ChatChannels {
 	 * both granted. Its id follows from the two users (ChatStore.directMessageId),
 	 * so there is one such channel per pair, whoever opens it first; when both
 	 * do at once, the one that loses finds it there.
+	 *
+	 * Deleting a user takes the user's grant off the channel. Since the id
+	 * follows from the two user ids, a user created again under the same id
+	 * arrives at the same channel: whoever of the two opens it then is granted
+	 * it again, and the conversation goes on with what was said before.
 	 */
 	static Map openDirect(session, String a, String b) {
 		String id = ChatStore.directMessageId(a, b);
 		Map existing = read(session, id);
 		if (existing != null) {
+			regrantDirect(session, id, [a, b]);
 			return existing;
 		}
 		try {
@@ -156,6 +162,27 @@ class ChatChannels {
 			}
 		}
 		return read(session, id);
+	}
+
+	/** Grants the direct messages to those of its two users who are no longer granted them. */
+	private static void regrantDirect(session, String id, List<String> users) {
+		List<String> granted = memberIds(session, id);
+		List<String> missing = users.findAll { !granted.contains(it) };
+		if (!missing) {
+			return;
+		}
+		try {
+			def folder = session.getResource(path(id));
+			def acl = folder.getAccessControlList();
+			missing.each { String user ->
+				acl.addAccessControlEntry(principalOf(session, user), true, ChatStore.READ);
+			};
+			folder.setAccessControlList(acl);
+			session.commit();
+		} catch (Throwable ex) {
+			session.rollback();
+			throw ex;
+		}
 	}
 
 	static Map update(session, String id, Map fields) {

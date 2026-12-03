@@ -55,7 +55,9 @@ public interface PrincipalProvider {
 	GroupPrincipal getGroupPrincipal(String name) throws PrincipalNotFoundException;
 
 	/**
-	 * Returns the collection of group principals that the specified principal is a member of.
+	 * Returns the collection of group principals that the specified principal is a member of:
+	 * the groups it belongs to directly and every ancestor of them, by their hierarchical ids
+	 * (see {@link org.mintjams.jcr.security.PrincipalIds}), each once.
 	 * 
 	 * @param principal the principal
 	 * @return the collection of group principals that the specified principal is a member of
@@ -76,7 +78,8 @@ public interface PrincipalProvider {
 	 * Returns the collection of role principals held by the specified user principal.
 	 * 
 	 * @param principal the user principal
-	 * @return the collection of role principals the user holds directly
+	 * @return the collection of role principals the user holds: the roles granted directly
+	 *         and every ancestor of them, by their hierarchical ids, each once
 	 * @throws PrincipalNotFoundException if the specified principal does not exist
 	 */
 	Collection<RolePrincipal> getRolesOf(Principal principal) throws PrincipalNotFoundException;

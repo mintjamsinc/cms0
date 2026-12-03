@@ -28,6 +28,7 @@ import java.nio.file.Paths;
 import java.security.Principal;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -38,7 +39,9 @@ import org.mintjams.jcr.security.EveryonePrincipal;
 import org.mintjams.jcr.security.Group;
 import org.mintjams.jcr.security.GroupPrincipal;
 import org.mintjams.jcr.security.GuestPrincipal;
+import org.mintjams.jcr.security.PrincipalIds;
 import org.mintjams.jcr.security.PrincipalNotFoundException;
+import org.mintjams.jcr.security.PrincipalUnavailableException;
 import org.mintjams.jcr.security.Role;
 import org.mintjams.jcr.security.RolePrincipal;
 import org.mintjams.jcr.security.User;
@@ -259,6 +262,75 @@ public class Activator implements BundleActivator {
 		throw new PrincipalNotFoundException(name);
 	}
 
+	/**
+	 * Whether a principal is known by the name, across the configured
+	 * principal providers, told apart from "cannot be told":
+	 * {@link #getPrincipal(String)} answers {@link PrincipalNotFoundException}
+	 * for both, which is right for a login and wrong for whoever is about to
+	 * remove what names the principal.
+	 *
+	 * <p>{@code true} as soon as one provider knows the name. {@code false}
+	 * only when every provider named in the configuration is running, none of
+	 * them failed, and at least one could look (a provider that does not
+	 * resolve names is not asked). Anything else — the repository not started,
+	 * a provider not registered yet or stopped, a provider that failed or
+	 * could not read its store — is {@link PrincipalUnavailableException}.
+	 */
+	public boolean hasPrincipal(String name) throws PrincipalUnavailableException {
+		if (GuestPrincipal.NAME.equals(name) || EveryonePrincipal.NAME.equals(name)) {
+			return true;
+		}
+
+		List<String> configured;
+		List<PrincipalProvider> providers;
+		try {
+			configured = getRepository().getConfiguration().getPrincipalProviderServices();
+			providers = getPrincipalProviders();
+		} catch (Throwable ex) {
+			throw new PrincipalUnavailableException("The principal providers are not available.", ex);
+		}
+
+		boolean answered = false;
+		PrincipalProvider failed = null;
+		Throwable failure = null;
+		for (PrincipalProvider provider : providers) {
+			try {
+				if (provider.hasPrincipal(name)) {
+					return true;
+				}
+				answered = true;
+			} catch (UnsupportedOperationException ignore) {
+				// This provider does not resolve names.
+			} catch (Throwable ex) {
+				if (failure == null) {
+					failed = provider;
+					failure = ex;
+				}
+			}
+		}
+		if (failure != null) {
+			throw new PrincipalUnavailableException("The principal provider " + failed.getClass().getName()
+					+ " could not tell whether the principal exists: " + name, failure);
+		}
+
+		List<String> missing = new ArrayList<>(configured);
+		for (PrincipalProvider provider : providers) {
+			missing.remove(provider.getClass().getName());
+		}
+		if (!missing.isEmpty()) {
+			throw new PrincipalUnavailableException("The principal provider(s) " + missing + " are not running.");
+		}
+		if (!answered) {
+			throw new PrincipalUnavailableException("No principal provider resolves principal names.");
+		}
+		return false;
+	}
+
+	/**
+	 * The groups the user is a member of, across every principal provider: the
+	 * groups each provider reports and every ancestor of them, by their
+	 * hierarchical ids, each once (see {@link PrincipalIds#expand}).
+	 */
 	public Collection<GroupPrincipal> getMemberOf(Principal principal) throws PrincipalNotFoundException {
 		if (!(principal instanceof UserPrincipal)) {
 			throw new IllegalArgumentException("Principal must be a user principal: " + principal.getName());
@@ -267,22 +339,34 @@ public class Activator implements BundleActivator {
 			return List.of();
 		}
 
-		List<GroupPrincipal> memberOf = new ArrayList<>();
+		Map<String, GroupPrincipal> reported = new LinkedHashMap<>();
 		for (PrincipalProvider principalManager : getDefault().fPrincipalProviderTracker.getServices()) {
 			try {
-				principalManager.getMemberOf(principal)
-						.stream()
-						.filter(p -> !memberOf.contains(p))
-						.forEach(memberOf::add);
+				for (GroupPrincipal p : principalManager.getMemberOf(principal)) {
+					String id = PrincipalIds.normalize(p.getName());
+					if (id != null) {
+						reported.putIfAbsent(id, p.getName().equals(id) ? p : new HierarchicalGroupPrincipal(id));
+					}
+				}
 			} catch (PrincipalNotFoundException | UnsupportedOperationException ignore) {
 				// ignore
 			} catch (Throwable ex) {
 				getLogger(Activator.class).warn("An error occurred while retrieving the memberOf: " + principal.getName(), ex);
 			}
 		}
+		List<GroupPrincipal> memberOf = new ArrayList<>();
+		for (String id : PrincipalIds.expand(reported.keySet())) {
+			GroupPrincipal p = reported.get(id);
+			memberOf.add((p != null) ? p : new HierarchicalGroupPrincipal(id));
+		}
 		return memberOf;
 	}
 
+	/**
+	 * The roles the user holds, across every principal provider: the roles each
+	 * provider reports and every ancestor of them, by their hierarchical ids,
+	 * each once (see {@link PrincipalIds#expand}).
+	 */
 	public Collection<RolePrincipal> getRolesOf(Principal principal) throws PrincipalNotFoundException {
 		if (!(principal instanceof UserPrincipal)) {
 			throw new IllegalArgumentException("Principal must be a user principal: " + principal.getName());
@@ -291,20 +375,85 @@ public class Activator implements BundleActivator {
 			return List.of();
 		}
 
-		List<RolePrincipal> roles = new ArrayList<>();
+		Map<String, RolePrincipal> reported = new LinkedHashMap<>();
 		for (PrincipalProvider principalManager : getDefault().fPrincipalProviderTracker.getServices()) {
 			try {
-				principalManager.getRolesOf(principal)
-						.stream()
-						.filter(p -> !roles.contains(p))
-						.forEach(roles::add);
+				for (RolePrincipal p : principalManager.getRolesOf(principal)) {
+					String id = PrincipalIds.normalize(p.getName());
+					if (id != null) {
+						reported.putIfAbsent(id, p.getName().equals(id) ? p : new HierarchicalRolePrincipal(id));
+					}
+				}
 			} catch (PrincipalNotFoundException | UnsupportedOperationException ignore) {
 				// ignore
 			} catch (Throwable ex) {
 				getLogger(Activator.class).warn("An error occurred while retrieving the roles: " + principal.getName(), ex);
 			}
 		}
+		List<RolePrincipal> roles = new ArrayList<>();
+		for (String id : PrincipalIds.expand(reported.keySet())) {
+			RolePrincipal p = reported.get(id);
+			roles.add((p != null) ? p : new HierarchicalRolePrincipal(id));
+		}
 		return roles;
+	}
+
+	/** An ancestor group a provider did not report by itself. */
+	private static final class HierarchicalGroupPrincipal implements GroupPrincipal {
+		private final String fName;
+
+		private HierarchicalGroupPrincipal(String name) {
+			fName = name;
+		}
+
+		@Override
+		public String getName() {
+			return fName;
+		}
+
+		@Override
+		public int hashCode() {
+			return (GroupPrincipal.class.getSimpleName() + "|" + getName()).hashCode();
+		}
+
+		@Override
+		public boolean equals(Object obj) {
+			return (obj instanceof GroupPrincipal) && ((GroupPrincipal) obj).getName().equals(fName);
+		}
+
+		@Override
+		public String toString() {
+			return fName;
+		}
+	}
+
+	/** An ancestor role a provider did not report by itself. */
+	private static final class HierarchicalRolePrincipal implements RolePrincipal {
+		private final String fName;
+
+		private HierarchicalRolePrincipal(String name) {
+			fName = name;
+		}
+
+		@Override
+		public String getName() {
+			return fName;
+		}
+
+		@Override
+		public int hashCode() {
+			return (RolePrincipal.class.getSimpleName() + "|" + getName()).hashCode();
+		}
+
+		@Override
+		public boolean equals(Object obj) {
+			return (obj instanceof RolePrincipal) && ((RolePrincipal) obj).getName().equals(fName);
+		}
+
+		@Override
+		public String toString() {
+			return fName;
+		}
 	}
 
 	public User getUser(String identifier) {
