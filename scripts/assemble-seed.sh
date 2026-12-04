@@ -1,16 +1,20 @@
 #!/usr/bin/env bash
-# Lay down the Webtop in docker/seed before building the Docker image.
+# Assemble the seed the Docker image and the ZIP are built from, in build/seed.
 #
-# The seed's assets/ tree is applied to every workspace on every start of the
-# container (see docker/README.md). This script fills in the parts that are
-# build output rather than sources, from one built Webtop:
+# The seed's sources in docker/seed are never changed: the script copies them
+# to build/seed and adds the parts that are build output rather than sources,
+# from one built Webtop:
 #   assets/system/deploy/usr/share/webtop/     the Webtop with every app
 #   assets/workspace/deploy/usr/share/webtop/  the Webtop for the other workspaces,
 #                                              without SYSTEM_ONLY_APPS
 #   assets/workspace/deploy/etc/i18n/          the global message bundles, copied
 #                                              from assets/system
+# and the rest of assets/workspace/, copied from assets/system (see below).
+# The assets/ tree is applied to every workspace on every start of the
+# container (see docker/README.md).
 #
-# Build the Webtop first (cd webtop && npm run build:prod).
+# Build the Webtop first (cd webtop && npm run build:prod). build/seed is
+# assembled anew on every run: what an earlier run left there is removed.
 
 set -euo pipefail
 
@@ -24,6 +28,8 @@ usage() {
 Usage: $0 [options]
   -w, --webtop-dist DIR    Built Webtop (default: ${WEBTOP_DIST}).
   -h, --help               Show this help.
+
+Writes build/seed.
 EOF
 }
 
@@ -39,12 +45,35 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 cd "${REPO_ROOT}"
 
+SEED_SOURCE="docker/seed"
+SEED_DIR="build/seed"
+SEED_ASSETS="${SEED_DIR}/assets"
+
+# Earlier versions of this script laid the Webtop down in docker/seed itself.
+# What they left there would be copied into build/seed with the sources and
+# shipped, so it is refused: remove it by hand, then run the script again.
+LEFTOVERS=()
+for dir in "${SEED_SOURCE}/assets/system/deploy/usr/share/webtop" "${SEED_SOURCE}/assets/workspace"; do
+    if [[ -e "${dir}" ]]; then
+        LEFTOVERS+=("${dir}")
+    fi
+done
+if [[ ${#LEFTOVERS[@]} -gt 0 ]]; then
+    echo "ERROR: docker/seed holds build output left by an earlier version of this script. Remove it, then run this script again:" >&2
+    for dir in "${LEFTOVERS[@]}"; do
+        echo "  ${dir}" >&2
+    done
+    exit 1
+fi
+
 if [[ ! -f "${WEBTOP_DIST}/webtop.js" ]]; then
     echo "ERROR: no built Webtop at ${WEBTOP_DIST}. Build it first (cd webtop && npm run build:prod)." >&2
     exit 1
 fi
 
-SEED_ASSETS="docker/seed/assets"
+rm -rf "${SEED_DIR}"
+mkdir -p "${SEED_DIR}"
+cp -R "${SEED_SOURCE}/." "${SEED_DIR}/"
 
 # Replaces the destination directory with a copy of the source directory.
 copy_tree() {
@@ -98,6 +127,6 @@ copy_tree "${SEED_ASSETS}/system/deploy/etc/bpm/forms/system/packages" "${SEED_A
 copy_tree "${SEED_ASSETS}/system/provisioning/packages.yml" "${SEED_ASSETS}/workspace/provisioning/packages.yml"
 # workspace secrets: every workspace closes its own /etc/security
 copy_tree "${SEED_ASSETS}/system/provisioning/security.yml" "${SEED_ASSETS}/workspace/provisioning/security.yml"
-echo "OK: seed assets laid down from ${WEBTOP_DIST}"
+echo "OK: ${SEED_DIR} assembled from ${SEED_SOURCE} and ${WEBTOP_DIST}"
 echo "  system:    $(find "${SEED_ASSETS}/system" -type f | wc -l) files"
 echo "  workspace: $(find "${SEED_ASSETS}/workspace" -type f | wc -l) files"

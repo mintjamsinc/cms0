@@ -184,8 +184,8 @@ before or at the workspace's first start:
   the image (see `docker/README.md`, "Bundled assets and
   configuration"). Outside the image, place the webtop distribution
   here (`etc/jcr/deploy/usr/share/webtop/**` plus
-  `etc/jcr/deploy/etc/i18n/**`), and copy the image's
-  `docker/seed/assets/workspace/provisioning/webtop.yml` into
+  `etc/jcr/deploy/etc/i18n/**`), and copy the seed's
+  `docker/seed/assets/system/provisioning/webtop.yml` into
   `etc/jcr/provisioning/`: it grants `anonymous` read on
   `/usr/share/webtop`, which the Webtop needs to send a signed-out
   visitor to the sign-in page. Copy `security.yml` from the same folder

@@ -3,7 +3,9 @@
 # Build:
 #   1. Build the Felix distribution (bundles + config) into ./felix-dist
 #      relative to the project root.
-#   2. From the project root, run:
+#   2. Build the Webtop and assemble the seed into ./build/seed
+#      (scripts/assemble-seed.sh; see docker/README.md).
+#   3. From the project root, run:
 #        docker compose -f docker/docker-compose.yml build
 #        docker compose -f docker/docker-compose.yml up -d
 #

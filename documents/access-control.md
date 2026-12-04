@@ -101,24 +101,33 @@ nothing is still refused (`Unknown principal: <id>`). Remove such entries
 before a principal is created again under the same id: it would gain what
 they grant.
 
-### Taking a user id again
+### Taking a user, group or role id again
 
-Deleting a user removes their access control entries, but not everything that
-names the id: a chat conversation, a workflow history or an application's
-records may still do so, and a user created later under the same id comes into
-them. The ids users have held are therefore kept in an id history in the
-`system` workspace (`/home/history/users/<id>`, closed to everyone like the
-credential store). An id is recorded when a user is created (by the Identity
-Manager or by provisioning) and again when the user is deleted, so a user
-created before the history existed is recorded when deleted. An id deleted
-before the history existed is not known.
+Deleting a user, group or role removes the access control entries that name
+it, but not everything that names the id: a chat conversation, a workflow
+history, an application's records or settings may still do so, and a
+principal created later under the same id comes into them. The ids principals
+have held are therefore kept in an id history in the `system` workspace
+(`/home/history`, closed to everyone like the credential store), one folder
+per kind: `users/`, `groups/` and `roles/`. A group or role id is hierarchical,
+so its record is named after the id with `%` and `/` percent-encoded
+(`sales/teamA` is `groups/sales%2FteamA`); the id itself is the record's
+`identifier`.
 
-Before it creates a user, the Identity Manager asks the `usedUserId` query; for
-an id in the history it shows a confirmation saying that past chat history and
-application data may carry over to the new user, and creates the user only
-when the administrator confirms. The query answers only a caller who may create
-users, and the history never stops a user from being created: the confirmation
-is the Identity Manager's, not the server's.
+An id is recorded when a principal is created (by the Identity Manager or by
+provisioning) and again when it is deleted, so a principal created before the
+history existed is recorded when deleted. Deleting a group or role records the
+groups or roles below it as well. A group that is moved or renamed leaves its
+id, and the ids of the groups below it, which are recorded too (`lastRenamed`).
+An id freed before the history existed is not known.
+
+Before it creates a user, a group or a role, the Identity Manager asks the
+`usedUserId`, `usedGroupId` or `usedRoleId` query; for an id in the history of
+that kind it shows a confirmation saying that past history and data may carry
+over to the new principal, and creates it only when the administrator
+confirms. The queries answer only a caller who may create a principal of the
+kind, and the history never stops one from being created: the confirmation is
+the Identity Manager's, not the server's.
 
 ### Nested groups and roles inherit upward
 

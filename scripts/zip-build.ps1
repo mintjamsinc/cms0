@@ -5,7 +5,7 @@
 
 .DESCRIPTION
     Like scripts/docker-build.ps1, it expects felix-dist/ to exist and the
-    seed to be laid down by scripts/assemble-seed.ps1 first.
+    seed to be assembled in build/seed by scripts/assemble-seed.ps1 first.
 
     One ZIP serves Linux x86_64 and arm64 alike: both native fragments
     (org.mintjams.rt.cms.linux.*) go into felix/bundle/, and the runtime loads
@@ -28,7 +28,7 @@
     Base name of the ZIP and its top folder. Defaults to "mintjams-cms".
 
 .PARAMETER Output
-    Where to write the ZIP. Defaults to "dist".
+    Where to write the ZIP. Defaults to "build/zip".
 
 .EXAMPLE
     .\scripts\assemble-seed.ps1
@@ -40,7 +40,7 @@ param(
     [string]$Version,
     [string]$Revision,
     [string]$Name = "mintjams-cms",
-    [string]$Output = "dist"
+    [string]$Output = "build/zip"
 )
 
 $ErrorActionPreference = "Stop"
@@ -69,8 +69,8 @@ foreach ($fragment in $RequiredNativeFragments) {
     }
 }
 foreach ($assets in @("system", "workspace")) {
-    if (-not (Test-Path "docker/seed/assets/$assets/deploy/usr/share/webtop/webtop.js" -PathType Leaf)) {
-        Write-Error "docker/seed/assets/$assets has no Webtop. Run scripts/assemble-seed.ps1 first."
+    if (-not (Test-Path "build/seed/assets/$assets/deploy/usr/share/webtop/webtop.js" -PathType Leaf)) {
+        Write-Error "build/seed/assets/$assets has no Webtop. Run scripts/assemble-seed.ps1 first."
         exit 1
     }
 }
@@ -168,7 +168,7 @@ try {
     # --- Seed, with VERSION and MANIFEST generated as the Dockerfile does ---
 
     $seed = Join-Path $Root "seed"
-    Copy-Item -Recurse -Force -Path "docker/seed" -Destination $seed
+    Copy-Item -Recurse -Force -Path "build/seed" -Destination $seed
 
     Get-ChildItem -Path $Root -Recurse -Force |
         Where-Object {

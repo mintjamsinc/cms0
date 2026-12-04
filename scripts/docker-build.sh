@@ -8,7 +8,9 @@
 # produces a single multi-arch manifest.
 #
 # Expects felix-dist/ to already exist in the repo root. Build that first
-# via your usual workflow (Eclipse PDE export + manual layout).
+# via your usual workflow (Eclipse PDE export + manual layout). The seed is
+# taken from build/seed: run scripts/assemble-seed.sh first. Files this
+# script writes go to build/docker.
 
 set -euo pipefail
 
@@ -38,7 +40,7 @@ Examples:
 
 Note: the default builds both linux/amd64 and linux/arm64. A multi-platform
 build cannot be loaded into the local daemon, so without --push it is written
-to cms-image.tar (OCI archive). For a quick local smoke test, pass a single
+to build/docker/cms-image.tar (OCI archive). For a quick local smoke test, pass a single
 platform (it loads into the local daemon automatically) as shown above.
 EOF
 }
@@ -64,6 +66,14 @@ if [[ ! -d "felix-dist" ]]; then
     echo "ERROR: felix-dist/ not found at ${REPO_ROOT}. Build it before running this script." >&2
     exit 1
 fi
+for assets in system workspace; do
+    if [[ ! -f "build/seed/assets/${assets}/deploy/usr/share/webtop/webtop.js" ]]; then
+        echo "ERROR: build/seed/assets/${assets} has no Webtop. Run scripts/assemble-seed.sh first." >&2
+        exit 1
+    fi
+done
+
+OUTPUT_DIR="build/docker"
 
 if [[ -z "${VERSION}" ]]; then
     VERSION="$(git describe --tags --always --dirty 2>/dev/null || echo "0.0.0-dev")"
@@ -99,7 +109,8 @@ if [[ "${PUSH}" == "true" ]]; then
     BUILD_ARGS+=(--push)
 elif [[ "${PLATFORMS}" == *,* ]]; then
     # Multi-platform builds cannot --load; fall back to an OCI archive.
-    BUILD_ARGS+=(--output=type=oci,dest=cms-image.tar)
+    mkdir -p "${OUTPUT_DIR}"
+    BUILD_ARGS+=(--output="type=oci,dest=${OUTPUT_DIR}/cms-image.tar")
 else
     BUILD_ARGS+=(--load)
 fi

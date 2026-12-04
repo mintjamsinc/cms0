@@ -55,7 +55,7 @@ import org.mintjams.jcr.security.PrincipalProvider;
 import org.mintjams.jcr.security.RolePrincipal;
 import org.mintjams.jcr.security.UserPrincipal;
 import org.mintjams.rt.cms.internal.security.UserHomeAccess;
-import org.mintjams.rt.cms.internal.security.UserIdHistory;
+import org.mintjams.rt.cms.internal.security.PrincipalIdHistory;
 import org.mintjams.jcr.util.JCRs;
 import org.mintjams.rt.cms.internal.CmsService;
 import org.mintjams.rt.cms.internal.extensions.FolderExtensions;
@@ -356,6 +356,7 @@ public class Provisioner implements Closeable {
 		setStringIfPresent(profile, "displayName", definition);
 		setStringIfPresent(profile, "description", definition);
 		session.save();
+		recordCreated(session, PrincipalIdHistory.Kind.ROLE, id);
 		CmsService.getLogger(getClass()).info("Provisioned role: " + id);
 	}
 
@@ -387,7 +388,21 @@ public class Provisioner implements Closeable {
 		setStringIfPresent(profile, "displayName", definition);
 		setStringIfPresent(profile, "description", definition);
 		session.save();
+		recordCreated(session, PrincipalIdHistory.Kind.GROUP, id);
 		CmsService.getLogger(getClass()).info("Provisioned group: " + id);
+	}
+
+	/**
+	 * Records a provisioned id in the id history the Identity Manager reads
+	 * before it creates a user, group or role; the history never stops
+	 * provisioning.
+	 */
+	private void recordCreated(javax.jcr.Session session, PrincipalIdHistory.Kind kind, String id) {
+		try {
+			PrincipalIdHistory.recordCreated(session, kind, id);
+		} catch (Exception ex) {
+			CmsService.getLogger(getClass()).warn("Failed to record the " + kind.folder + " id " + id + " in the history", ex);
+		}
 	}
 
 	private void provisionUser(Map<String, Object> definition) throws Exception {
@@ -446,12 +461,7 @@ public class Provisioner implements Closeable {
 		if (Strings.isNotEmpty(password)) {
 			UserCredentials.setPassword(session, id, password);
 		}
-		// The id history the Identity Manager reads before it creates a user.
-		try {
-			UserIdHistory.recordCreated(session, id);
-		} catch (Exception ex) {
-			CmsService.getLogger(getClass()).warn("Failed to record the user id " + id + " in the history", ex);
-		}
+		recordCreated(session, PrincipalIdHistory.Kind.USER, id);
 		CmsService.getLogger(getClass()).info("Provisioned user: " + id);
 	}
 

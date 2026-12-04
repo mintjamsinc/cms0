@@ -1444,6 +1444,24 @@ export interface IdpUsedUserId {
   lastDeleted: string | null;
 }
 
+/** A group id that a group once held (see the `usedGroupId` query). */
+export interface IdpUsedGroupId {
+  groupId: string;
+  firstCreated: string | null;
+  lastCreated: string | null;
+  lastDeleted: string | null;
+  /** When the group holding the id was last moved or renamed to another id. */
+  lastRenamed: string | null;
+}
+
+/** A role id that a role once held (see the `usedRoleId` query). */
+export interface IdpUsedRoleId {
+  roleId: string;
+  firstCreated: string | null;
+  lastCreated: string | null;
+  lastDeleted: string | null;
+}
+
 export interface IdpUser {
   username: string;
   sn: string | null;

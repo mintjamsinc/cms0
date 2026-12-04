@@ -10,8 +10,8 @@
 # served at /bin/graphql.cgi.
 #
 # Coverage:
-#   Reads: user, me, users, usedUserId (IDP-1a); role, roles, roleTree (IDP-1b);
-#     group, groups, groupTree (IDP-1c). The User/Role/Group object types are
+#   Reads: user, me, users, usedUserId (IDP-1a); role, roles, roleTree,
+#     usedRoleId (IDP-1b); group, groups, groupTree, usedGroupId (IDP-1c). The User/Role/Group object types are
 #     defined here (User references Role/Group).
 #   Mutations: user — createUser, updateUser, deleteUser, changePassword,
 #     resetPassword (IDP-2a); role assignment — assignRoles, revokeRoles
@@ -41,6 +41,12 @@ extend type Query {
 
   """The record of a user id that a user has held (created or deleted), kept after the user is deleted; null when the id is not known to have been used, or when the caller may not create users. The Identity Manager reads it to warn before an id is taken again."""
   usedUserId(username: String!): UsedUserId
+
+  """The record of a group id that a group has held (created, deleted, or left by a move or rename), kept after the group is gone; null when the id is not known to have been used, or when the caller may not create groups. The Identity Manager reads it to warn before an id is taken again."""
+  usedGroupId(groupId: String!): UsedGroupId
+
+  """The record of a role id that a role has held (created or deleted), kept after the role is deleted; null when the id is not known to have been used, or when the caller may not create roles. The Identity Manager reads it to warn before an id is taken again."""
+  usedRoleId(roleId: String!): UsedRoleId
 }
 
 """A user id in the id history (/home/history/users/<username> in the system workspace). Ids deleted before the history existed are not recorded."""
@@ -51,6 +57,30 @@ type UsedUserId {
   """When a user was last created under the id."""
   lastCreated: DateTime
   """When the user holding the id was last deleted (null: never deleted)."""
+  lastDeleted: DateTime
+}
+
+"""A group id in the id history (/home/history/groups in the system workspace; kept apart from user and role ids). Ids freed before the history existed are not recorded."""
+type UsedGroupId {
+  groupId: String!
+  """When a group was first created under the id (null: created before the history existed, or the id was reached by a move)."""
+  firstCreated: DateTime
+  """When a group was last created under the id."""
+  lastCreated: DateTime
+  """When the group holding the id was last deleted (null: never deleted)."""
+  lastDeleted: DateTime
+  """When the group holding the id was last moved or renamed to another id (null: never)."""
+  lastRenamed: DateTime
+}
+
+"""A role id in the id history (/home/history/roles in the system workspace; kept apart from user and group ids). Ids deleted before the history existed are not recorded."""
+type UsedRoleId {
+  roleId: String!
+  """When a role was first created under the id (null: created before the history existed)."""
+  firstCreated: DateTime
+  """When a role was last created under the id."""
+  lastCreated: DateTime
+  """When the role holding the id was last deleted (null: never deleted)."""
   lastDeleted: DateTime
 }
 

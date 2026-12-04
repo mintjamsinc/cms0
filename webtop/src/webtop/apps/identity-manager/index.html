@@ -604,19 +604,20 @@
 			</template>
 		</wt-dialog>
 
-		<!-- Used User Id Confirmation (an id a deleted user held) -->
-		<wt-dialog :open="dialog.type === 'confirmUsedUserId'" size="sm" @close="cancelUsedUserId">
+		<!-- Used Id Confirmation (an id a deleted user, group or role held) -->
+		<wt-dialog :open="dialog.type === 'confirmUsedId'" size="sm" @close="cancelUsedId">
 			<template v-slot:title="d">
-				<i class="bi bi-exclamation-triangle-fill me-2"></i>{{ t('app.identity-manager.dialog.usedUserIdTitle', undefined, 'Confirm User ID') }}
+				<i class="bi bi-exclamation-triangle-fill me-2"></i>{{ usedIdText('Title') }}
 			</template>
 			<template v-slot="d">
-				<p class="mt-0 mb-2">{{ t('app.identity-manager.dialog.usedUserIdLead', undefined, 'This user ID has been used before.') }}</p>
-				<p class="mt-0 mb-0">{{ t('app.identity-manager.dialog.usedUserIdDetail', undefined, 'If you re-create a user with this ID, past chat history and the history and data of each app may carry over and become visible to the new user. Make sure the re-creation is intended, and take care with the data that carries over.') }}</p>
-				<p v-if="dialog.data.lastDeleted" class="mt-2 mb-0 text-muted fs-small">{{ t('app.identity-manager.dialog.usedUserIdLastDeleted', { date: formatDate(dialog.data.lastDeleted) }, 'Last deleted: {date}') }}</p>
+				<p class="mt-0 mb-2">{{ usedIdText('Lead') }}</p>
+				<p class="mt-0 mb-0">{{ usedIdText('Detail') }}</p>
+				<p v-if="dialog.data.lastDeleted" class="mt-2 mb-0 text-muted fs-small">{{ t('app.identity-manager.dialog.usedIdLastDeleted', { date: formatDate(dialog.data.lastDeleted) }, 'Last deleted: {date}') }}</p>
+				<p v-if="dialog.data.lastRenamed" class="mt-2 mb-0 text-muted fs-small">{{ t('app.identity-manager.dialog.usedIdLastRenamed', { date: formatDate(dialog.data.lastRenamed) }, 'Last moved or renamed: {date}') }}</p>
 			</template>
 			<template v-slot:footer="d">
-				<button class="wt" @click="cancelUsedUserId" :disabled="dialogBusy">{{ t('app.identity-manager.action.cancel', undefined, 'Cancel') }}</button>
-				<button class="wt wt-danger" @click="confirmUsedUserId" :disabled="dialogBusy">{{ t('app.identity-manager.action.createAnyway', undefined, 'Create with This ID') }}</button>
+				<button class="wt" @click="cancelUsedId" :disabled="dialogBusy">{{ t('app.identity-manager.action.cancel', undefined, 'Cancel') }}</button>
+				<button class="wt wt-danger" @click="confirmUsedId" :disabled="dialogBusy">{{ t('app.identity-manager.action.createAnyway', undefined, 'Create with This ID') }}</button>
 			</template>
 		</wt-dialog>
 

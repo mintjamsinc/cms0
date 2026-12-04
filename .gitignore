@@ -37,8 +37,3 @@ dist/
 # bundles). Treated as a build artifact, not a source — distributed via the
 # DockerHub image rather than committed.
 /felix-dist/
-
-# Docker seed: laid down by scripts/assemble-seed.* before a build — the
-# Webtop, and the whole workspace tree (copied from system/).
-/docker/seed/assets/system/deploy/usr/share/webtop/
-/docker/seed/assets/workspace/

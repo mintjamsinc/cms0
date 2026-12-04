@@ -590,10 +590,16 @@ clustered deployment.
 
 **Assembling the seed.** The Webtop is build output, not a source. After
 building it (`cd webtop && npm run build:prod`), run
-`./scripts/assemble-seed.sh` (or `.\scripts\assemble-seed.ps1`) to lay it
-into `seed/assets/`: every app for the system workspace, and every app except
-`workspace-manager` for the others. The image build fails when the Webtop is
-missing.
+`./scripts/assemble-seed.sh` (or `.\scripts\assemble-seed.ps1`). It copies
+the sources in `docker/seed/` to `build/seed/` and lays the Webtop into
+`build/seed/assets/`: every app for the system workspace, and every app
+except `workspace-manager` for the others. `docker/seed/` itself is never
+changed, and `build/seed/` is assembled anew on every run, so no Webtop from
+another build is shipped. The image and the ZIP are built from `build/seed/`;
+the image build fails when the Webtop is missing there. Earlier versions of
+the script laid the Webtop down in `docker/seed/` itself: it refuses to run
+while `seed/assets/system/deploy/usr/share/webtop/` or `seed/assets/workspace/`
+is still there, so remove both.
 
 ## Zero-configuration SAML
 
@@ -664,7 +670,7 @@ Both wrappers call `docker buildx build` and:
 
 A multi-platform build cannot be loaded into the local daemon. With `--push`
 the wrappers publish a single multi-arch manifest; without it, the build is
-written to `cms-image.tar` (OCI archive). For a quick local smoke test, pass
+written to `build/docker/cms-image.tar` (OCI archive). For a quick local smoke test, pass
 a single platform — it loads into the local daemon automatically, as shown
 above.
 

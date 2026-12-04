@@ -1,11 +1,12 @@
 <#
 .SYNOPSIS
-    Lay down the Webtop in docker/seed before building the Docker image.
+    Assemble the seed the Docker image and the ZIP are built from, in
+    build/seed.
 
 .DESCRIPTION
-    The seed's assets/ tree is applied to every workspace on every start of
-    the container (see docker/README.md). This script fills in the parts that
-    are build output rather than sources, from one built Webtop:
+    The seed's sources in docker/seed are never changed: the script copies
+    them to build/seed and adds the parts that are build output rather than
+    sources, from one built Webtop:
 
       assets/system/deploy/usr/share/webtop/     the Webtop with every app
       assets/workspace/deploy/usr/share/webtop/  the Webtop for the other
@@ -14,7 +15,12 @@
       assets/workspace/deploy/etc/i18n/          the global message bundles,
                                                  copied from assets/system
 
-    Build the Webtop first (cd webtop; npm run build:prod).
+    and the rest of assets/workspace/, copied from assets/system. The assets/
+    tree is applied to every workspace on every start of the container (see
+    docker/README.md).
+
+    Build the Webtop first (cd webtop; npm run build:prod). build/seed is
+    assembled anew on every run: what an earlier run left there is removed.
 
 .PARAMETER WebtopDist
     Built Webtop directory. Defaults to "webtop/dist/webtop".
@@ -36,12 +42,32 @@ $SystemOnlyApps = @("workspace-manager")
 $RepoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
 Set-Location $RepoRoot
 
+$SeedSource = "docker/seed"
+$SeedDir = "build/seed"
+$SeedAssets = "$SeedDir/assets"
+
+# Earlier versions of this script laid the Webtop down in docker/seed itself.
+# What they left there would be copied into build/seed with the sources and
+# shipped, so it is refused: remove it by hand, then run the script again.
+$Leftovers = @("$SeedSource/assets/system/deploy/usr/share/webtop", "$SeedSource/assets/workspace") |
+    Where-Object { Test-Path $_ }
+if ($Leftovers) {
+    $list = ($Leftovers | ForEach-Object { "  $_" }) -join [Environment]::NewLine
+    Write-Error ("docker/seed holds build output left by an earlier version of this script. Remove it, then run this script again:" +
+        [Environment]::NewLine + $list)
+    exit 1
+}
+
 if (-not (Test-Path (Join-Path $WebtopDist "webtop.js"))) {
     Write-Error "No built Webtop at $WebtopDist. Build it first (cd webtop; npm run build:prod)."
     exit 1
 }
 
-$SeedAssets = "docker/seed/assets"
+if (Test-Path $SeedDir) {
+    Remove-Item -Recurse -Force $SeedDir
+}
+New-Item -ItemType Directory -Force $SeedDir | Out-Null
+Copy-Item -Recurse -Force -Path (Join-Path $SeedSource "*") -Destination $SeedDir
 
 # Replaces the destination directory with a copy of the source directory.
 function Copy-Tree([string]$Source, [string]$Destination) {
@@ -105,6 +131,6 @@ Copy-Tree "$SeedAssets/system/provisioning/packages.yml" "$SeedAssets/workspace/
 Copy-Tree "$SeedAssets/system/provisioning/security.yml" "$SeedAssets/workspace/provisioning/security.yml"
 $systemFiles = (Get-ChildItem -Recurse -File "$SeedAssets/system").Count
 $workspaceFiles = (Get-ChildItem -Recurse -File "$SeedAssets/workspace").Count
-Write-Host "OK: seed assets laid down from $WebtopDist"
+Write-Host "OK: $SeedDir assembled from $SeedSource and $WebtopDist"
 Write-Host "  system:    $systemFiles files"
 Write-Host "  workspace: $workspaceFiles files"

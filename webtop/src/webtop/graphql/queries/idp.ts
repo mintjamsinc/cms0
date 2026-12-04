@@ -107,6 +107,29 @@ export const IDP_QUERIES = {
     }
   `,
 
+  GET_USED_GROUP_ID: `
+    query GetUsedGroupId($groupId: String!) {
+      usedGroupId(groupId: $groupId) {
+        groupId
+        firstCreated
+        lastCreated
+        lastDeleted
+        lastRenamed
+      }
+    }
+  `,
+
+  GET_USED_ROLE_ID: `
+    query GetUsedRoleId($roleId: String!) {
+      usedRoleId(roleId: $roleId) {
+        roleId
+        firstCreated
+        lastCreated
+        lastDeleted
+      }
+    }
+  `,
+
   LIST_USERS: `
     query ListUsers(
       $first: Int

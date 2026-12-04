@@ -139,16 +139,18 @@ RUN mkdir -p /data/repository /data/secrets /data/local /data/index \
 # configuration"):
 #   assets/  bundled content, applied to every workspace on every start
 #   config/  configuration files, placed into /data/repository when missing
-# The Webtop is build output laid down by scripts/assemble-seed.*; an image
-# without it would start without a desktop, so the build fails instead.
-# MANIFEST lists every asset with its SHA-256 digest: comparing it with the
-# manifest applied last is how a start decides what to update and remove.
-COPY docker/seed/ /opt/cms/seed/
+# The seed is assembled by scripts/assemble-seed.* into build/seed: the
+# sources in docker/seed plus the Webtop, which is build output. An image
+# without the Webtop would start without a desktop, so the build fails
+# instead. MANIFEST lists every asset with its SHA-256 digest: comparing it
+# with the manifest applied last is how a start decides what to update and
+# remove.
+COPY build/seed/ /opt/cms/seed/
 RUN set -e; \
     cd /opt/cms/seed; \
     for assets in system workspace; do \
         if [ ! -f "assets/${assets}/deploy/usr/share/webtop/webtop.js" ]; then \
-            echo "ERROR: docker/seed/assets/${assets} has no Webtop. Run scripts/assemble-seed.sh first." >&2; \
+            echo "ERROR: build/seed/assets/${assets} has no Webtop. Run scripts/assemble-seed.sh first." >&2; \
             exit 1; \
         fi; \
     done; \

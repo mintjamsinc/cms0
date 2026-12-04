@@ -58,7 +58,7 @@ import org.mintjams.rt.cms.internal.security.CmsServiceCredentials;
 import org.mintjams.rt.cms.internal.security.HierarchicalPrincipals;
 import org.mintjams.rt.cms.internal.security.IdentityProfiles;
 import org.mintjams.rt.cms.internal.security.UserHomeAccess;
-import org.mintjams.rt.cms.internal.security.UserIdHistory;
+import org.mintjams.rt.cms.internal.security.PrincipalIdHistory;
 import org.mintjams.rt.cms.internal.util.ISO8601;
 
 import graphql.schema.DataFetcher;
@@ -112,6 +112,8 @@ public final class PlatformIdpWiringContributor implements WiringContributor {
 				.dataFetcher("Query", "me", (DataFetcher<Object>) PlatformIdpWiringContributor::me)
 				.dataFetcher("Query", "users", (DataFetcher<Object>) PlatformIdpWiringContributor::users)
 				.dataFetcher("Query", "usedUserId", (DataFetcher<Object>) PlatformIdpWiringContributor::usedUserId)
+				.dataFetcher("Query", "usedGroupId", (DataFetcher<Object>) PlatformIdpWiringContributor::usedGroupId)
+				.dataFetcher("Query", "usedRoleId", (DataFetcher<Object>) PlatformIdpWiringContributor::usedRoleId)
 				.dataFetcher("Query", "role", (DataFetcher<Object>) PlatformIdpWiringContributor::role)
 				.dataFetcher("Query", "roles", (DataFetcher<Object>) PlatformIdpWiringContributor::roles)
 				.dataFetcher("Query", "roleTree", (DataFetcher<Object>) PlatformIdpWiringContributor::roleTree)
@@ -241,25 +243,50 @@ public final class PlatformIdpWiringContributor implements WiringContributor {
 	}
 
 	/**
-	 * Whether a user once held the id (see {@link UserIdHistory}), for the
+	 * Whether a user once held the id (see {@link PrincipalIdHistory}), for the
 	 * warning the Identity Manager shows before it creates a user under it.
-	 * The history is closed to everyone, so it is read with service privileges,
-	 * and only for a caller who may create users.
 	 */
 	private static Object usedUserId(DataFetchingEnvironment environment) throws Exception {
-		Session session = callerSession(environment);
 		String username = environment.getArgument("username");
 		if (username == null || !PrincipalIds.isValidName(username)) {
 			return null;
 		}
-		if (!isAdmin(session) && !(session.nodeExists(USERS_ROOT)
-				&& session.hasPermission(USERS_ROOT + "/" + username, Session.ACTION_ADD_NODE))) {
+		return usedId(callerSession(environment), PrincipalIdHistory.Kind.USER, USERS_ROOT, username, "username");
+	}
+
+	/** Whether a group once held the id, for the warning before a group is created under it. */
+	private static Object usedGroupId(DataFetchingEnvironment environment) throws Exception {
+		String groupId = PrincipalIds.normalize(environment.getArgument("groupId"));
+		if (!PrincipalIds.isValidId(groupId)) {
 			return null;
 		}
-		UserIdHistory.Entry entry;
+		return usedId(callerSession(environment), PrincipalIdHistory.Kind.GROUP, GROUPS_ROOT, groupId, "groupId");
+	}
+
+	/** Whether a role once held the id, for the warning before a role is created under it. */
+	private static Object usedRoleId(DataFetchingEnvironment environment) throws Exception {
+		String roleId = PrincipalIds.normalize(environment.getArgument("roleId"));
+		if (!PrincipalIds.isValidId(roleId)) {
+			return null;
+		}
+		return usedId(callerSession(environment), PrincipalIdHistory.Kind.ROLE, ROLES_ROOT, roleId, "roleId");
+	}
+
+	/**
+	 * The history record of an id, or {@code null}. The history is closed to
+	 * everyone, so it is read with service privileges, and only for a caller who
+	 * may create a principal of the kind under the id.
+	 */
+	private static Object usedId(Session session, PrincipalIdHistory.Kind kind, String root, String id, String idField)
+			throws Exception {
+		if (!isAdmin(session) && !(session.nodeExists(root)
+				&& session.hasPermission(root + "/" + id, Session.ACTION_ADD_NODE))) {
+			return null;
+		}
+		PrincipalIdHistory.Entry entry;
 		Session systemSession = systemSession();
 		try {
-			entry = UserIdHistory.get(systemSession, username);
+			entry = PrincipalIdHistory.get(systemSession, kind, id);
 		} finally {
 			systemSession.logout();
 		}
@@ -267,28 +294,44 @@ public final class PlatformIdpWiringContributor implements WiringContributor {
 			return null;
 		}
 		Map<String, Object> result = new HashMap<>();
-		result.put("username", entry.username);
+		result.put(idField, entry.id);
 		result.put("firstCreated", entry.firstCreated == null ? null : formatDate(entry.firstCreated));
 		result.put("lastCreated", entry.lastCreated == null ? null : formatDate(entry.lastCreated));
 		result.put("lastDeleted", entry.lastDeleted == null ? null : formatDate(entry.lastDeleted));
+		result.put("lastRenamed", entry.lastRenamed == null ? null : formatDate(entry.lastRenamed));
 		return result;
 	}
 
-	/** Records an id in the history; the history never stops a user from being created or deleted. */
-	private static void recordUserId(String username, boolean deleted) {
+	/** How {@link #recordIds} records ids. */
+	private enum IdEvent { CREATED, DELETED, RENAMED }
+
+	/**
+	 * Records ids in the history; the history never stops a principal from
+	 * being created, deleted or moved.
+	 */
+	private static void recordIds(PrincipalIdHistory.Kind kind, List<String> ids, IdEvent event) {
 		try {
 			Session systemSession = systemSession();
 			try {
-				if (deleted) {
-					UserIdHistory.recordDeleted(systemSession, username);
-				} else {
-					UserIdHistory.recordCreated(systemSession, username);
+				switch (event) {
+				case CREATED:
+					for (String id : ids) {
+						PrincipalIdHistory.recordCreated(systemSession, kind, id);
+					}
+					break;
+				case DELETED:
+					PrincipalIdHistory.recordDeleted(systemSession, kind, ids);
+					break;
+				case RENAMED:
+					PrincipalIdHistory.recordRenamed(systemSession, kind, ids);
+					break;
 				}
 			} finally {
 				systemSession.logout();
 			}
 		} catch (Exception ex) {
-			CmsService.getLogger(PlatformIdpWiringContributor.class).warn("Failed to record the user id " + username + " in the history", ex);
+			CmsService.getLogger(PlatformIdpWiringContributor.class).warn(
+					"Failed to record the " + kind.folder + " ids " + ids + " in the history", ex);
 		}
 	}
 
@@ -640,7 +683,7 @@ public final class PlatformIdpWiringContributor implements WiringContributor {
 		if (password != null && !password.isEmpty()) {
 			storePassword(username, password);
 		}
-		recordUserId(username, false);
+		recordIds(PrincipalIdHistory.Kind.USER, Collections.singletonList(username), IdEvent.CREATED);
 
 		Node savedProfile = session.getNode(USERS_ROOT + "/" + username + "/profile");
 		return userResult(mapUser(session, username, savedProfile, JCRs.getContentNode(savedProfile)));
@@ -742,7 +785,7 @@ public final class PlatformIdpWiringContributor implements WiringContributor {
 		session.getNode(userFolderPath).remove();
 		session.save();
 		// Kept after the user is gone, so that taking the id again warns the administrator.
-		recordUserId(username, true);
+		recordIds(PrincipalIdHistory.Kind.USER, Collections.singletonList(username), IdEvent.DELETED);
 		// Entries naming the user would grant a user created later under the
 		// same name.
 		HierarchicalPrincipals.removeFromAccessControl(Collections.singletonList(username));
@@ -980,6 +1023,7 @@ public final class PlatformIdpWiringContributor implements WiringContributor {
 		setStringIfPresent(contentNode, "displayName", input);
 		setStringIfPresent(contentNode, "description", input);
 		session.save();
+		recordIds(PrincipalIdHistory.Kind.ROLE, Collections.singletonList(newRoleId), IdEvent.CREATED);
 		String roleId = newRoleId;
 		Node savedProfile = session.getNode(roleFolderPath + "/profile");
 		return roleResult(mapRole(session, roleId, savedProfile, JCRs.getContentNode(savedProfile)));
@@ -1027,6 +1071,8 @@ public final class PlatformIdpWiringContributor implements WiringContributor {
 		List<String> removedIds = principalIdsUnder(roleFolder, roleId);
 		roleFolder.remove();
 		session.save();
+		// Kept after the roles are gone, so that taking an id again warns the administrator.
+		recordIds(PrincipalIdHistory.Kind.ROLE, removedIds, IdEvent.DELETED);
 		// The role and the roles below it go; so do the entries naming them.
 		HierarchicalPrincipals.removeFromAccessControl(removedIds);
 		Map<String, Object> result = new HashMap<>();
@@ -1121,6 +1167,7 @@ public final class PlatformIdpWiringContributor implements WiringContributor {
 		setStringIfPresent(contentNode, "displayName", input);
 		setStringIfPresent(contentNode, "description", input);
 		session.save();
+		recordIds(PrincipalIdHistory.Kind.GROUP, Collections.singletonList(newGroupId), IdEvent.CREATED);
 		String groupId = newGroupId;
 		Node savedProfile = session.getNode(groupFolderPath + "/profile");
 		return groupResult(mapGroup(session, groupId, savedProfile, JCRs.getContentNode(savedProfile)));
@@ -1164,6 +1211,8 @@ public final class PlatformIdpWiringContributor implements WiringContributor {
 		List<String> removedIds = principalIdsUnder(groupFolder, groupId);
 		groupFolder.remove();
 		session.save();
+		// Kept after the groups are gone, so that taking an id again warns the administrator.
+		recordIds(PrincipalIdHistory.Kind.GROUP, removedIds, IdEvent.DELETED);
 		// The group and the groups below it go; so do the entries naming them.
 		HierarchicalPrincipals.removeFromAccessControl(removedIds);
 		Map<String, Object> result = new HashMap<>();
@@ -1224,6 +1273,8 @@ public final class PlatformIdpWiringContributor implements WiringContributor {
 			session.move(srcPath, destPath);
 			IdentityProfiles.updateIdentifiers(session.getNode(destPath));
 			session.save();
+			// The ids the groups held are free now, and lead to what names them.
+			recordIds(PrincipalIdHistory.Kind.GROUP, new ArrayList<>(renamed.keySet()), IdEvent.RENAMED);
 			HierarchicalPrincipals.renameInAccessControl(renamed);
 		}
 		Node savedProfile = session.getNode(destPath + "/profile");

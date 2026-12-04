@@ -3,7 +3,7 @@
 # without the container and without Java (see zip/README.md).
 #
 # Like scripts/docker-build.sh, it expects felix-dist/ to exist and the seed to
-# be laid down by scripts/assemble-seed.sh first:
+# be assembled in build/seed by scripts/assemble-seed.sh first:
 #
 #   scripts/assemble-seed.sh
 #   scripts/zip-build.sh -v 1.0.0
@@ -15,7 +15,7 @@
 set -euo pipefail
 
 DIST_NAME="${DIST_NAME:-mintjams-cms}"
-OUTPUT_DIR="dist"
+OUTPUT_DIR="build/zip"
 VERSION=""
 REVISION="${IMAGE_REVISION:-}"
 
@@ -64,8 +64,8 @@ for fragment in "${REQUIRED_NATIVE_FRAGMENTS[@]}"; do
     fi
 done
 for assets in system workspace; do
-    if [[ ! -f "docker/seed/assets/${assets}/deploy/usr/share/webtop/webtop.js" ]]; then
-        echo "ERROR: docker/seed/assets/${assets} has no Webtop. Run scripts/assemble-seed.sh first." >&2
+    if [[ ! -f "build/seed/assets/${assets}/deploy/usr/share/webtop/webtop.js" ]]; then
+        echo "ERROR: build/seed/assets/${assets} has no Webtop. Run scripts/assemble-seed.sh first." >&2
         exit 1
     fi
 done
@@ -111,7 +111,7 @@ cp docker/THIRD_PARTY_LICENSES.md "${ROOT}/felix/THIRD_PARTY_LICENSES.md"
 
 # --- Seed, with VERSION and MANIFEST generated as the Dockerfile does ---
 
-cp -R docker/seed "${ROOT}/seed"
+cp -R build/seed "${ROOT}/seed"
 
 # What .dockerignore keeps out of the image is kept out of the ZIP as well, so
 # the seed's MANIFEST lists the same assets the image's does.

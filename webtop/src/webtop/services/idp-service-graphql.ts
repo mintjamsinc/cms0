@@ -8,6 +8,8 @@ import { IDP_QUERIES, IDP_MUTATIONS } from '../graphql/queries/idp.js';
 import type {
   IdpUser,
   IdpUsedUserId,
+  IdpUsedGroupId,
+  IdpUsedRoleId,
   IdpRole,
   IdpRoleTreeNode,
   IdpGroup,
@@ -60,6 +62,8 @@ import type {
 export type {
   IdpUser,
   IdpUsedUserId,
+  IdpUsedGroupId,
+  IdpUsedRoleId,
   IdpRole,
   IdpRoleTreeNode,
   IdpGroup,
@@ -145,6 +149,30 @@ export class IdpServiceGraphQL {
       { username }
     );
     return data.usedUserId;
+  }
+
+  /**
+   * The history record of a group id that a group once held, or null when the
+   * id is not known to have been used (or the caller may not create groups).
+   */
+  async getUsedGroupId(groupId: string): Promise<IdpUsedGroupId | null> {
+    const data = await this.#client.query<{ usedGroupId: IdpUsedGroupId | null }>(
+      IDP_QUERIES.GET_USED_GROUP_ID,
+      { groupId }
+    );
+    return data.usedGroupId;
+  }
+
+  /**
+   * The history record of a role id that a role once held, or null when the
+   * id is not known to have been used (or the caller may not create roles).
+   */
+  async getUsedRoleId(roleId: string): Promise<IdpUsedRoleId | null> {
+    const data = await this.#client.query<{ usedRoleId: IdpUsedRoleId | null }>(
+      IDP_QUERIES.GET_USED_ROLE_ID,
+      { roleId }
+    );
+    return data.usedRoleId;
   }
 
   async listUsers(options: ListUsersOptions = {}): Promise<IdpUserConnection> {

@@ -12,8 +12,8 @@
 # this deny, which is put back on the next start if it is removed.
 #
 # scripts/assemble-seed.* copies this file to
-# assets/workspace/provisioning/security.yml, so every other workspace gets
-# the same.
+# assets/workspace/provisioning/security.yml in build/seed, so every other
+# workspace gets the same.
 
 nodes:
   - path: /etc/security

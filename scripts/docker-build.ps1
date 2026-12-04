@@ -11,6 +11,8 @@
 
     The script expects felix-dist/ to already exist in the repo root. Build
     that first via your usual workflow (Eclipse PDE export + manual layout).
+    The seed is taken from build/seed: run scripts/assemble-seed.ps1 first.
+    Files this script writes go to build/docker.
 
 .PARAMETER Version
     Image version tag. Defaults to `git describe --tags --always --dirty`,
@@ -31,7 +33,7 @@
     Push the built image to its registry. Without this flag the image is
     loaded into the local docker daemon (`--load`) for testing. A
     multi-platform build cannot be loaded into the local daemon, so without
-    -Push it is written to cms-image.tar (OCI archive); pass a single
+    -Push it is written to build/docker/cms-image.tar (OCI archive); pass a single
     -Platforms value with the default load behaviour for a quick smoke test.
 
 .PARAMETER Latest
@@ -66,6 +68,14 @@ if (-not (Test-Path "felix-dist")) {
     Write-Error "felix-dist/ not found at $RepoRoot. Build it before running this script."
     exit 1
 }
+foreach ($assets in @("system", "workspace")) {
+    if (-not (Test-Path "build/seed/assets/$assets/deploy/usr/share/webtop/webtop.js" -PathType Leaf)) {
+        Write-Error "build/seed/assets/$assets has no Webtop. Run scripts/assemble-seed.ps1 first."
+        exit 1
+    }
+}
+
+$OutputDir = "build/docker"
 
 if (-not $Version) {
     $Version = (git describe --tags --always --dirty 2>$null)
@@ -105,7 +115,8 @@ if ($Push) {
     $buildArgs += "--push"
 } elseif ($Platforms -match ",") {
     # Multi-platform builds cannot --load; fall back to an OCI archive.
-    $buildArgs += "--output=type=oci,dest=cms-image.tar"
+    New-Item -ItemType Directory -Force $OutputDir | Out-Null
+    $buildArgs += "--output=type=oci,dest=$OutputDir/cms-image.tar"
 } else {
     $buildArgs += "--load"
 }

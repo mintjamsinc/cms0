@@ -42,7 +42,7 @@ generate correct redirect URLs.
 ```yaml
 services:
   cms:
-    image: mintjams/cms:0.5.0
+    image: mintjams/cms:0.5.1
     restart: unless-stopped
     environment:
       CMS_PUBLIC_BASE_URL: "http://localhost:8080"
@@ -432,8 +432,10 @@ running architecture and ignores the rest. See
 bundles/    Server-side OSGi bundles (JCR, CMS, SAML SP/IdP, Camel, Camunda, ...)
 webtop/    Client-side virtual desktop and built-in apps (TypeScript + Rollup)
 docker/    Dockerfile, entrypoint, compose example, image seed (bundled assets, default configuration)
-scripts/   docker-build.sh / docker-build.ps1 wrappers around `docker buildx`,
-           assemble-seed.sh / assemble-seed.ps1 to lay the Webtop into the seed
+scripts/   assemble-seed.sh / assemble-seed.ps1 to assemble the seed with the Webtop,
+           docker-build.sh / docker-build.ps1 wrappers around `docker buildx`,
+           zip-build.sh / zip-build.ps1 for the ZIP distribution
+build/     build output, never committed: build/seed, build/docker, build/zip
 ```
 
 ## Building from source
@@ -445,8 +447,9 @@ yourself (custom bundles, private fork, etc.), see
 1. Produce a `felix-dist/` directory at the repo root (Felix runtime + the
    bundles compiled from `bundles/`).
 2. Build the Webtop (`cd webtop && npm run build:prod`) and run
-   `./scripts/assemble-seed.sh` (or the PowerShell equivalent) to lay it into
-   `docker/seed/`.
+   `./scripts/assemble-seed.sh` (or the PowerShell equivalent) to assemble
+   the seed in `build/seed/` from the sources in `docker/seed/` and the
+   Webtop.
 3. Run `./scripts/docker-build.sh -v <version>` (or the PowerShell
    equivalent) to produce a `mintjams/cms:<version>` image.
 

@@ -1276,65 +1276,128 @@ export const App = {
 		 * Create button of the New User dialog. An id in use is refused here,
 		 * before anything else is asked. An id that a deleted user held leads
 		 * to what that user left (chat history, application data), so it is
-		 * confirmed first in the confirmUsedUserId dialog.
+		 * confirmed first in the confirmUsedId dialog.
 		 */
 		async createUser() {
 			if (this.dialogBusy) return;
 			const d = this.dialog.data;
 			const username = ((d.username as string) || '').trim();
 			d.username = username;
+			await this.checkIdAndCreate('user', username, d,
+				() => this.idp!.getUser(username),
+				async () => {
+					const used = await this.idp!.getUsedUserId(username);
+					return used ? { lastDeleted: used.lastDeleted, lastRenamed: null } : null;
+				});
+		},
+
+		/**
+		 * Create button of the New Group dialog: the same checks as for a user,
+		 * on the group's hierarchical id (a group that was moved or renamed
+		 * away also leaves its id behind).
+		 */
+		async createGroup() {
+			if (this.dialogBusy) return;
+			const d = this.dialog.data;
+			const name = ((d.name as string) || '').trim();
+			d.name = name;
+			const groupId = d.parentGroupId ? `${d.parentGroupId}/${name}` : name;
+			await this.checkIdAndCreate('group', groupId, d,
+				() => this.idp!.getGroup(groupId),
+				async () => {
+					const used = await this.idp!.getUsedGroupId(groupId);
+					return used ? { lastDeleted: used.lastDeleted, lastRenamed: used.lastRenamed } : null;
+				});
+		},
+
+		/** Create button of the New Role dialog: the same checks as for a user, on the role's hierarchical id. */
+		async createRole() {
+			if (this.dialogBusy) return;
+			const d = this.dialog.data;
+			const name = ((d.name as string) || '').trim();
+			d.name = name;
+			const roleId = d.parentRoleId ? `${d.parentRoleId}/${name}` : name;
+			await this.checkIdAndCreate('role', roleId, d,
+				() => this.idp!.getRole(roleId),
+				async () => {
+					const used = await this.idp!.getUsedRoleId(roleId);
+					return used ? { lastDeleted: used.lastDeleted, lastRenamed: null } : null;
+				});
+		},
+
+		/**
+		 * Refuses an id that a user, group or role of the kind holds now, asks
+		 * the confirmUsedId dialog when the id history knows it, and creates
+		 * otherwise.
+		 */
+		async checkIdAndCreate(
+			kind: 'user' | 'group' | 'role',
+			id: string,
+			form: Record<string, unknown>,
+			findExisting: () => Promise<unknown>,
+			findUsed: () => Promise<{ lastDeleted: string | null; lastRenamed: string | null } | null>,
+		) {
 			this.dialogBusy = true;
 			try {
 				this.dialogError = '';
-				// The id history also lists the users that exist, so look for
-				// one first: it gets the notice, not the re-creation warning.
-				let existing: IdpUser | null = null;
+				// The id history also lists the ids held now, so look for a
+				// holder first: it gets the notice, not the re-creation warning.
+				let existing: unknown = null;
 				try {
-					existing = await this.idp!.getUser(username);
+					existing = await findExisting();
 				} catch (err) {
 					// Left to the server, which refuses an id in use.
-					console.warn('Failed to look for an existing user', err);
+					console.warn(`Failed to look for an existing ${kind}`, err);
 				}
 				if (existing) {
 					this.dialogError = this.localizeError({
 						field: null,
-						message: 'A user with the same id already exists: ' + username,
+						message: `A ${kind} with the same id already exists: ${id}`,
 						code: 'ALREADY_EXISTS',
 					});
 					return;
 				}
 				try {
-					const used = await this.idp!.getUsedUserId(username);
+					const used = await findUsed();
 					if (used) {
 						this.dialog = {
-							type: 'confirmUsedUserId',
-							data: { form: { ...d }, lastDeleted: used.lastDeleted },
+							type: 'confirmUsedId',
+							data: { kind, form: { ...form }, lastDeleted: used.lastDeleted, lastRenamed: used.lastRenamed },
 						};
 						return;
 					}
 				} catch (err) {
 					// The history only adds a warning: it never stops the creation.
-					console.warn('Failed to read the user id history', err);
+					console.warn(`Failed to read the ${kind} id history`, err);
 				}
-				await this.submitCreateUser(d);
+				await this.submitCreate(kind, form);
 			} finally {
 				this.dialogBusy = false;
 			}
 		},
 
+		/** Creates a user, group or role; false when it failed (dialogError says why). */
+		async submitCreate(kind: 'user' | 'group' | 'role', d: Record<string, unknown>): Promise<boolean> {
+			if (kind === 'group') return this.submitCreateGroup(d);
+			if (kind === 'role') return this.submitCreateRole(d);
+			return this.submitCreateUser(d);
+		},
+
 		/**
-		 * Creates the user after the administrator confirmed the used id. The
-		 * confirmation stays open while the user is created; only a failure
-		 * leads back to the form, with the input kept and the reason shown in it.
+		 * Creates the user, group or role after the administrator confirmed the
+		 * used id. The confirmation stays open while it is created; only a
+		 * failure leads back to the form, with the input kept and the reason
+		 * shown in it.
 		 */
-		async confirmUsedUserId() {
+		async confirmUsedId() {
 			if (this.dialogBusy) return;
+			const kind = this.dialog.data.kind as 'user' | 'group' | 'role';
 			const form = this.dialog.data.form as Record<string, unknown>;
 			this.dialogBusy = true;
 			try {
-				const created = await this.submitCreateUser(form);
+				const created = await this.submitCreate(kind, form);
 				if (!created) {
-					this.dialog = { type: 'createUser', data: form };
+					this.dialog = { type: this.createDialogType(kind), data: form };
 				}
 			} finally {
 				this.dialogBusy = false;
@@ -1342,9 +1405,40 @@ export const App = {
 		},
 
 		/** Cancel of the used-id confirmation: back to the form with the input kept. */
-		cancelUsedUserId() {
-			if (this.dialogBusy || this.dialog.type !== 'confirmUsedUserId') return;
-			this.dialog = { type: 'createUser', data: this.dialog.data.form as Record<string, unknown> };
+		cancelUsedId() {
+			if (this.dialogBusy || this.dialog.type !== 'confirmUsedId') return;
+			this.dialog = {
+				type: this.createDialogType(this.dialog.data.kind as 'user' | 'group' | 'role'),
+				data: this.dialog.data.form as Record<string, unknown>,
+			};
+		},
+
+		createDialogType(kind: 'user' | 'group' | 'role'): string {
+			return kind === 'group' ? 'createGroup' : kind === 'role' ? 'createRole' : 'createUser';
+		},
+
+		/** Title, lead and detail of the used-id confirmation, for the kind it asks about. */
+		usedIdText(part: 'Title' | 'Lead' | 'Detail'): string {
+			const kind = this.dialog.data.kind as 'user' | 'group' | 'role';
+			const fallbacks: Record<string, Record<string, string>> = {
+				user: {
+					Title: 'Confirm User ID',
+					Lead: 'This user ID has been used before.',
+					Detail: 'If you re-create a user with this ID, past chat history and the history and data of each app may carry over and become visible to the new user. Make sure the re-creation is intended, and take care with the data that carries over.',
+				},
+				group: {
+					Title: 'Confirm Group ID',
+					Lead: 'This group ID has been used before.',
+					Detail: 'If you re-create a group with this ID, the history and data of each app and the settings that name this ID may carry over and become visible to the members of the new group. Make sure the re-creation is intended, and take care with the data that carries over.',
+				},
+				role: {
+					Title: 'Confirm Role ID',
+					Lead: 'This role ID has been used before.',
+					Detail: 'If you re-create a role with this ID, the history and data of each app and the settings that name this ID may carry over and become visible to the users who hold the new role. Make sure the re-creation is intended, and take care with the data that carries over.',
+				},
+			};
+			const key = kind === 'group' ? 'usedGroupId' : kind === 'role' ? 'usedRoleId' : 'usedUserId';
+			return this.t(`app.identity-manager.dialog.${key}${part}`, undefined, (fallbacks[kind] || fallbacks.user)[part]);
 		},
 
 		/** Creates the user; false when it failed (dialogError says why). */
@@ -1377,12 +1471,10 @@ export const App = {
 			}
 		},
 
-		async createGroup() {
-			if (this.dialogBusy) return;
-			this.dialogBusy = true;
+		/** Creates the group; false when it failed (dialogError says why). */
+		async submitCreateGroup(d: Record<string, unknown>): Promise<boolean> {
 			try {
 				this.dialogError = '';
-				const d = this.dialog.data;
 				const result = await this.idp!.createGroup({
 					name: d.name as string,
 					parentGroupId: (d.parentGroupId as string) || undefined,
@@ -1390,7 +1482,7 @@ export const App = {
 				});
 				if (result.errors) {
 					this.dialogError = this.errorText(result.errors);
-					return;
+					return false;
 				}
 				this.closeDialog();
 				if (d.parentGroupId) {
@@ -1406,19 +1498,17 @@ export const App = {
 						depth: result.group.depth,
 					});
 				}
+				return true;
 			} catch (err) {
 				this.dialogError = err instanceof Error ? err.message : String(err);
-			} finally {
-				this.dialogBusy = false;
+				return false;
 			}
 		},
 
-		async createRole() {
-			if (this.dialogBusy) return;
-			this.dialogBusy = true;
+		/** Creates the role; false when it failed (dialogError says why). */
+		async submitCreateRole(d: Record<string, unknown>): Promise<boolean> {
 			try {
 				this.dialogError = '';
-				const d = this.dialog.data;
 				const result = await this.idp!.createRole({
 					name: d.name as string,
 					parentRoleId: (d.parentRoleId as string) || undefined,
@@ -1427,7 +1517,7 @@ export const App = {
 				});
 				if (result.errors) {
 					this.dialogError = this.errorText(result.errors);
-					return;
+					return false;
 				}
 				this.closeDialog();
 				if (d.parentRoleId) {
@@ -1443,10 +1533,10 @@ export const App = {
 						depth: result.role.depth,
 					});
 				}
+				return true;
 			} catch (err) {
 				this.dialogError = err instanceof Error ? err.message : String(err);
-			} finally {
-				this.dialogBusy = false;
+				return false;
 			}
 		},
 

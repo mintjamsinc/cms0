@@ -25,8 +25,12 @@ felix-dist/*
 !docker/cms-encrypt.sh
 !docker/cms-migrate-db.sh
 !docker/THIRD_PARTY_LICENSES.md
-!docker/seed/
-!docker/seed/**
+
+# The seed, assembled from docker/seed by scripts/assemble-seed.*.
+!build/
+build/*
+!build/seed/
+!build/seed/**
 
 # Defensive overrides: never include these even if a future allow-list entry
 # would otherwise pull them in.
