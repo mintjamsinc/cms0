@@ -11,6 +11,8 @@ export interface AppExtension {
 	/** The name within the app: `.extensions.yml` says `<relPath>/<identifier>`. */
 	identifier: string;
 	title?: string | null;
+	/** A class of the icon font (`bi-*`), where the extended app shows one. */
+	icon?: string | null;
 	/** ES module inside the app directory, relative to it. */
 	module: string;
 }

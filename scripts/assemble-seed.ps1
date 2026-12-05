@@ -8,19 +8,27 @@
     them to build/seed and adds the parts that are build output rather than
     sources, from one built Webtop:
 
-      assets/system/deploy/usr/share/webtop/     the Webtop with every app
-      assets/workspace/deploy/usr/share/webtop/  the Webtop for the other
-                                                 workspaces, without
+      assets/system/deploy/usr/share/webtop/     the Webtop, without the
+                                                 apps of the bundled packages
+      assets/workspace/deploy/usr/share/webtop/  the same for the other
+                                                 workspaces, also without
                                                  $SystemOnlyApps
       assets/workspace/deploy/etc/i18n/          the global message bundles,
                                                  copied from assets/system
+      packages/                                  the bundled packages, one ZIP
+                                                 each, and their list PACKAGES,
+                                                 built by
+                                                 scripts/build-bundled-packages.mjs
+                                                 from the same Webtop
 
-    and the rest of assets/workspace/, copied from assets/system. The assets/
-    tree is applied to every workspace on every start of the container (see
-    docker/README.md).
+    and the rest of assets/workspace/, copied from assets/system. The
+    assets/ tree is applied to every workspace on every start of the
+    container, and the packages are installed or upgraded right after it
+    (see docker/README.md, "Bundled assets and configuration").
 
-    Build the Webtop first (cd webtop; npm run build:prod). build/seed is
-    assembled anew on every run: what an earlier run left there is removed.
+    Build the Webtop first (cd webtop; npm run build:prod); Node.js runs the
+    package build. build/seed is assembled anew on every run: what an earlier
+    run left there is removed.
 
 .PARAMETER WebtopDist
     Built Webtop directory. Defaults to "webtop/dist/webtop".
@@ -69,6 +77,20 @@ if (Test-Path $SeedDir) {
 New-Item -ItemType Directory -Force $SeedDir | Out-Null
 Copy-Item -Recurse -Force -Path (Join-Path $SeedSource "*") -Destination $SeedDir
 
+# The bundled packages (see documents/packages.md, "Bundled packages"): their
+# ZIPs and PACKAGES go into the seed, and their apps are left out of the
+# Webtop the assets carry, so that each app has one owner, its package.
+& node scripts/build-bundled-packages.mjs --webtop-dist $WebtopDist --out "$SeedDir/packages"
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "The bundled packages could not be built."
+    exit 1
+}
+if (-not (Test-Path "$SeedDir/packages/PACKAGES")) {
+    Write-Error "The bundled packages were not all built; $SeedDir/packages has no PACKAGES."
+    exit 1
+}
+$PackagedApps = @((Get-Content -Raw -Encoding UTF8 "packages/bundled.json" | ConvertFrom-Json).packages | ForEach-Object { $_.webtopApps })
+
 # Replaces the destination directory with a copy of the source directory.
 function Copy-Tree([string]$Source, [string]$Destination) {
     if (Test-Path $Destination) {
@@ -95,17 +117,21 @@ foreach ($app in $SystemOnlyApps) {
         Remove-Item -Recurse -Force $appPath
     }
 }
+foreach ($app in $PackagedApps) {
+    foreach ($Assets in @("system", "workspace")) {
+        $appPath = "$SeedAssets/$Assets/deploy/usr/share/webtop/apps/$app"
+        if (Test-Path $appPath) {
+            Remove-Item -Recurse -Force $appPath
+        }
+    }
+}
 Copy-Tree "$SeedAssets/system/deploy/etc/i18n" "$SeedAssets/workspace/deploy/etc/i18n"
 # webtop
 Copy-Tree "$SeedAssets/system/deploy/content/WEB-INF/web.yml" "$SeedAssets/workspace/deploy/content/WEB-INF/web.yml"
 Copy-Tree "$SeedAssets/system/provisioning/webtop.yml" "$SeedAssets/workspace/provisioning/webtop.yml"
 # content browser app: Server-side assets
 Copy-Tree "$SeedAssets/system/deploy/etc/eip/routes/webtop/media-metadata.xml" "$SeedAssets/workspace/deploy/etc/eip/routes/webtop/media-metadata.xml"
-# mail app: Server-side assets
-Copy-Tree "$SeedAssets/system/deploy/etc/eip/routes/webtop/mail.xml" "$SeedAssets/workspace/deploy/etc/eip/routes/webtop/mail.xml"
-Copy-Tree "$SeedAssets/system/deploy/etc/graphql/webtop/mail" "$SeedAssets/workspace/deploy/etc/graphql/webtop/mail"
-Copy-Tree "$SeedAssets/system/deploy/usr/local/classes/webtop/mail" "$SeedAssets/workspace/deploy/usr/local/classes/webtop/mail"
-Copy-Tree "$SeedAssets/system/provisioning/mail.yml" "$SeedAssets/workspace/provisioning/mail.yml"
+Copy-Tree "$SeedAssets/system/deploy/usr/local/classes/webtop/media" "$SeedAssets/workspace/deploy/usr/local/classes/webtop/media"
 # dashboard app: the providers of its own cards
 Copy-Tree "$SeedAssets/system/deploy/usr/local/classes/webtop/dashboard" "$SeedAssets/workspace/deploy/usr/local/classes/webtop/dashboard"
 # notification center: Server-side assets
@@ -134,3 +160,4 @@ $workspaceFiles = (Get-ChildItem -Recurse -File "$SeedAssets/workspace").Count
 Write-Host "OK: $SeedDir assembled from $SeedSource and $WebtopDist"
 Write-Host "  system:    $systemFiles files"
 Write-Host "  workspace: $workspaceFiles files"
+Write-Host "  packages:  $((Get-Content "$SeedDir/packages/PACKAGES" | Where-Object { $_ }).Count)"

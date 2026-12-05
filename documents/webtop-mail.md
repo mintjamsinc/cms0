@@ -180,9 +180,10 @@ two passes and then skipped, without holding up the messages after it.
 
 All of it is in **the workspace the Webtop runs in**. Each workspace keeps its
 own mail, accounts included: a user who works in two workspaces sets up the
-account in each, and a backup of a workspace carries its mail. The server-side
-parts below are deployed to every workspace by the seed
-(`scripts/assemble-seed.sh` copies them from the system workspace's assets).
+account in each, and a backup of a workspace carries its mail. The app and
+the server-side parts below are installed in every workspace by the app's
+bundled package, `jp.mintjams.mail`, whose sources are in `packages/mail/`
+(see [packages](packages.md#bundled-packages)).
 
 | Path | What |
 |---|---|

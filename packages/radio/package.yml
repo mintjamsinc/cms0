@@ -1,0 +1,29 @@
+# The Radio app of the Webtop, a package bundled with MintJams CMS.
+#
+# The app's server scripts live in its own folder. The app (deploy/usr/share/
+# webtop/apps/radio/) and images/icon.svg are added from the built Webtop by
+# scripts/build-bundled-packages.mjs; see documents/packages.md,
+# "Bundled packages".
+format: cms-package
+formatVersion: 1
+id: jp.mintjams.radio
+version: 1.0.0
+title: Radio
+description: Plays internet radio stations, chosen from a public station directory or added by hand. Favourites and history are kept for each user.
+vendor:
+  name: MintJams Inc.
+  url: https://www.mintjams.jp/
+license: MIT
+category: tool
+tags: [radio, audio]
+images:
+  icon: images/icon.svg
+locales:
+  ja:
+    title: ラジオ
+    description: インターネットラジオを再生します。公開されている放送局の一覧から選ぶか、手で追加できます。お気に入りと履歴はユーザーごとに保存します。
+requires:
+  # The app is built against the Webtop of this platform release (its
+  # styles, components and icons), which is also the first release that
+  # installs bundled packages.
+  platform: ">=0.6.0"

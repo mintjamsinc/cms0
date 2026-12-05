@@ -14,6 +14,7 @@
 import type { CloudServiceGraphQL } from '../../../services/cloud-service-graphql.js';
 import type { CloudDrive, CloudEntry, CloudOrder, CloudQuery } from '../../../graphql/types.js';
 import type { InspectorTarget } from '../../../lib/inspector-target.js';
+import { mimeTypeByName } from '../../../lib/new-file-types.js';
 import { cloudPath, cloudProviderPath, cloudSharedPath, CLOUD_MY_DRIVE, type CloudLocation } from '../../../lib/cloud-location.js';
 
 /** The folders above a listed location, and the location itself, as names and paths. */
@@ -131,7 +132,9 @@ export function cloudEntryToContentItem(entry: CloudEntry, crumbs: CloudCrumbs, 
 		createdByDisplayName: entry.owner || null,
 		lastModified: entry.modified ? new Date(entry.modified) : null,
 		contentLength: entry.size || 0,
-		mimeType: entry.mimeType || (folder ? '' : 'application/octet-stream'),
+		// A file the storage only knows as bytes gets its type from its name,
+		// so a memo or a sheet kept there opens in its app.
+		mimeType: folder ? (entry.mimeType || '') : mimeTypeByName(entry.name, entry.mimeType),
 		exists: true,
 		hasChildren: folder,
 		folderSize: null,

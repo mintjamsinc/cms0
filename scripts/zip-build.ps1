@@ -74,6 +74,10 @@ foreach ($assets in @("system", "workspace")) {
         exit 1
     }
 }
+if (-not (Test-Path "build/seed/packages/PACKAGES" -PathType Leaf)) {
+    Write-Error "build/seed has no bundled packages (packages/PACKAGES). Run scripts/assemble-seed.ps1 first."
+    exit 1
+}
 
 if (-not $Version) {
     $Version = (git describe --tags --always --dirty 2>$null)

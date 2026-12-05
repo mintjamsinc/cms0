@@ -68,9 +68,10 @@ vdom.min.js
 *.iml
 # End of IDE settings
 
-# Markdown files (except README.md and documents/)
+# Markdown files (except README.md, the license record and documents/)
 *.md
 !README.md
+!THIRD_PARTY_LICENSES.md
 
 # Test directory
 tests/

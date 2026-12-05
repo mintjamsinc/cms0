@@ -1,0 +1,29 @@
+# The Number Place app of the Webtop, a package bundled with MintJams CMS.
+#
+# deploy/ and provisioning/ here hold the server side. The app itself
+# (deploy/usr/share/webtop/apps/numberplace/) and images/icon.svg are added
+# from the built Webtop by scripts/build-bundled-packages.mjs; see
+# documents/packages.md, "Bundled packages".
+format: cms-package
+formatVersion: 1
+id: jp.mintjams.games.numberplace
+version: 1.0.0
+title: Number Place
+description: Number Place, played alone, against the computer, or with another user of the Webtop, solving one board together or against each other. Invitations are sent as chat messages.
+vendor:
+  name: MintJams Inc.
+  url: https://www.mintjams.jp/
+license: MIT
+category: game
+tags: [game, number-place]
+images:
+  icon: images/icon.svg
+locales:
+  ja:
+    title: ナンバープレース
+    description: 1 人で、コンピューターと、または Webtop の別のユーザーと、協力または対戦して遊べるナンバープレースです。対戦の招待はチャットのメッセージで届きます。
+requires:
+  # The app is built against the Webtop of this platform release (its
+  # styles, components and icons, and the chat it sends invitations
+  # through), which is also the first release that installs bundled packages.
+  platform: ">=0.6.0"

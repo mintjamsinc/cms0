@@ -1,0 +1,29 @@
+# The Reversi app of the Webtop, a package bundled with MintJams CMS.
+#
+# deploy/ and provisioning/ here hold the server side. The app itself
+# (deploy/usr/share/webtop/apps/reversi/) and images/icon.svg are added from
+# the built Webtop by scripts/build-bundled-packages.mjs; see
+# documents/packages.md, "Bundled packages".
+format: cms-package
+formatVersion: 1
+id: jp.mintjams.games.reversi
+version: 1.0.0
+title: Reversi
+description: Reversi against the computer (four levels), between two people at one desktop, or against another user of the Webtop. Invitations are sent as chat messages.
+vendor:
+  name: MintJams Inc.
+  url: https://www.mintjams.jp/
+license: MIT
+category: game
+tags: [game, reversi]
+images:
+  icon: images/icon.svg
+locales:
+  ja:
+    title: リバーシ
+    description: コンピューター（4 段階）、同じデスクトップの 2 人、または Webtop の別のユーザーと対戦できるリバーシです。対戦の招待はチャットのメッセージで届きます。
+requires:
+  # The app is built against the Webtop of this platform release (its
+  # styles, components and icons, and the chat it sends invitations
+  # through), which is also the first release that installs bundled packages.
+  platform: ">=0.6.0"

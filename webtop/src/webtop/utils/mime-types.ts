@@ -2139,6 +2139,7 @@ export class MimeTypes {
 			'application/cmmn+xml': 'Case Management Model and Notation',
 			'application/dmn+xml': 'Decision Model and Notation',
 			'application/vnd.mintjams.cms.memo+json': 'Memo',
+			'application/vnd.mintjams.cms.sheet+json': 'Sheet',
 			'application/x-pw': 'Pathetic Writer document',
 			'text/x-lilypond': 'Lilypond music sheet',
 			'application/vnd.ms-publisher': 'Microsoft Publisher document',

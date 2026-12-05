@@ -11,6 +11,7 @@
 	"webtop.saveAs.open": "Open",
 	"webtop.saveAs.untitled": "untitled",
 	"webtop.saveAs.format.memo": "Memo",
+	"webtop.saveAs.format.sheet": "Sheet",
 	"webtop.saveAs.format.html": "HTML",
 	"webtop.saveAs.format.googleDocument": "Google document",
 	"webtop.saveAs.format.text": "Plain text",

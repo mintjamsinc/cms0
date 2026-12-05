@@ -72,6 +72,10 @@ for assets in system workspace; do
         exit 1
     fi
 done
+if [[ ! -f "build/seed/packages/PACKAGES" ]]; then
+    echo "ERROR: build/seed has no bundled packages (packages/PACKAGES). Run scripts/assemble-seed.sh first." >&2
+    exit 1
+fi
 
 OUTPUT_DIR="build/docker"
 

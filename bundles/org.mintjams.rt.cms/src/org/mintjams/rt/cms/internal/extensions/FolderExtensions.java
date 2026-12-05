@@ -84,6 +84,8 @@ public final class FolderExtensions {
 	/** A module inside the app directory: relative segments only, ending in .js or .mjs. */
 	private static final Pattern MODULE_PATTERN = Pattern.compile("([A-Za-z0-9_-][A-Za-z0-9._-]*/)*[A-Za-z0-9_-][A-Za-z0-9._-]*\\.m?js");
 	private static final Pattern NAME_PATTERN = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_-]*");
+	/** An icon is a class of the icon font the Webtop ships, never markup or an address. */
+	private static final Pattern ICON_PATTERN = Pattern.compile("bi-[a-z0-9-]+");
 	/** {@code <app relPath>/<name>}; the app's folder may be nested. */
 	private static final Pattern USE_PATTERN = Pattern.compile("([A-Za-z0-9][A-Za-z0-9._-]*/)+[A-Za-z0-9][A-Za-z0-9_-]*");
 
@@ -147,6 +149,8 @@ public final class FolderExtensions {
 				extension.put("kind", kind.getKey());
 				extension.put("identifier", entry.getKey());
 				extension.put("title", value.get("title") instanceof String ? value.get("title") : null);
+				Object icon = value.get("icon");
+				extension.put("icon", icon instanceof String && ICON_PATTERN.matcher((String) icon).matches() ? icon : null);
 				extension.put("module", module);
 				extensions.add(extension);
 			}

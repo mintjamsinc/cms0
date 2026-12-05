@@ -27,6 +27,8 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.zip.ZipEntry;
@@ -39,7 +41,8 @@ import org.mintjams.script.resource.Session;
 import org.mintjams.tools.lang.Cause;
 
 /**
- * A package file stored in the repository, read as a stream.
+ * A package file, read as a stream: one stored in the repository, or one the
+ * image ships in its seed ({@link #ofFile(Path)}).
  *
  * <p>A package is a ZIP with this layout:</p>
  * <pre>
@@ -82,24 +85,66 @@ public final class PackageSource {
 
 	private final Session fSession;
 	private final String fPath;
+	private final Path fFile;
 
 	public PackageSource(Session session, String path) {
 		fSession = session;
 		fPath = path;
+		fFile = null;
 	}
 
+	private PackageSource(Path file) {
+		fSession = null;
+		fPath = file.toString();
+		fFile = file;
+	}
+
+	/**
+	 * A package file outside the repository: one of the packages the image
+	 * bundles in its seed.
+	 */
+	public static PackageSource ofFile(Path file) {
+		return new PackageSource(file.toAbsolutePath());
+	}
+
+	/** The repository path of the package, or the file path of one outside the repository. */
 	public String getPath() {
 		return fPath;
 	}
 
-	/** The file name of the package in the repository. */
+	/** The file name of the package. */
 	public String getFileName() throws ResourceException {
+		if (fFile != null) {
+			return fFile.getFileName().toString();
+		}
 		return fSession.getResource(fPath).getName();
 	}
 
 	public boolean exists() throws ResourceException {
+		if (fFile != null) {
+			return Files.isRegularFile(fFile);
+		}
 		Resource resource = fSession.getResource(fPath);
 		return resource.exists() && !resource.isCollection();
+	}
+
+	/** Opens the package from the start. */
+	private InputStream open() throws IOException {
+		if (fFile != null) {
+			if (!Files.isRegularFile(fFile)) {
+				throw new IOException("The package does not exist: " + fPath);
+			}
+			return Files.newInputStream(fFile);
+		}
+		try {
+			Resource resource = fSession.getResource(fPath);
+			if (!resource.exists() || resource.isCollection()) {
+				throw new IOException("The package does not exist: " + fPath);
+			}
+			return resource.getContentAsStream();
+		} catch (ResourceException ex) {
+			throw Cause.create(ex).wrap(IOException.class);
+		}
 	}
 
 	/** Visits every entry of the ZIP in order. */
@@ -116,17 +161,7 @@ public final class PackageSource {
 	 * Reads the package from the start and hands every entry to the visitor.
 	 */
 	public void walk(EntryVisitor visitor) throws IOException {
-		Resource resource;
-		try {
-			resource = fSession.getResource(fPath);
-			if (!resource.exists() || resource.isCollection()) {
-				throw new IOException("The package does not exist: " + fPath);
-			}
-		} catch (ResourceException ex) {
-			throw Cause.create(ex).wrap(IOException.class);
-		}
-
-		try (InputStream raw = resource.getContentAsStream();
+		try (InputStream raw = open();
 				ZipInputStream zip = new ZipInputStream(new BufferedInputStream(raw), StandardCharsets.UTF_8)) {
 			ZipEntry entry;
 			while ((entry = zip.getNextEntry()) != null) {
@@ -140,8 +175,6 @@ public final class PackageSource {
 					zip.closeEntry();
 				}
 			}
-		} catch (ResourceException ex) {
-			throw Cause.create(ex).wrap(IOException.class);
 		}
 	}
 
@@ -151,13 +184,7 @@ public final class PackageSource {
 	 * tell the file is still the one that was shown.
 	 */
 	public String digest() throws IOException {
-		Resource resource;
-		try {
-			resource = fSession.getResource(fPath);
-		} catch (ResourceException ex) {
-			throw Cause.create(ex).wrap(IOException.class);
-		}
-		try (InputStream in = resource.getContentAsStream()) {
+		try (InputStream in = open()) {
 			MessageDigest digest = MessageDigest.getInstance("SHA-256");
 			byte[] buffer = new byte[8192];
 			int n;
@@ -169,7 +196,7 @@ public final class PackageSource {
 				sb.append(Character.forDigit((b >> 4) & 0xF, 16)).append(Character.forDigit(b & 0xF, 16));
 			}
 			return sb.toString();
-		} catch (ResourceException | NoSuchAlgorithmException ex) {
+		} catch (NoSuchAlgorithmException ex) {
 			throw Cause.create(ex).wrap(IOException.class);
 		}
 	}

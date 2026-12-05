@@ -1184,6 +1184,16 @@
 		gap: 0.5rem;
 		margin-top: 0.5rem;
 	}
+	.wt-find-replace-settings {
+		margin-top: 0.75rem;
+		padding-top: 0.75rem;
+		border-top: 1px solid var(--island-border-color);
+
+		/* Hide when the settings slot received no content. */
+		&:not(:has(> :not(slot))) {
+			display: none;
+		}
+	}
 	.wt-find-replace-status {
 		display: flex;
 		align-items: center;

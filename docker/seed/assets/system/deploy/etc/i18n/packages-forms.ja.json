@@ -93,12 +93,13 @@
 
 	"form.system.packages.uninstall.start.title": "パッケージのアンインストール",
 	"form.system.packages.uninstall.start.subtitle": "このワークスペースからインストール済みのアプリや拡張を取り除きます。",
-	"form.system.packages.uninstall.start.description": "アンインストールするパッケージを選択してください。選択するたびに内容をチェックし、取り除かれるものをこのフォームに表示します。ここで決めるまで何も削除されません。ほかのインストール済みパッケージが必要とするパッケージは、そのパッケージと一緒にしかアンインストールできません。パッケージのために作成された設定、データ、アカウントは残ります。",
+	"form.system.packages.uninstall.start.description": "アンインストールするパッケージを選択してください。選択するたびに内容をチェックし、取り除かれるものをこのフォームに表示します。ここで決めるまで何も削除されません。ほかのインストール済みパッケージが必要とするパッケージは、そのパッケージと一緒にしかアンインストールできません。CMS に同梱されているパッケージはアンインストールできません。パッケージのために作成された設定、データ、アカウントは残ります。",
 	"form.system.packages.uninstall.start.loading": "インストール済みパッケージを読み込んでいます…",
 	"form.system.packages.uninstall.start.loadFailed": "インストール済みパッケージを読み込めませんでした: ",
 	"form.system.packages.uninstall.start.none": "このワークスペースにインストールされているパッケージはありません。",
 	"form.system.packages.uninstall.start.col.installed": "インストール日時",
 	"form.system.packages.uninstall.start.col.requiredBy": "必要としているパッケージ",
+	"form.system.packages.uninstall.start.bundled": "CMS に同梱",
 	"form.system.packages.uninstall.start.checking": "選択内容をチェックしています…",
 	"form.system.packages.uninstall.start.checkFailed": "選択内容をチェックできませんでした: ",
 	"form.system.packages.uninstall.start.filesRemoved": "{count} ファイルを削除",
@@ -135,6 +136,7 @@
 
 	"form.system.packages.finding.uninstall.nothingSelected": "パッケージが選択されていません。",
 	"form.system.packages.finding.uninstall.notInstalled": "このパッケージはこのワークスペースにインストールされていません。",
+	"form.system.packages.finding.uninstall.bundled": "このパッケージは CMS に同梱されているため、アンインストールできません。",
 	"form.system.packages.finding.uninstall.requiredBy": "ほかのインストール済みパッケージがこのパッケージを必要としています。一緒にアンインストールするか、残してください。",
 	"form.system.packages.finding.uninstall.noFiles": "記録にファイルがありません。記録だけを削除します。",
 	"form.system.packages.finding.uninstall.bundledPath": "このパッケージのファイルは現在プラットフォームが所有しているため、そのまま残します。",

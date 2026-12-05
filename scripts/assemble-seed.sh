@@ -4,17 +4,24 @@
 # The seed's sources in docker/seed are never changed: the script copies them
 # to build/seed and adds the parts that are build output rather than sources,
 # from one built Webtop:
-#   assets/system/deploy/usr/share/webtop/     the Webtop with every app
-#   assets/workspace/deploy/usr/share/webtop/  the Webtop for the other workspaces,
-#                                              without SYSTEM_ONLY_APPS
+#   assets/system/deploy/usr/share/webtop/     the Webtop, without the apps of
+#                                              the bundled packages
+#   assets/workspace/deploy/usr/share/webtop/  the same for the other workspaces,
+#                                              also without SYSTEM_ONLY_APPS
 #   assets/workspace/deploy/etc/i18n/          the global message bundles, copied
 #                                              from assets/system
+#   packages/                                  the bundled packages, one ZIP each,
+#                                              and their list PACKAGES, built by
+#                                              scripts/build-bundled-packages.mjs
+#                                              from the same Webtop
 # and the rest of assets/workspace/, copied from assets/system (see below).
 # The assets/ tree is applied to every workspace on every start of the
-# container (see docker/README.md).
+# container, and the packages are installed or upgraded right after it (see
+# docker/README.md, "Bundled assets and configuration").
 #
-# Build the Webtop first (cd webtop && npm run build:prod). build/seed is
-# assembled anew on every run: what an earlier run left there is removed.
+# Build the Webtop first (cd webtop && npm run build:prod); Node.js runs the
+# package build. build/seed is assembled anew on every run: what an earlier
+# run left there is removed.
 
 set -euo pipefail
 
@@ -75,6 +82,19 @@ rm -rf "${SEED_DIR}"
 mkdir -p "${SEED_DIR}"
 cp -R "${SEED_SOURCE}/." "${SEED_DIR}/"
 
+# The bundled packages (see documents/packages.md, "Bundled packages"): their
+# ZIPs and PACKAGES go into the seed, and their apps are left out of the
+# Webtop the assets carry, so that each app has one owner, its package.
+node scripts/build-bundled-packages.mjs --webtop-dist "${WEBTOP_DIST}" --out "${SEED_DIR}/packages"
+if [[ ! -f "${SEED_DIR}/packages/PACKAGES" ]]; then
+    echo "ERROR: the bundled packages were not all built; ${SEED_DIR}/packages has no PACKAGES." >&2
+    exit 1
+fi
+PACKAGED_APPS=()
+while IFS= read -r app; do
+    PACKAGED_APPS+=("${app%$'\r'}")
+done < <(node -e "for (const p of JSON.parse(require('fs').readFileSync('packages/bundled.json', 'utf8')).packages) for (const a of p.webtopApps) console.log(a)")
+
 # Replaces the destination directory with a copy of the source directory.
 copy_tree() {
     rm -rf "$2"
@@ -93,17 +113,18 @@ copy_tree "${WEBTOP_DIST}" "${SEED_ASSETS}/workspace/deploy/usr/share/webtop"
 for app in "${SYSTEM_ONLY_APPS[@]}"; do
     rm -rf "${SEED_ASSETS}/workspace/deploy/usr/share/webtop/apps/${app}"
 done
+for app in "${PACKAGED_APPS[@]}"; do
+    for assets in system workspace; do
+        rm -rf "${SEED_ASSETS}/${assets}/deploy/usr/share/webtop/apps/${app}"
+    done
+done
 copy_tree "${SEED_ASSETS}/system/deploy/etc/i18n" "${SEED_ASSETS}/workspace/deploy/etc/i18n"
 # webtop
 copy_tree "${SEED_ASSETS}/system/deploy/content/WEB-INF/web.yml" "${SEED_ASSETS}/workspace/deploy/content/WEB-INF/web.yml"
 copy_tree "${SEED_ASSETS}/system/provisioning/webtop.yml" "${SEED_ASSETS}/workspace/provisioning/webtop.yml"
 # content browser app: Server-side assets
 copy_tree "${SEED_ASSETS}/system/deploy/etc/eip/routes/webtop/media-metadata.xml" "${SEED_ASSETS}/workspace/deploy/etc/eip/routes/webtop/media-metadata.xml"
-# mail app: Server-side assets
-copy_tree "${SEED_ASSETS}/system/deploy/etc/eip/routes/webtop/mail.xml" "${SEED_ASSETS}/workspace/deploy/etc/eip/routes/webtop/mail.xml"
-copy_tree "${SEED_ASSETS}/system/deploy/etc/graphql/webtop/mail" "${SEED_ASSETS}/workspace/deploy/etc/graphql/webtop/mail"
-copy_tree "${SEED_ASSETS}/system/deploy/usr/local/classes/webtop/mail" "${SEED_ASSETS}/workspace/deploy/usr/local/classes/webtop/mail"
-copy_tree "${SEED_ASSETS}/system/provisioning/mail.yml" "${SEED_ASSETS}/workspace/provisioning/mail.yml"
+copy_tree "${SEED_ASSETS}/system/deploy/usr/local/classes/webtop/media" "${SEED_ASSETS}/workspace/deploy/usr/local/classes/webtop/media"
 # dashboard app: the providers of its own cards
 copy_tree "${SEED_ASSETS}/system/deploy/usr/local/classes/webtop/dashboard" "${SEED_ASSETS}/workspace/deploy/usr/local/classes/webtop/dashboard"
 # notification center: Server-side assets
@@ -130,3 +151,4 @@ copy_tree "${SEED_ASSETS}/system/provisioning/security.yml" "${SEED_ASSETS}/work
 echo "OK: ${SEED_DIR} assembled from ${SEED_SOURCE} and ${WEBTOP_DIST}"
 echo "  system:    $(find "${SEED_ASSETS}/system" -type f | wc -l) files"
 echo "  workspace: $(find "${SEED_ASSETS}/workspace" -type f | wc -l) files"
+echo "  packages:  $(grep -c . "${SEED_DIR}/packages/PACKAGES")"

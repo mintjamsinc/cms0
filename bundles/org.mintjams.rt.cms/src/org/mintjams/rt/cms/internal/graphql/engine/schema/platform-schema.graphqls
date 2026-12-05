@@ -80,6 +80,9 @@ type Query {
   """A single node by absolute path, or null when it does not exist."""
   node(path: String!): Node
 
+  """A single node by its identifier (`Node.id`), or null when there is none the caller can read. The identifier stays when the node is moved or renamed."""
+  nodeById(id: String!): Node
+
   """Child nodes of the node at the given path (Relay connection)."""
   children(path: String!, first: Int = 20, after: String): NodeConnection!
 
@@ -146,6 +149,8 @@ type InstalledPackage {
   requires: [PackageRequirement!]!
   """The ids of the installed packages that require this package."""
   requiredBy: [String!]!
+  """True when the running image bundles the package for this workspace: every start installs and upgrades it, and it cannot be uninstalled (an update, from the portal say, is fine). See documents/packages.md, "Bundled packages"."""
+  bundled: Boolean!
   """The description from the manifest, for the requested locale."""
   description: String
   vendor: PackageVendor
@@ -1395,6 +1400,8 @@ type AppExtension {
   """The name of the extension within the app; .extensions.yml names it as <app relPath>/<identifier>."""
   identifier: String!
   title: String
+  """A class of the Webtop's icon font (`bi-*`), where the extended app shows one."""
+  icon: String
   """ES module inside the app directory, relative to it."""
   module: String!
 }

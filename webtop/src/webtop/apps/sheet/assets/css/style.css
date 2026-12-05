@@ -1,0 +1,164 @@
+@charset "utf-8";
+
+/* ============================================================================
+ * Sheet — layout
+ *
+ * Theme tokens / shared components live in webtop-app.css; everything inside
+ * #sheet-host is drawn by the spreadsheet library with its own stylesheet
+ * (vendor/univer/index.css). This file adds the frame around it.
+ * ============================================================================ */
+
+:root {
+	--navbar-height: 2.5rem;
+}
+
+#app {
+	height: 100%;
+}
+
+/* The file's name, beside the file actions. */
+.sheet-name {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	font-size: 0.8125rem;
+	font-weight: 600;
+}
+
+/* Find and replace (left pane), as in the Memo app; the form is
+ * wt-find-replace (webtop-ui.css). */
+.sidebar-panel {
+	overflow-y: auto;
+	min-width: 16rem;
+}
+
+.sidebar-panel-content {
+	display: flex;
+	flex-direction: column;
+}
+
+.sidebar-section-body {
+	margin-bottom: 0.75rem;
+}
+
+.content-main {
+	flex: 1;
+	min-width: 0;
+	min-height: 0;
+}
+
+#sheet-host {
+	width: 100%;
+	height: 100%;
+}
+
+/* ----------------------------------------------------------------------------
+ * Error overlay — same look as the Memo app and the Text Editor
+ * -------------------------------------------------------------------------- */
+.error-overlay {
+	position: absolute;
+	inset: 1rem;
+	background-color: var(--body-bg);
+	display: flex;
+	justify-content: center;
+	align-items: center;
+	color: var(--text-color);
+	border-radius: 1rem;
+	box-shadow: var(--island-shadow);
+	z-index: 1000;
+}
+
+/* The version-control dialogs stack up to three actions in the footer —
+ * let them wrap (the wt-dialog footer offers no class hook). */
+.dialog-footer {
+	flex-wrap: wrap;
+}
+
+.fs-2 { font-size: 1.5rem !important; }
+
+/* ----------------------------------------------------------------------------
+ * The library's frame in the Webtop's type
+ *
+ * The page font (webtop-app.css) already reaches the library's elements, but
+ * their sizes are its own: 14px tabs, toolbar and menus, 12px sheet tabs.
+ * They are brought to the 13px the other apps use. Its inputs take the
+ * browser's font unless told otherwise, and the cell name box (left of fx)
+ * is put in Arial by an inline style on the box around its input. The row
+ * and column headers are drawn on a canvas; app.ts gives them the page font.
+ * -------------------------------------------------------------------------- */
+.univer-text-sm,
+[data-u-comp="slide-tab-item"] {
+	font-size: 0.8125rem;
+}
+
+input[class*="univer-"],
+textarea[class*="univer-"] {
+	font-family: inherit;
+}
+
+[style*="font-family"]:has(> input[class*="univer-"]) {
+	font-family: inherit !important;
+}
+
+/* ----------------------------------------------------------------------------
+ * The library's own dialogs
+ *
+ * Its questions in plain text are asked in the app's dialog (webtop-confirm.ts);
+ * the few that carry a form of the library's (the sort's choices) keep its
+ * dialog. The near-black veil it lays over the window (#000c) is made light,
+ * closer to the Webtop's dialogs, which lay none.
+ * -------------------------------------------------------------------------- */
+.univer-bg-\[rgba\(0\,0\,0\,0\.8\)\] {
+	background-color: rgba(0, 0, 0, 0.15);
+}
+
+/* ----------------------------------------------------------------------------
+ * Printing —the sheet in front as a table (see printSheet in app.ts). The
+ * table is in the page only on paper; the window, and whatever the
+ * spreadsheet library keeps beside it, is left out. The table keeps the size
+ * it has on the screen, or the page's width when it is wider, with the
+ * columns in their proportions.
+ * -------------------------------------------------------------------------- */
+#sheet-print {
+	display: none;
+}
+
+@media print {
+	html, body {
+		height: auto !important;
+		overflow: visible !important;
+		background: #fff !important;
+		color: #000 !important;
+	}
+
+	body > *:not(#sheet-print) {
+		display: none !important;
+	}
+
+	#sheet-print {
+		display: block;
+		font-size: 11pt;
+		color: #000;
+		-webkit-print-color-adjust: exact;
+		print-color-adjust: exact;
+	}
+
+	#sheet-print > .wt-sheet-table {
+		width: min(var(--wt-sheet-width), 100%) !important;
+		--wt-sheet-gridline: transparent;
+	}
+
+	#sheet-print > .wt-sheet-table col {
+		width: var(--wt-sheet-print-width) !important;
+	}
+
+	#sheet-print tr {
+		break-inside: avoid;
+	}
+
+	.sheet-print-more {
+		margin: 0.5rem 0 0;
+		font-size: 9pt;
+		color: #555;
+	}
+}

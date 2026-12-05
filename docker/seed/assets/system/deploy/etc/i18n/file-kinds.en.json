@@ -1,6 +1,7 @@
 {
 	"webtop.fileKind.folder": "Folder",
 	"webtop.fileKind.application/vnd.mintjams.cms.memo+json": "Memo",
+	"webtop.fileKind.application/vnd.mintjams.cms.sheet+json": "Sheet",
 	"webtop.fileKind.application/vnd.webtop.eip+xml": "EIP/route document",
 	"webtop.fileKind.application/bpmn+xml": "BPMN document",
 	"webtop.fileKind.application/dmn+xml": "DMN document",

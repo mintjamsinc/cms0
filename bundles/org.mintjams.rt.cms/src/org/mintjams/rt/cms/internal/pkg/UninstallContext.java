@@ -30,6 +30,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import org.mintjams.rt.cms.internal.seed.BundledPackageDeployer;
 import org.mintjams.script.resource.Resource;
 import org.mintjams.script.resource.ResourceException;
 import org.mintjams.script.resource.Session;
@@ -49,6 +50,7 @@ public final class UninstallContext {
 	private final Map<String, List<String>> fRequiredBy;
 
 	private Set<String> fSeedPaths;
+	private Set<String> fBundledIds;
 	private List<Finding> fFindingsSoFar = Collections.emptyList();
 
 	UninstallContext(Session session, PackageRecords records, List<String> requestedIds,
@@ -129,6 +131,17 @@ public final class UninstallContext {
 			fSeedPaths = PackageRecords.readSeedPaths(fSession);
 		}
 		return fSeedPaths;
+	}
+
+	/**
+	 * The ids of the packages the running image bundles for this workspace,
+	 * read on first use; they cannot be uninstalled.
+	 */
+	public Set<String> getBundledIds() throws IOException {
+		if (fBundledIds == null) {
+			fBundledIds = BundledPackageDeployer.readBundledIds(getWorkspaceName());
+		}
+		return fBundledIds;
 	}
 
 	/** Tells whether a recorded file still exists as a file. */

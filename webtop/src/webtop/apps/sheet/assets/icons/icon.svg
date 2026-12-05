@@ -1,0 +1,31 @@
+<svg viewBox="0 0 180 180" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="sheet">
+  <defs>
+    <clipPath id="clip-sheet"><rect x="0" y="0" width="180" height="180" rx="42" ry="42"/></clipPath>
+    <linearGradient id="hl-sheet" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="white" stop-opacity="0.25"/>
+      <stop offset="55%" stop-color="white" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="bg-sheet" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#34d399"/>
+      <stop offset="100%" stop-color="#047857"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="180" height="180" rx="42" ry="42" fill="url(#bg-sheet)"/>
+  <g clip-path="url(#clip-sheet)">
+    <rect x="36" y="44" width="108" height="92" rx="8" fill="white"/>
+    <rect x="36" y="44" width="108" height="23" rx="8" fill="#a7f3d0"/>
+    <rect x="36" y="59" width="108" height="8" fill="#a7f3d0"/>
+    <g stroke="#6ee7b7" stroke-width="3">
+      <line x1="36" y1="67" x2="144" y2="67"/>
+      <line x1="36" y1="90" x2="144" y2="90"/>
+      <line x1="36" y1="113" x2="144" y2="113"/>
+      <line x1="72" y1="44" x2="72" y2="136"/>
+      <line x1="108" y1="44" x2="108" y2="136"/>
+    </g>
+  </g>
+  <g clip-path="url(#clip-sheet)">
+    <rect x="0" y="0" width="180" height="180" fill="url(#hl-sheet)"/>
+    <rect x="0.5" y="0.5" width="179" height="179" rx="41.5" ry="41.5"
+          fill="none" stroke="white" stroke-opacity="0.18" stroke-width="1"/>
+  </g>
+</svg>

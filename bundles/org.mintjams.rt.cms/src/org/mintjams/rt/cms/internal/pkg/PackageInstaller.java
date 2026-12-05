@@ -160,8 +160,17 @@ public final class PackageInstaller {
 	 * package; those are findings.
 	 */
 	public PackageInspection inspect(String packagePath) throws IOException {
+		return inspect(new PackageSource(fSession, packagePath));
+	}
+
+	/**
+	 * Reads the given package and tells what installing it into this
+	 * workspace would do. Never throws for a problem in the package; those
+	 * are findings.
+	 */
+	public PackageInspection inspect(PackageSource source) throws IOException {
+		String packagePath = source.getPath();
 		String workspaceName = fSession.getWorkspace().getName();
-		PackageSource source = new PackageSource(fSession, packagePath);
 		List<Finding> findings = new ArrayList<>();
 
 		String fileName = null;
@@ -244,6 +253,17 @@ public final class PackageInstaller {
 	 */
 	public InstallResult install(String packagePath, String installedBy, String expectedDigest, Monitor monitor)
 			throws IOException {
+		return install(new PackageSource(fSession, packagePath), installedBy, expectedDigest, monitor);
+	}
+
+	/**
+	 * Installs the given package, reporting to the monitor: a package in the
+	 * repository, or one the image bundles ({@link PackageSource#ofFile}).
+	 *
+	 * @see #install(String, String, String, Monitor)
+	 */
+	public InstallResult install(PackageSource source, String installedBy, String expectedDigest, Monitor monitor)
+			throws IOException {
 		long started = System.currentTimeMillis();
 		ClusterLeaseStore.Lease lease = null;
 		ClusterLeaseStore leases = Adaptables.getAdapter(fSession.adaptTo(javax.jcr.Session.class), ClusterLeaseStore.class);
@@ -254,7 +274,7 @@ public final class PackageInstaller {
 		try {
 			checkCancelled(monitor);
 			monitor.phase(PHASE_INSPECTING);
-			PackageInspection inspection = inspect(packagePath);
+			PackageInspection inspection = inspect(source);
 			if (!inspection.isOk()) {
 				throw new PackageInstallException(inspection);
 			}
@@ -264,7 +284,6 @@ public final class PackageInstaller {
 			PackageManifest manifest = inspection.getManifest();
 			PackageContents contents = inspection.getContents();
 			InstalledPackage installed = inspection.getInstalled();
-			PackageSource source = new PackageSource(fSession, packagePath);
 			monitor.total(contents.getDeployFileCount() + inspection.getRemovedPaths().size());
 			checkCancelled(monitor);
 

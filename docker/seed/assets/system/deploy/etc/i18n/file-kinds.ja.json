@@ -1,6 +1,7 @@
 {
 	"webtop.fileKind.folder": "フォルダー",
 	"webtop.fileKind.application/vnd.mintjams.cms.memo+json": "メモ",
+	"webtop.fileKind.application/vnd.mintjams.cms.sheet+json": "シート",
 	"webtop.fileKind.application/vnd.webtop.eip+xml": "EIP/ルートドキュメント",
 	"webtop.fileKind.application/bpmn+xml": "BPMN ドキュメント",
 	"webtop.fileKind.application/dmn+xml": "DMN ドキュメント",

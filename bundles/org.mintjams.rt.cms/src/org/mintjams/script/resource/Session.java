@@ -46,6 +46,7 @@ import org.mintjams.rt.cms.internal.CmsService;
 import org.mintjams.rt.cms.internal.provisioning.Provisioner;
 import org.mintjams.rt.cms.internal.script.WorkspaceScriptContext;
 import org.mintjams.rt.cms.internal.script.resource.CheckedInResource;
+import org.mintjams.rt.cms.internal.seed.BundledPackageDeployer;
 import org.mintjams.rt.cms.internal.seed.SeedDeployer;
 import org.mintjams.script.ScriptingContext;
 import org.mintjams.script.resource.security.AccessControlManager;
@@ -275,6 +276,12 @@ public class Session implements Closeable, Adaptable {
 			Set<String> seedPaths = Collections.emptySet();
 			if (seed != null) {
 				seedPaths = seed.deploy();
+				// The packages the image bundles come right after its files,
+				// in the same lease: an application moved from the seed into
+				// a package is removed by the seed and placed again by its
+				// package before anyone can use the workspace. A package that
+				// fails is logged and never stops the deployment.
+				BundledPackageDeployer.create(this).deploy();
 			}
 			DeployProgress progress = new DeployProgress();
 			deploy(jcrPath.resolve("deploy"), getRootFolder(), seedPaths, progress);

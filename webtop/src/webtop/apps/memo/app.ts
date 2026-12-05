@@ -45,6 +45,11 @@ import {
 // Conversation block: a conversation shown inside the memo; see chat-view.ts.
 import { createChatViewExtension, refreshChatViews, CHAT_VIEW_NODE, type ChatThreadApi } from "./chat-view.js";
 import { ChatServiceGraphQL } from "../../services/chat-service-graphql.js";
+// Extension block: a block another app draws; see extension-block.ts.
+import {
+	createExtensionBlockExtension, refreshExtensionBlocks, insertExtensionBlock, declaredBlocks, EXTENSION_DROP_HANDLER,
+	type ExtensionBlockHost,
+} from "./extension-block.js";
 // Side-effect import: registers the <wt-chat-thread> the conversation block shows.
 import { loadChatThreadTemplate } from "../../components/wt-chat-thread.js";
 // Block drag handle (the grip in the left gutter); see drag-handle.ts.
@@ -1054,6 +1059,7 @@ export const App = {
 			// conversation is kept by, and the path a dataset is created next to.
 			refreshChatViews();
 			refreshDatasetViews();
+			refreshExtensionBlocks();
 			if (idx === vm.currentFileIndex) {
 				vm.currentFile.mimeType = file.mimeType;
 				vm.currentFile.encoding = file.encoding;
@@ -1236,6 +1242,8 @@ export const App = {
 						return id.startsWith('/') ? '' : id;
 					},
 				}),
+				// Blocks other apps draw (see extension-block.ts).
+				createExtensionBlockExtension(vm.extensionBlockHost(tabId)),
 				// The grip next to the hovered block that drags it elsewhere.
 				createDragHandleExtension({
 					title: () => vm.t('app.memo.dragHandle', undefined, 'Drag to move, click to select'),
@@ -1243,6 +1251,30 @@ export const App = {
 				// Find & Replace (highlights + match registry); see search.ts.
 				createSearchExtension(),
 			];
+		},
+		// What an extension block is lent (see extension-block.ts). The memo is
+		// that of this editor's own tab, not of whichever tab is in front; the
+		// callbacks read the component lazily, so a block never holds a Proxy.
+		extensionBlockHost(tabId?: string): ExtensionBlockHost {
+			const vm = this;
+			return {
+				api: () => vm.instance?.api,
+				popup: () => vm.instance?.popup,
+				t: (key: string, params?: Record<string, any>, fallback?: string) => vm.t(key, params, fallback),
+				locale: () => vm.localization?.locale || '',
+				userId: () => vm.instance?.currentUser?.id || '',
+				apps: () => (window.parent as any).Webtop?.apps || [],
+				memo: () => {
+					const file = (vm.files as MemoFile[]).find((f: MemoFile) => f.id === tabId);
+					// Only a memo of the repository has a folder to put things next to
+					// and an identifier; the target's id falls back to the path.
+					const id = file?.inspectorItem?.id || '';
+					return {
+						path: file && file.kind === 'repository' ? file.path : '',
+						id: id.startsWith('/') ? '' : id,
+					};
+				},
+			};
 		},
 		// Tiptap's ResizableNodeView keeps each image hidden
 		// (visibility:hidden; pointer-events:none) until its <img> fires `load`.
@@ -1566,6 +1598,19 @@ export const App = {
 				{ key: 'table', icon: 'bi-table', title: vm.t('app.memo.slash.table', undefined, 'Table'), desc: vm.t('app.memo.slash.tableDesc', undefined, '3×3 table with header'), run: (e: Editor, r: Range) => e.chain().focus().deleteRange(r).insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
 				{ key: 'dataset', icon: 'bi-database', title: vm.t('app.memo.slash.dataset', undefined, 'Dataset'), desc: vm.t('app.memo.slash.datasetDesc', undefined, 'Folder of memos as an editable table'), run: (e: Editor, r: Range) => e.chain().focus().deleteRange(r).insertContent({ type: DATASET_VIEW_NODE, attrs: { path: '' } }).run() },
 				{ key: 'chat', icon: 'bi-chat-dots', title: vm.t('app.memo.slash.chat', undefined, 'Conversation'), desc: vm.t('app.memo.slash.chatDesc', undefined, 'The conversation of this memo, live in the page'), run: (e: Editor, r: Range) => e.chain().focus().deleteRange(r).insertContent({ type: CHAT_VIEW_NODE }).run() },
+				// The blocks the installed apps add (see extension-block.ts). The
+				// typed "/query" goes first; the block comes once its app answered.
+				...declaredBlocks(vm.extensionBlockHost()).map((b) => ({
+					key: 'ext:' + b.use,
+					icon: b.icon,
+					title: b.title,
+					desc: b.description,
+					run: (e: Editor, r: Range) => {
+						e.chain().focus().deleteRange(r).run();
+						const tabId = (vm.files as MemoFile[])[vm.currentFileIndex]?.id;
+						void insertExtensionBlock(vm.extensionBlockHost(tabId), e, b.use);
+					},
+				})),
 				{ key: 'divider', icon: 'bi-dash-lg', title: vm.t('app.memo.slash.divider', undefined, 'Divider'), desc: vm.t('app.memo.slash.dividerDesc', undefined, 'Horizontal rule'), run: (e: Editor, r: Range) => e.chain().focus().deleteRange(r).setHorizontalRule().run() },
 				{ key: 'pagebreak', icon: 'bi-file-break', title: vm.t('app.memo.slash.pageBreak', undefined, 'Page break'), desc: vm.t('app.memo.slash.pageBreakDesc', undefined, 'Start a new page when printed'), run: (e: Editor, r: Range) => e.chain().focus().deleteRange(r).setPageBreak().run() },
 			];
@@ -1890,6 +1935,11 @@ export const App = {
 				// (the block links to it) instead of opening anything.
 				const block = (event.target as HTMLElement | null)?.closest?.('[data-dataset-view]') as any;
 				if (block && typeof block[DATASET_DROP_HANDLER] === 'function' && block[DATASET_DROP_HANDLER](items)) {
+					return;
+				}
+				// A drop onto an extension block is offered to the block first.
+				const extension = (event.target as HTMLElement | null)?.closest?.('[data-extension-block]') as any;
+				if (extension && typeof extension[EXTENSION_DROP_HANDLER] === 'function' && extension[EXTENSION_DROP_HANDLER](items)) {
 					return;
 				}
 				const isImg = (it: any) => it && !it.isCollection && isImageFile(it.mimeType, it.name);

@@ -130,6 +130,7 @@ const MESSAGES_JA: Record<string, string> = {
 	'app.memo.table.deleteTable': '表を削除',
 	'app.memo.foreign.dataset': 'データセット（Memo アプリで表示します）',
 	'app.memo.foreign.chat': '会話（Memo アプリで表示します）',
+	'app.memo.foreign.extension': 'ほかのアプリのブロック（Memo アプリで表示します）',
 	'app.memo.color.tomato': 'トマト',
 	'app.memo.color.tangerine': 'タンジェリン',
 	'app.memo.color.banana': 'バナナ',
@@ -156,7 +157,7 @@ function translator(options: MemoEditorOptions): MemoTranslate {
 // Memo app's dataset-view.ts / chat-view.ts, so a block written back reads
 // there exactly as it was) that shows a note instead of the block.
 
-function foreignBlock(name: string, tag: string, attributes: Record<string, unknown>, label: () => string) {
+function foreignBlock(name: string, tag: string, attributes: Record<string, unknown>, label: () => string, iconClass = 'bi bi-database') {
 	return TiptapNode.create({
 		name,
 		group: 'block',
@@ -180,7 +181,7 @@ function foreignBlock(name: string, tag: string, attributes: Record<string, unkn
 				dom.className = 'wt-memo-foreign-block';
 				dom.contentEditable = 'false';
 				const icon = document.createElement('i');
-				icon.className = name === 'chatView' ? 'bi bi-chat-dots' : 'bi bi-database';
+				icon.className = iconClass;
 				const text = document.createElement('span');
 				text.textContent = label();
 				dom.append(icon, text);
@@ -233,7 +234,11 @@ export function createMemoEditor(options: MemoEditorOptions): MemoEditorHandle {
 				x: '', y: '', agg: 'count', series: '', bucket: 'month', start: '', end: '', widths: {}, order: [],
 			}, () => t('app.memo.foreign.dataset', 'A dataset (shown in the Memo app)')),
 			foreignBlock('chatView', 'data-chat-view', { file: '', channel: '' },
-				() => t('app.memo.foreign.chat', 'A conversation (shown in the Memo app)')),
+				() => t('app.memo.foreign.chat', 'A conversation (shown in the Memo app)'), 'bi bi-chat-dots'),
+			// A block another app draws (the Memo app's extension-block.ts): the
+			// name of the extension and its attributes stay as they are.
+			foreignBlock('extensionBlock', 'data-extension-block', { use: '', attrs: {} },
+				() => t('app.memo.foreign.extension', 'A block of another app (shown in the Memo app)'), 'bi bi-puzzle'),
 		],
 		onUpdate: () => options.onUpdate?.(handle),
 		onTransaction: () => refreshBar(),

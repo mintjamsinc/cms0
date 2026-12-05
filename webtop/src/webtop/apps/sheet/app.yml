@@ -1,0 +1,24 @@
+identifier: 3e45db8c-ed37-4f56-b42d-e0083c5f0db5
+title: Sheet
+icon: assets/icons/icon.svg
+# Spreadsheet. Registers as the editor of its own sheet documents
+# (application/vnd.mintjams.cms.sheet+json, saved with a .sheet extension).
+editor: true
+contentTypes:
+  - application/vnd.mintjams.cms.sheet+json
+actions:
+  open:
+    icon: open
+    label: Open
+# What Sheet adds to other apps. `memo.table` is a block of the Memo app: a
+# sheet shown as a table in a memo (memo/table.ts).
+extensions:
+  memo:
+    table:
+      title: Sheet
+      icon: bi-table
+      module: memo/table.js
+minimumWidth: 640
+minimumHeight: 480
+customWindowControls: true
+fileHandles: true

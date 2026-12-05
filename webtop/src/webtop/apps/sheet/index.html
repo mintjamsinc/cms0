@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0, user-scalable=no">
+	<title>Sheet</title>
+	<!-- The document <title> is intentionally left as a static literal: it is
+	     the browser/tab title, not app chrome, and is replaced by the shell. -->
+
+	<!-- Bootstrap Icons (bundled with webtop; see webtop/rollup.config.js) -->
+	<link rel="stylesheet" href="../../vendor/bootstrap-icons/bootstrap-icons.min.css?v=__BUILD_VERSION__">
+
+	<!-- The spreadsheet library's styles (copied from @univerjs/preset-sheets-core;
+	     see sheetConfig in webtop/rollup.config.js) -->
+	<link rel="stylesheet" href="./vendor/univer/index.css?v=__BUILD_VERSION__">
+	<link rel="stylesheet" href="./vendor/univer/sort.css?v=__BUILD_VERSION__">
+	<link rel="stylesheet" href="./vendor/univer/filter.css?v=__BUILD_VERSION__">
+	<link rel="stylesheet" href="./vendor/univer/find-replace.css?v=__BUILD_VERSION__">
+
+	<!-- Default CSS -->
+	<link href="./assets/css/style.css?v=__BUILD_VERSION__" rel="stylesheet" />
+	<link href="../../assets/css/webtop-app.css?v=__BUILD_VERSION__" rel="stylesheet" />
+	<link rel="stylesheet" href="../../components/wt-inspector.css?v=__BUILD_VERSION__">
+</head>
+
+<body>
+	<div id="app" class="d-flex flex-column" @mounted="onMounted" @unmount="onUnmount">
+
+		<!-- Readiness gate: the screen is compiled only after appLaunch() has
+		     loaded the component templates and flipped isReady, so every <wt-*>
+		     element is connected with its <template> already present. -->
+		<template v-if="isReady">
+
+		<!-- Top Toolbar (translucent) -->
+		<nav class="nav-bar window-drag-region">
+			<!-- Left: file actions -->
+			<div class="toolbar-group">
+				<button class="btn-icon" @click="saveFile" :disabled="!canSave"
+					:title="t('app.sheet.toolbar.save', undefined, 'Save (Ctrl+S)')">
+					<i class="bi bi-floppy"></i>
+				</button>
+				<button class="btn-icon" @click="openSaveAsDialog" :disabled="isSaving"
+					:title="t('app.sheet.toolbar.saveAs', undefined, 'Save As...')">
+					<i class="bi bi-floppy2"></i>
+				</button>
+				<button class="btn-icon" @click="printSheet" :disabled="file.isLoading"
+					:title="t('app.sheet.toolbar.print', undefined, 'Print (Ctrl+P)')">
+					<i class="bi bi-printer"></i>
+				</button>
+			</div>
+
+			<span class="sheet-name" :title="file.path || displayName">{{ displayName }}</span>
+
+			<span class="nav-spacer"></span>
+
+			<!-- Right: Pane Toggles -->
+			<div class="pane-toggles">
+				<button class="btn-icon pane-toggle-btn" :class="{active: sidebarPanelVisible}"
+					@click="toggleSidebarPanel" :title="t('app.sheet.toolbar.toggleFind', undefined, 'Find and Replace (Ctrl+F)')">
+					<i class="bi bi-layout-sidebar-inset"></i>
+				</button>
+				<button class="btn-icon pane-toggle-btn" :class="{active: detailPanelVisible}"
+					@click="toggleDetailPanel" :title="t('app.sheet.toolbar.toggleInspector', undefined, 'Toggle Inspector (Ctrl+I)')">
+					<i class="bi bi-layout-sidebar-inset-reverse"></i>
+				</button>
+			</div>
+
+			<!-- Right: Window Controls -->
+			<div class="window-controls">
+				<button class="btn-icon" @click="onMinimizeWindow" :title="t('common.minimize', undefined, 'Minimize')">
+					<i class="bi bi-dash-lg"></i>
+				</button>
+				<button class="btn-icon" @click="onToggleMaximizeWindow" :title="t('common.maximize', undefined, 'Maximize')">
+					<i class="bi bi-square"></i>
+				</button>
+				<button class="btn-icon window-control-close" @click="onCloseWindow" :title="t('common.close', undefined, 'Close')">
+					<i class="bi bi-x-lg"></i>
+				</button>
+			</div>
+		</nav>
+
+		<!-- Find and replace on the left, the spreadsheet (the library draws
+		     everything inside the host) and the Inspector on the right. -->
+		<div class="content-body">
+
+			<!-- Left pane: find and replace. The form is the app's; finding,
+			     the marks on the cells and replacing are the library's
+			     (see the find methods in app.ts). -->
+			<div v-if="sidebarPanelVisible" class="sidebar-panel island"
+				:style="{ width: sidebarPanelWidth + 'px' }">
+				<div class="sidebar-panel-content">
+					<div class="sidebar-section">
+						<div class="sidebar-section-body px-2">
+							<wt-find-replace v-model="find.term" v-model:replace="find.replace"
+								v-model:case-sensitive="find.caseSensitive"
+								:toggles="['caseSensitive']"
+								:focus-seq="find.focusSeq"
+								:labels="findReplaceLabels"
+								:read-only="file.readOnly"
+								@change="applyFindQuery"
+								@find-next="findNextMatch" @find-prev="findPreviousMatch"
+								@replace="replaceCurrentMatch" @replace-all="replaceAllMatches"
+								@escape="focusSheet">
+								<template v-slot:status="s">
+									<span v-if="find.replaced" :class="{'text-warning': find.replaced.failure > 0}">
+										<i v-if="find.replaced.failure > 0" class="bi bi-exclamation-circle me-1"></i>{{ replacedMessage }}
+									</span>
+									<span v-else-if="findNotFound" class="text-warning"><i class="bi bi-exclamation-circle me-1"></i>{{ t('app.sheet.find.noMatches', undefined, 'No matches') }}</span>
+									<span v-else-if="find.term && find.position > 0">{{ t('app.sheet.find.count', { current: find.position, total: find.count }, '{current} / {total}') }}</span>
+									<span v-else-if="find.term && find.count > 0">{{ t('app.sheet.find.total', { total: find.count }, '{total} matches') }}</span>
+								</template>
+								<template v-slot:settings>
+									<div class="wt-fields">
+										<wt-checkbox v-model="find.wholeCell" @change.stop="applyFindQuery"
+											:label="t('app.sheet.find.wholeCell', undefined, 'Match the whole cell')"></wt-checkbox>
+										<div class="wt-field">
+											<span class="wt-field-label">{{ t('app.sheet.find.scope', undefined, 'Search in') }}</span>
+											<wt-select v-model="find.scope" :items="findScopeItems" @change.stop="applyFindQuery"></wt-select>
+										</div>
+										<div class="wt-field">
+											<span class="wt-field-label">{{ t('app.sheet.find.direction', undefined, 'Search order') }}</span>
+											<wt-select v-model="find.direction" :items="findDirectionItems" @change.stop="applyFindQuery"></wt-select>
+										</div>
+										<div class="wt-field">
+											<span class="wt-field-label">{{ t('app.sheet.find.by', undefined, 'Look in') }}</span>
+											<wt-select v-model="find.by" :items="findByItems" @change.stop="applyFindQuery"></wt-select>
+										</div>
+									</div>
+								</template>
+							</wt-find-replace>
+						</div>
+					</div>
+				</div>
+			</div>
+
+			<!-- Sidebar resize handle -->
+			<wt-splitter v-if="sidebarPanelVisible" v-model:size="sidebarPanelWidth" :min="180" :max="600"></wt-splitter>
+
+			<div class="content-main island p-0">
+				<div id="sheet-host" ref="sheetHost"></div>
+			</div>
+
+			<!-- Detail Resize Handle -->
+			<wt-splitter v-if="detailPanelVisible" reverse v-model:size="detailPanelWidth"
+				:min="detailPanelMinWidth" :max="detailPanelMaxWidth"
+				@resize-end="persistDetailPanelState"></wt-splitter>
+
+			<!-- Inspector Panel — the open file, as in the Memo app. -->
+			<wt-inspector v-if="detailPanelVisible"
+				:target="inspectorTarget"
+				:api="inspectorApi"
+				:view-options="inspectorOptions"
+				:width="detailPanelWidth"
+				:localization="localization"
+				@reveal-item="onInspectorRevealItem($event.detail)"
+				@overlay-changed="onInspectorOverlayChanged($event.detail)"
+				@content-reverted="onInspectorContentReverted($event.detail)"></wt-inspector>
+		</div>
+
+		<!-- Bottom Status Bar (translucent) -->
+		<div class="status-bar window-drag-region">
+			<span class="nav-spacer"></span>
+			<div class="status-group">
+				<span v-if="file.readOnly" class="status-item"><i class="bi bi-lock me-1"></i>{{ t('app.sheet.statusbar.readOnly', undefined, 'Read-only') }}</span>
+				<span v-else-if="isSaving" class="status-item"><wt-spinner size="sm" class="me-1"></wt-spinner>{{ t('app.sheet.statusbar.saving', undefined, 'Saving...') }}</span>
+				<span v-else-if="file.isModified" class="status-item">{{ t('app.sheet.statusbar.modified', undefined, 'Modified') }}</span>
+				<span v-else-if="file.path" class="status-item">{{ t('app.sheet.statusbar.saved', undefined, 'Saved') }}</span>
+			</div>
+		</div>
+
+		<!-- Save As: the name and the chip to drag where the file goes -->
+		<wt-save-as v-model:open="saveAsDialog.visible" :file-name="saveAsDialog.fileName"
+			:formats="saveAsFormats" default-format="sheet" :labels="saveAsLabels"
+			@saved="onSaveAsSaved($event.detail)"></wt-save-as>
+
+		<wt-spinner v-if="file.isLoading" overlay size="lg"></wt-spinner>
+
+		<!-- Error Overlay -->
+		<div v-if="errorMessage && !file.isLoading" class="error-overlay flex-column text-center">
+			<i class="bi bi-exclamation-triangle-fill text-warning fs-2 mb-3"></i>
+			<span class="mb-3">{{ errorMessage }}</span>
+			<button type="button" class="wt" @click="dismissError">{{ t('common.close', undefined, 'Close') }}</button>
+		</div>
+
+		<!-- Checkout Confirmation Dialog — no ✕ / Escape: the choice is explicit. -->
+		<wt-dialog :open="checkoutDialog.visible" :closable="false" :esc-close="false">
+			<template v-slot:title="d">
+				<i class="bi bi-box-arrow-up-right me-2"></i>{{ t('app.sheet.checkout.title', undefined, 'Checkout Required') }}
+			</template>
+			<template v-slot="d">
+				<p>{{ t('app.sheet.checkout.message', undefined, 'This sheet is under version control and needs to be checked out before it is saved.') }}</p>
+				<p class="text-muted fs-small mb-0">{{ t('app.sheet.checkout.version', { version: file.baseVersionName }, 'Version: {version}') }}</p>
+			</template>
+			<template v-slot:footer="d">
+				<button class="wt" @click="onCheckoutDialogAction('cancel')">{{ t('common.cancel', undefined, 'Cancel') }}</button>
+				<button class="wt wt-primary wt-outlined" @click="onCheckoutDialogAction('checkout')">
+					<i class="bi bi-box-arrow-up-right me-1"></i>{{ t('app.sheet.checkout.checkout', undefined, 'Checkout') }}
+				</button>
+				<button class="wt wt-primary" @click="onCheckoutDialogAction('checkoutAndCheckin')">
+					<i class="bi bi-check2-circle me-1"></i>{{ t('app.sheet.checkout.checkoutAndCheckin', undefined, 'Checkout & Checkin after Save') }}
+				</button>
+			</template>
+		</wt-dialog>
+
+		<!-- Checkin Dialog — no ✕ / Escape: the choice is explicit. -->
+		<wt-dialog :open="checkinDialog.visible" :closable="false" :esc-close="false">
+			<template v-slot:title="d">
+				<i class="bi bi-floppy-fill me-2"></i>{{ t('app.sheet.checkin.title', undefined, 'Sheet Saved') }}
+			</template>
+			<template v-slot="d">
+				<p>{{ t('app.sheet.checkin.message', undefined, 'The sheet has been saved successfully. Would you like to create a new version?') }}</p>
+				<p class="text-muted fs-small mb-0">{{ t('app.sheet.checkin.currentVersion', { version: file.baseVersionName }, 'Current version: {version}') }}</p>
+			</template>
+			<template v-slot:footer="d">
+				<button class="wt" @click="closeCheckinDialog" :disabled="checkinDialog.isLoading">{{ t('app.sheet.checkin.keepEditing', undefined, 'Keep Editing') }}</button>
+				<button class="wt wt-primary wt-outlined" @click="submitCheckpoint" :disabled="checkinDialog.isLoading">
+					<i class="bi bi-save me-1"></i>{{ t('app.sheet.checkin.checkpoint', undefined, 'Checkpoint') }}
+				</button>
+				<button class="wt wt-primary" @click="submitCheckin" :disabled="checkinDialog.isLoading">
+					<i class="bi bi-box-arrow-in-down-left me-1"></i>{{ t('app.sheet.checkin.checkin', undefined, 'Checkin') }}
+				</button>
+			</template>
+		</wt-dialog>
+
+		<!-- Close Confirmation Dialog — no ✕ / Escape: the choice is explicit. -->
+		<wt-dialog :open="closeConfirmDialog.visible" :closable="false" :esc-close="false">
+			<template v-slot:title="d">
+				<i class="bi bi-exclamation-triangle-fill me-2"></i>{{ t('app.sheet.unsaved.title', undefined, 'Unsaved Changes') }}
+			</template>
+			<template v-slot="d">
+				<p class="mt-0">{{ t('app.sheet.unsaved.hasChanges', { name: displayName }, 'The sheet "{name}" has unsaved changes.') }}</p>
+				<p v-if="file.path">{{ t('app.sheet.unsaved.prompt', undefined, 'Do you want to save your changes before closing?') }}</p>
+				<p v-else>{{ t('app.sheet.unsaved.promptUntitled', undefined, 'It has not been saved anywhere yet. To keep it, cancel and use "Save As".') }}</p>
+			</template>
+			<template v-slot:footer="d">
+				<button class="wt" @click="onCloseConfirmDialogAction('cancel')">{{ t('common.cancel', undefined, 'Cancel') }}</button>
+				<button class="wt wt-danger" @click="onCloseConfirmDialogAction('discard')">
+					<i class="bi bi-trash me-1"></i>{{ t('app.sheet.unsaved.dontSave', undefined, "Don't Save") }}
+				</button>
+				<button v-if="file.path" class="wt wt-primary" @click="onCloseConfirmDialogAction('save')">
+					<i class="bi bi-floppy me-1"></i>{{ t('common.save', undefined, 'Save') }}
+				</button>
+			</template>
+		</wt-dialog>
+
+		<!-- A question of the spreadsheet's (delete a sheet, ...); ✕ / Escape answer no. -->
+		<wt-dialog :open="libraryConfirm.visible" size="sm" @close="answerLibraryConfirm(false)">
+			<template v-slot:title="d">
+				<i class="bi me-2" :class="libraryConfirm.danger ? 'bi-trash' : 'bi-exclamation-triangle-fill'"></i>{{ libraryConfirm.title }}
+			</template>
+			<template v-slot="d">
+				<p class="my-0">{{ libraryConfirm.message }}</p>
+			</template>
+			<template v-slot:footer="d">
+				<button v-if="libraryConfirm.cancelText" class="wt" @click="answerLibraryConfirm(false)">{{ t('common.cancel', undefined, 'Cancel') }}</button>
+				<button v-if="libraryConfirm.danger" class="wt wt-danger" @click="answerLibraryConfirm(true)">
+					<i class="bi bi-trash me-1"></i>{{ t('common.delete', undefined, 'Delete') }}
+				</button>
+				<button v-else class="wt wt-primary" @click="answerLibraryConfirm(true)">{{ libraryConfirm.cancelText ? (libraryConfirm.confirmText || t('common.ok', undefined, 'OK')) : t('common.ok', undefined, 'OK') }}</button>
+			</template>
+		</wt-dialog>
+
+		</template>
+		<!-- /Readiness gate -->
+	</div>
+
+	<script type="module" src="./app.js?v=__BUILD_VERSION__"></script>
+</body>
+
+</html>

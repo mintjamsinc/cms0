@@ -1,0 +1,30 @@
+# The Text Editor app of the Webtop, with its Preview window, a package
+# bundled with MintJams CMS.
+#
+# The app has no server side of its own. The two apps (deploy/usr/share/
+# webtop/apps/text-editor/ and text-editor-preview/) and images/icon.svg are
+# added from the built Webtop by scripts/build-bundled-packages.mjs; see
+# documents/packages.md, "Bundled packages".
+format: cms-package
+formatVersion: 1
+id: jp.mintjams.text-editor
+version: 1.0.0
+title: Text Editor
+description: Edits text and source files in the repository with syntax highlighting, and shows Markdown and HTML in a preview window beside the editor.
+vendor:
+  name: MintJams Inc.
+  url: https://www.mintjams.jp/
+license: MIT
+category: tool
+tags: [editor, text, markdown]
+images:
+  icon: images/icon.svg
+locales:
+  ja:
+    title: テキストエディター
+    description: リポジトリのテキストファイルやソースファイルを、構文の色分けつきで編集します。Markdown と HTML は横のプレビューウィンドウで確認できます。
+requires:
+  # The app is built against the Webtop of this platform release (its
+  # styles, components and icons), which is also the first release that
+  # installs bundled packages.
+  platform: ">=0.6.0"

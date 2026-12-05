@@ -351,8 +351,9 @@ extensions:
 
 The key under `extensions` is what is extended; the names under it are the
 app's own. The server hands them to the shell with the app
-(`App.extensions`: `kind`, `identifier`, `title`, `module`). A module path
-that leaves the app directory, or is not a `.js` / `.mjs` file, is dropped.
+(`App.extensions`: `kind`, `identifier`, `title`, `icon`, `module`). A
+module path that leaves the app directory, or is not a `.js` / `.mjs` file,
+is dropped.
 
 The Content Browser reads `extensions.content-browser` only, and ignores
 every other key under `extensions` — in `app.yml` as in `.extensions.yml`.

@@ -574,6 +574,41 @@ they no longer declare are not removed.
 A workspace's own `etc/jcr/deploy/` is still deployed as before, except at
 paths the image owns: those files are skipped with a warning.
 
+**Bundled packages.** The seed's `packages/` folder holds the packages the
+image comes with, one ZIP per package (`<id>-<version>.zip`), and
+`packages/PACKAGES`, which lists them, one per line:
+
+```
+<id> <version> <sha256 of the ZIP> <workspaces>
+```
+
+`<workspaces>` is `all` or the name of the one workspace the package goes
+into. `scripts/build-bundled-packages.mjs` writes the ZIPs and the list (see
+[`documents/packages.md`](../documents/packages.md#bundled-packages)). Right
+after the assets, under the same lease, every start brings each workspace in
+line with the list:
+
+| The image bundles the package and the workspace has | What happens |
+|---|---|
+| no installation of it | it is installed |
+| an older version | it is upgraded |
+| the same or a newer version (updated from the portal, say) | nothing |
+
+A package that an earlier image bundled and this one does not is
+uninstalled: its files and its record go, while its data, principals, ACLs
+and namespaces stay, as with any uninstallation. When another installed
+package requires it, it stays, and the next start tries again. The packages
+the image placed are recorded in `/var/seed/PACKAGES` in each workspace.
+
+The installer runs the same checks as an installation from the Tasks app,
+except `requires.platform`: a bundled package is built together with the
+image that carries it. The ZIP's SHA-256 must match the list. A package that
+fails is logged as an error and tried again at the next start; the other
+packages go on and the CMS starts all the same. A package's files belong to
+the package, not to the image: they are not in `MANIFEST`, and a file in the
+assets at a path a package places makes that package fail with
+`path.bundled`.
+
 **Configuration.** `config/` holds `etc/cms.yml`, `etc/repository.yml`,
 `etc/workspace-template/`, and the system workspace's `etc/` files.
 `CMS_CLUSTER_ENABLED=true` places `config/cluster`, whose `repository.yml`
@@ -590,13 +625,19 @@ clustered deployment.
 
 **Assembling the seed.** The Webtop is build output, not a source. After
 building it (`cd webtop && npm run build:prod`), run
-`./scripts/assemble-seed.sh` (or `.\scripts\assemble-seed.ps1`). It copies
-the sources in `docker/seed/` to `build/seed/` and lays the Webtop into
-`build/seed/assets/`: every app for the system workspace, and every app
-except `workspace-manager` for the others. `docker/seed/` itself is never
-changed, and `build/seed/` is assembled anew on every run, so no Webtop from
-another build is shipped. The image and the ZIP are built from `build/seed/`;
-the image build fails when the Webtop is missing there. Earlier versions of
+`./scripts/assemble-seed.sh` (or `.\scripts\assemble-seed.ps1`; both need
+Node.js). It copies the sources in `docker/seed/` to `build/seed/`, lays the
+Webtop into `build/seed/assets/` (every app for the system workspace, every
+app except `workspace-manager` for the others) and builds the bundled
+packages from the same Webtop into `build/seed/packages/`, with their list
+`PACKAGES` (sources in `packages/<app>/`, see
+[`documents/packages.md`](../documents/packages.md#bundled-packages)). The
+apps of the bundled packages are left out of the assets: each is placed by
+its package. `docker/seed/` itself is never changed, and `build/seed/` is
+assembled anew on every run, so no Webtop from another build is shipped. The
+image and the ZIP are built from `build/seed/`; the image build fails when the
+Webtop or the packages are missing there, or when a package does not match
+its SHA-256 in `PACKAGES`. Earlier versions of
 the script laid the Webtop down in `docker/seed/` itself: it refuses to run
 while `seed/assets/system/deploy/usr/share/webtop/` or `seed/assets/workspace/`
 is still there, so remove both.

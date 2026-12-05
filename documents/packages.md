@@ -483,6 +483,7 @@ package's id as its path.
 | Check | Finding codes | What it refuses or reports |
 | --- | --- | --- |
 | Selection | `uninstall.nothingSelected`, `uninstall.notInstalled` | an empty selection; an id that is not installed |
+| Bundled | `uninstall.bundled` | a package the running image bundles for the workspace (its seed's `packages/PACKAGES`, see [Bundled packages](#bundled-packages)): it comes with the platform and can be updated but not uninstalled. Once an image no longer bundles it, it can be |
 | Required by | `uninstall.requiredBy` | a package that another installed package **outside the selection** requires. Dependents selected along with it are fine: the selection is removed as one |
 | Recorded files | warnings `uninstall.noFiles`, `uninstall.bundledPath`, `uninstall.missingFiles` | a record without files (only the record is removed); a file now owned by the platform (left in place); files already gone (skipped) |
 
@@ -491,6 +492,7 @@ package's id as its path.
 1. Open the **Tasks** app of the workspace and switch to **Start a process**.
 2. Select **Uninstall Packages**. The form lists the installed packages with
    their version, installation date and the packages that require them.
+   A package that comes with the platform (`bundled`) has no checkbox.
    Select one or more: each change of the selection is checked
    (`Query.packageUninstallInspection`) and the form shows the checks'
    findings and, under *Details*, the files each package removes. The
@@ -535,6 +537,7 @@ query {
     fileCount
     requires { id constraint }
     requiredBy
+    bundled
     description vendor { name url } homepage license category tags
     images { icon thumbnail main screenshots { path caption } }
     imagesPath
@@ -546,7 +549,10 @@ query {
 
 The installation records of the workspace, sorted by id, read as the caller.
 `requires` comes from each package's recorded manifest; `requiredBy` lists
-the installed packages that require it. With a `locale`, `title`,
+the installed packages that require it. `bundled` is true for a package the
+running image bundles for the workspace: every start installs and upgrades
+it, and it cannot be uninstalled (`uninstall.bundled`). A page that offers
+uninstallation leaves such a package out. With a `locale`, `title`,
 `description` and `images` are those the manifest gives for that language
 (see [Texts in several languages](#the-manifest--packageyml)); without one
 they are the manifest's own. `images` are repository paths under
@@ -609,6 +615,154 @@ the records, and `Query.installedPackages` already lists them. A portal app
 uploads or fetches the package into the staging area, shows its own
 confirmation from `Query.packageInspection`, and has the installation
 queued the same way (`PackageAPI.requestInstall`, then `jobProgress`).
+
+## Bundled packages
+
+Some of the Webtop's apps come with MintJams CMS and are built as packages
+of their own, one per app, each with its own version, so that each can be
+listed in a catalog and updated by itself:
+
+| Folder | Package | Webtop apps |
+| --- | --- | --- |
+| `packages/mail/` | `jp.mintjams.mail` | `mail` |
+| `packages/reversi/` | `jp.mintjams.games.reversi` | `reversi` |
+| `packages/minesweeper/` | `jp.mintjams.games.minesweeper` | `minesweeper` |
+| `packages/numberplace/` | `jp.mintjams.games.numberplace` | `numberplace` |
+| `packages/memo/` | `jp.mintjams.memo` | `memo` |
+| `packages/sheet/` | `jp.mintjams.sheet` | `sheet` |
+| `packages/text-editor/` | `jp.mintjams.text-editor` | `text-editor`, `text-editor-preview` |
+| `packages/pdf-viewer/` | `jp.mintjams.pdf-viewer` | `pdf-viewer` |
+| `packages/radio/` | `jp.mintjams.radio` | `radio` |
+| `packages/sticky-notes/` | `jp.mintjams.sticky-notes` | `sticky-notes` |
+
+The other apps are part of the platform: those whose server side is Java
+(Content Browser, Tasks, Preferences, the consoles and modelers, and the
+rest), the Dashboard, whose cards other packages add, and Chat, whose server
+side the Webtop itself uses (the Inspector's Conversation tab, a memo's
+conversation block, the games' invitations).
+
+The image carries them in its seed: `scripts/assemble-seed.sh` builds them
+from the same Webtop as the rest of the seed into `packages/`, with their
+list `PACKAGES`, and leaves their apps out of the seed's assets. Every start
+installs or upgrades them in every workspace (and removes a package an
+earlier image bundled and this one does not; see
+[`docker/README.md`](../docker/README.md#bundled-assets-and-configuration),
+"Bundled packages"). They can be updated like any package, from the portal
+say, but not uninstalled.
+
+### Where a bundled package comes from
+
+| Source | What it gives |
+| --- | --- |
+| `packages/bundled.json` | the bundled packages: each one's folder under `packages/` and the Webtop apps it carries |
+| `packages/<app>/package.yml` | the manifest |
+| `packages/<app>/deploy/`, `provisioning/` | the server side (GraphQL, classes, EIP routes, descriptors), laid out as in any package |
+| `packages/<app>/images/` | optional; without it the package's icon is the first app's `assets/icons/icon.svg` |
+| `webtop/node_modules/` | the license texts of the third-party software in the apps (see [License text](#license-text)) |
+| `webtop/dist/webtop/apps/<app>/` | the app, from a production build of the Webtop, under `deploy/usr/share/webtop/apps/<app>/` |
+| `packages/released.json` | the contents of every version released |
+
+### Building
+
+```console
+$ cd webtop && npm run build:prod && cd ..
+$ node scripts/build-bundled-packages.mjs              # every bundled package
+$ node scripts/build-bundled-packages.mjs mail sheet   # the packages in these folders
+```
+
+The ZIPs are written to `build/packages/<id>-<version>.zip` (`--out` names
+another folder, `--webtop-dist` another Webtop build). The same contents
+always make the same ZIP: entries in path order, no folder entries, one
+fixed timestamp. Each line of the output names the package, its version, the
+first characters of its contents digest and whether that version was
+released. When every package of `bundled.json` has its ZIP in the output
+folder, the build also writes `PACKAGES` there, the list the image carries
+beside the ZIPs: `<id> <version> <sha256 of the ZIP> <workspaces>` per line,
+where the workspaces are the entry's `workspaces` in `bundled.json` (`all`
+when not given) or the name of one workspace.
+
+The build stops, and writes no ZIP for the package, when the package:
+
+- has no `id`, `version` or `requires.platform`, or one of them is
+  malformed;
+- comes from a development build of the Webtop;
+- has a `LICENSE.md` of its own in its folder (the build makes it), or
+  bundles a package that ships no license file under a license without a
+  standard text here, or its `LICENSE.md` comes to more than 1 MiB;
+- has the version of a released package but other contents, or a version
+  older than one released.
+
+### License text
+
+The build writes each package's `LICENSE.md`; there is none in
+`packages/<app>/`. It holds:
+
+1. **The package itself**: the MIT License of MintJams CMS (the
+   repository's `LICENSE`), which covers the app and the parts of the Webtop
+   built into it (its components, services and libraries).
+2. **Every third-party package in the app's scripts**: name, version, the
+   scripts it went into, its copyright notices, license, source and the full
+   text of its license, with its `NOTICE` file when it has one. The list is
+   read from the source maps of the app's built scripts, as for
+   `webtop/THIRD_PARTY_LICENSES.md`, and the texts from the packages in
+   `webtop/node_modules`.
+3. **Files shipped beside the scripts** (PDF.js in the PDF Viewer, the
+   spreadsheet library's stylesheets in Sheet), under the package they come
+   from, with every further license file in their folder (the fonts, CMaps
+   and image decoders PDF.js brings).
+
+A package that ships no license file gets the standard text of its license
+(MIT, ISC or Apache-2.0, in `webtop/scripts/license-texts/`) with the
+copyright its `package.json` names, and its entry says so. Where neither the
+license text nor `package.json` names a copyright holder, the notice is taken
+from the comment that opens the package's main file. The code that makes the
+text is `webtop/scripts/third-party-licenses.mjs`, which also writes
+`webtop/THIRD_PARTY_LICENSES.md` (`npm run licenses` in `webtop/`).
+
+Since the text is part of the package's contents, upgrading a library
+changes the contents of every package that bundles it, and its version has to
+be raised.
+
+### Versions
+
+**`requires.platform` is required.** A bundled app loads the Webtop's own
+styles, components and icons and is built with the Webtop's shared code, so
+it states the oldest platform whose Webtop it works with. When in doubt, that
+is the platform release it is built for.
+
+**Contents that change need a new version.** The build takes a digest of
+the files of the ZIP and compares it with `packages/released.json`. The
+Webtop's cache-busting stamp (the `?v=…` every build changes) is left out,
+so a rebuild of unchanged sources has the same contents. Code an app shares
+with others (`webtop/src/webtop/lib/`, `services/`, the components bundled
+into it) is part of each app that includes it: a change there changes the
+contents of every such package, and the build names each one whose version
+has to be raised.
+
+**Releasing.** The packages are released with the platform release whose
+image carries them:
+
+1. On the sources of the release, record the versions:
+
+   ```console
+   $ node scripts/build-bundled-packages.mjs --release
+   ```
+
+   It records the contents of each version not released before in
+   `packages/released.json`. Commit the file with the release. The contents
+   leave out the build stamp, so any build of the same sources records the
+   same contents.
+2. Build the image from that commit (`assemble-seed`, then `docker-build`).
+   The packages built there pass the check against the record.
+3. Publish the ZIPs the image carries, `build/seed/packages/*.zip` (not
+   `PACKAGES`), once the platform release is out. They are the same files as
+   in the image; ZIPs from another Webtop build carry another stamp and
+   differ in their bytes. Published before the platform release, they would
+   be offered to platforms below their `requires.platform`, which cannot
+   install them.
+
+Record only what is released: a version recorded and then changed before
+its release has to be raised, although it never went out.
 
 ## Not yet
 

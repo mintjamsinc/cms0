@@ -11,6 +11,7 @@
 	"webtop.saveAs.open": "開く",
 	"webtop.saveAs.untitled": "untitled",
 	"webtop.saveAs.format.memo": "メモ",
+	"webtop.saveAs.format.sheet": "シート",
 	"webtop.saveAs.format.html": "HTML",
 	"webtop.saveAs.format.googleDocument": "Google ドキュメント",
 	"webtop.saveAs.format.text": "プレーンテキスト",

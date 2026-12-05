@@ -77,6 +77,7 @@
 	"webtop.fileType.bpmn": "BPMN ドキュメント",
 	"webtop.fileType.eipxml": "EIP/ルートドキュメント",
 	"webtop.fileType.memo": "メモ",
+	"webtop.fileType.sheet": "シート",
 	"webtop.alert.missingDesktop.title": "デスクトップフォルダーを利用できません",
 	"webtop.alert.missingDesktop.message": "デスクトップフォルダーが設定されていません。管理者にプロビジョニングを依頼し、サインアウトしてから再度サインインしてください。",
 	"webtop.reauth.title": "サインインし直してください",

@@ -382,7 +382,7 @@ extensions:
 ```
 
 The server hands the declaration to the shell with the app (`App.extensions`:
-`kind`, `identifier`, `title`, `module`); a module path that leaves the app
+`kind`, `identifier`, `title`, `icon`, `module`); a module path that leaves the app
 directory, or is not a `.js` / `.mjs` file, is dropped. Chat loads each module
 once, when it starts, and calls its default export with a context; the module
 answers with hooks, both optional:

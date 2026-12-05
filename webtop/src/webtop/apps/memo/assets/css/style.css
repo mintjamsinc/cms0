@@ -263,6 +263,78 @@
 	text-align: center;
 }
 
+/* A block another app draws (extension-block.ts). The frame is the memo's:
+   the block has no border of its own, and its heading (the extension's name
+   and the menu button) floats across the top right corner while the pointer
+   is on the block or the block is selected, so nothing moves when it shows.
+   It sits half in the margin above the block, to cover little of the block. */
+.memo-ext {
+	position: relative;
+	margin: 1rem 0;
+	border-radius: 0.375rem;
+	box-sizing: border-box;
+}
+
+.memo-ext.is-selected {
+	box-shadow: 0 0 0 2px var(--primary-color);
+}
+
+.memo-ext-head {
+	position: absolute;
+	top: -0.875rem;
+	right: 0.25rem;
+	z-index: 2;
+	display: none;
+	align-items: center;
+	gap: 0.375rem;
+	max-width: calc(100% - 0.5rem);
+	padding: 0.125rem 0.125rem 0.125rem 0.5rem;
+	border: 1px solid var(--island-border-color);
+	border-radius: 0.5rem;
+	/* Opaque: it lies over the block's own content. */
+	background: var(--body-bg);
+	box-shadow: 0 0.125rem 0.5rem rgb(0 0 0 / 0.12);
+	font-size: 12px;
+	user-select: none;
+}
+
+.memo-ext:hover > .memo-ext-head,
+.memo-ext.is-selected > .memo-ext-head,
+.memo-ext-head:focus-within {
+	display: flex;
+}
+
+.memo-ext-head > .bi {
+	flex-shrink: 0;
+	color: var(--text-soft-color);
+}
+
+.memo-ext-title {
+	min-width: 0;
+	font-weight: 600;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.memo-ext-body {
+	min-height: 2rem;
+}
+
+/* In place of a block that cannot be shown: its app is not installed, or
+   its module failed. */
+.memo-ext-note {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	padding: 0.5rem 0.75rem;
+	border: 1px dashed var(--memo-rule-color);
+	border-radius: 0.375rem;
+	color: var(--text-muted-color);
+	font-size: 13px;
+	user-select: none;
+}
+
 /* The header shows only while the cursor is in the block (.is-active); it is
    one small row: view switch, the view's controls, the block menu. */
 .memo-dataset-header {
@@ -1149,6 +1221,16 @@ textarea.memo-dataset-input {
 
 	.memo-chat-thread > wt-chat-thread {
 		height: auto;
+	}
+
+	/* A block another app draws: what it shows, without the heading and the
+	   selection ring. What is inside is the extension's to style for paper. */
+	.memo-ext-head {
+		display: none !important;
+	}
+
+	.memo-ext.is-selected {
+		box-shadow: none;
 	}
 
 	/* The table is the page width, and the columns keep the proportions set

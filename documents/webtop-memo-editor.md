@@ -15,7 +15,8 @@ round, because both use one definition of the document:
   (`{ version: 1, type: 'tiptap', doc }`; a bare `{ type: 'doc' }` is read
   too) and its MIME type. The Memo app builds its editor from it and adds
   what only the app does: the slash menu, dataset and conversation blocks,
-  the drag handle, find & replace, dropping files.
+  the blocks other apps add (`webtop-memo-blocks.md`), the drag handle,
+  find & replace, dropping files.
 - **`webtop/src/webtop/ui/wt-memo.css`** — the formatting toolbar and the
   document's look. The Memo app links it; the bundle appends it. The
   document rules apply under an element with the class `wt-memo`, scoped
@@ -79,9 +80,10 @@ reads as changed until it is written once. Take the baseline from
 - **Keyboard and Markdown shortcuts** are Tiptap's, as in the Memo app
   (`Ctrl+B`, `# ` for a heading, `- ` for a list, `Ctrl+Enter` for a page
   break, …).
-- **Blocks only the Memo app draws** — a dataset or a conversation — are
-  shown as a note ("shown in the Memo app") and kept with all their settings,
-  so an edit here never loses them.
+- **Blocks only the Memo app draws** — a dataset, a conversation, a block
+  another app adds (a sheet shown as a table, say) — are shown as a note
+  ("shown in the Memo app") and kept with all their settings, so an edit
+  here never loses them.
 - **Images** the memo holds are shown and can be resized; placing new ones
   (by dropping files) is the Memo app's.
 - In a box the document uses the box's width with small margins

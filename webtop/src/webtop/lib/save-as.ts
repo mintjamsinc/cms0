@@ -28,6 +28,7 @@ export function saveAsLabels(t: Translate): Record<string, string> {
 
 const FORMAT_LABELS: Record<string, string> = {
 	memo: 'Memo',
+	sheet: 'Sheet',
 	html: 'HTML',
 	googleDocument: 'Google document',
 	text: 'Plain text',
@@ -36,7 +37,7 @@ const FORMAT_LABELS: Record<string, string> = {
 	eip: 'EIP XML',
 };
 
-/** The label of a format shared by the editors: memo, html, googleDocument, text, asNamed, bpmn, eip. */
+/** The label of a format shared by the editors: memo, sheet, html, googleDocument, text, asNamed, bpmn, eip. */
 export function saveAsFormatLabel(t: Translate, key: string): string {
 	return t(`webtop.saveAs.format.${key}`, undefined, FORMAT_LABELS[key] || key);
 }

@@ -77,6 +77,7 @@
 	"webtop.fileType.bpmn": "BPMN Document",
 	"webtop.fileType.eipxml": "EIP/Route Document",
 	"webtop.fileType.memo": "Memo",
+	"webtop.fileType.sheet": "Sheet",
 	"webtop.alert.missingDesktop.title": "Desktop folder not available",
 	"webtop.alert.missingDesktop.message": "Your Desktop folder is not set up. Please ask your administrator to provision it, then sign out and sign in again.",
 	"webtop.reauth.title": "Sign in again",

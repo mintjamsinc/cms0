@@ -5,7 +5,7 @@
  */
 
 import { GraphQLClient } from '../graphql/client.js';
-import { CONTENT_QUERIES, CONTENT_MUTATIONS } from '../graphql/queries/content.js';
+import { CONTENT_QUERIES, CONTENT_MUTATIONS, GET_NODE_BY_ID_QUERY } from '../graphql/queries/content.js';
 import { resolveLocale } from './webtop-i18n-service.js';
 import { isFolderNode } from '../graphql/types.js';
 import type {
@@ -109,6 +109,18 @@ export class ContentServiceGraphQL {
       { path }
     );
     return data.node;
+  }
+
+  /**
+   * Get a single node by its identifier (Node.id), which stays when the node
+   * is moved or renamed; null when there is none the caller can read.
+   */
+  async getNodeById(id: string): Promise<Node | null> {
+    const data = await this.#client.query<{ nodeById: Node | null }>(
+      GET_NODE_BY_ID_QUERY,
+      { id }
+    );
+    return data.nodeById;
   }
 
   /**

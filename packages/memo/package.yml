@@ -1,0 +1,29 @@
+# The Memo app of the Webtop, a package bundled with MintJams CMS.
+#
+# The app has no server side of its own. The app (deploy/usr/share/webtop/
+# apps/memo/) and images/icon.svg are added from the built Webtop by
+# scripts/build-bundled-packages.mjs; see documents/packages.md,
+# "Bundled packages".
+format: cms-package
+formatVersion: 1
+id: jp.mintjams.memo
+version: 1.0.0
+title: Memo
+description: Writes memos in rich text and keeps them as files in the repository. Other apps add blocks to a memo, such as a sheet shown as a table or the conversation of a file.
+vendor:
+  name: MintJams Inc.
+  url: https://www.mintjams.jp/
+license: MIT
+category: tool
+tags: [memo, notes, documents]
+images:
+  icon: images/icon.svg
+locales:
+  ja:
+    title: メモ
+    description: リッチテキストでメモを書き、リポジトリにファイルとして保存します。表として表示するシートやファイルの会話など、他のアプリが追加するブロックもメモに入れられます。
+requires:
+  # The app is built against the Webtop of this platform release (its
+  # styles, components and icons), which is also the first release that
+  # installs bundled packages.
+  platform: ">=0.6.0"

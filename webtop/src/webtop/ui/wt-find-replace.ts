@@ -23,6 +23,10 @@
 // editor). Bump `focus-seq` to focus & select the find input (pane open,
 // Ctrl+F).
 // `read-only` hides the replace half, for a document that cannot be changed.
+// `toggles` names the option buttons shown beside the find input, of
+// 'caseSensitive', 'wholeWord' and 'regex' (all three by default), for a host
+// whose search does not have them all. Settings of the host's own (the sheet's
+// search scope, say) go in the `settings` slot, below the status.
 //
 // `labels` keys (all optional, English fallbacks):
 //   find, replace, findPlaceholder, replacePlaceholder, replaceAll, clear,
@@ -49,6 +53,8 @@ defineComponent('wt-find-replace', {
 		labels: { type: Object, default: () => ({}) },
 		/** Hides the replace half: the host's document cannot be changed. */
 		readOnly: { type: Boolean, default: false },
+		/** The option buttons shown: 'caseSensitive', 'wholeWord', 'regex'. */
+		toggles: { type: Array, default: () => ['caseSensitive', 'wholeWord', 'regex'] },
 	},
 	emits: ['change', 'find-next', 'find-prev', 'replace', 'replace-all', 'escape'],
 	watch: {
@@ -61,6 +67,9 @@ defineComponent('wt-find-replace', {
 		},
 	},
 	methods: {
+		shows(this: any, toggle: string): boolean {
+			return Array.isArray(this.toggles) && this.toggles.includes(toggle);
+		},
 		text(this: any, key: string, fallback: string): string {
 			return (this.labels && this.labels[key]) || fallback;
 		},

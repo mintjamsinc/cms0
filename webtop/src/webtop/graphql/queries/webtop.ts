@@ -62,6 +62,7 @@ export const WEBTOP_QUERIES = {
               kind
               identifier
               title
+              icon
               module
             }
           }

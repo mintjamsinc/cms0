@@ -1066,3 +1066,8 @@ export const CONTENT_MUTATIONS = {
     }
   `,
 } as const;
+
+/** GET_NODE with the node named by its identifier: the same fields, so both answers are one shape. */
+export const GET_NODE_BY_ID_QUERY = CONTENT_QUERIES.GET_NODE
+  .replace('query GetNode($path: String!)', 'query GetNodeById($id: String!)')
+  .replace('node(path: $path)', 'nodeById(id: $id)');

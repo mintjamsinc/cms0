@@ -1,0 +1,14 @@
+{
+	"packages": [
+		{ "folder": "mail", "webtopApps": ["mail"] },
+		{ "folder": "reversi", "webtopApps": ["reversi"] },
+		{ "folder": "minesweeper", "webtopApps": ["minesweeper"] },
+		{ "folder": "numberplace", "webtopApps": ["numberplace"] },
+		{ "folder": "memo", "webtopApps": ["memo"] },
+		{ "folder": "sheet", "webtopApps": ["sheet"] },
+		{ "folder": "text-editor", "webtopApps": ["text-editor", "text-editor-preview"] },
+		{ "folder": "pdf-viewer", "webtopApps": ["pdf-viewer"] },
+		{ "folder": "radio", "webtopApps": ["radio"] },
+		{ "folder": "sticky-notes", "webtopApps": ["sticky-notes"] }
+	]
+}

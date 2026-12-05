@@ -26,7 +26,7 @@
 	</div>
 
 	<div class="wt-form-body">
-		<p class="mt-0">{{ t('uninstall.start.description', null, 'Select the packages to uninstall. The selection is checked as you make it, and this form shows what uninstalling removes; nothing is removed until you decide here. A package that another installed package requires can only be uninstalled together with it. Settings, data and accounts created for the packages stay.') }}</p>
+		<p class="mt-0">{{ t('uninstall.start.description', null, 'Select the packages to uninstall. The selection is checked as you make it, and this form shows what uninstalling removes; nothing is removed until you decide here. A package that another installed package requires can only be uninstalled together with it. Packages that come with the platform cannot be uninstalled. Settings, data and accounts created for the packages stay.') }}</p>
 
 		<div v-if="loading" class="text-muted">{{ t('uninstall.start.loading', null, 'Loading the installed packages…') }}</div>
 
@@ -45,13 +45,14 @@
 				</thead>
 				<tbody>
 					<tr v-for="p in packages" :key="p.id">
-						<td><wt-checkbox v-model="p.selected" :disabled="starting || started" @change="onSelectionChange"></wt-checkbox></td>
+						<td><wt-checkbox v-if="!p.bundled" v-model="p.selected" :disabled="starting || started" @change="onSelectionChange"></wt-checkbox></td>
 						<td class="wt-wrap">
 							<div class="package-name">
 								<img v-if="iconUrl(p)" class="package-icon" :src="iconUrl(p)" alt="">
 								<div>{{ packageTitle(p) }}</div>
 							</div>
 							<div class="text-muted text-break">{{ p.id }}</div>
+							<div v-if="p.bundled" class="text-muted">{{ t('uninstall.start.bundled', null, 'Comes with the platform') }}</div>
 						</td>
 						<td>{{ p.version || '—' }}</td>
 						<td class="wt-wrap">
@@ -177,7 +178,7 @@ if (!host) {
 				locale: '',             // the reader's locale, for the manifests' titles and images
 				timeZone: '',           // the reader's time zone from Preferences, for the dates
 				loading: true,
-				packages: [],           // [{id, title, version, installedAt, installedBy, fileCount, requiredBy, selected}]
+				packages: [],           // [{id, title, version, installedAt, installedBy, fileCount, requiredBy, bundled, selected}]
 				checking: false,
 				inspection: null,       // PackageAPI.inspectUninstall as JSON, for inspectedKey
 				inspectedKey: '',       // the selection the inspection is about, ids joined by ','
@@ -287,7 +288,7 @@ if (!host) {
 
 					try {
 						const data = await host.graphql.query(
-								'query { installedPackages { id title version installedAt installedBy fileCount requiredBy imagesPath manifest } }');
+								'query { installedPackages { id title version installedAt installedBy fileCount requiredBy bundled imagesPath manifest } }');
 						const list = (data && data.installedPackages) || [];
 						this.packages = list.map((p) => ({ ...p, selected: false }));
 					} catch (e) {

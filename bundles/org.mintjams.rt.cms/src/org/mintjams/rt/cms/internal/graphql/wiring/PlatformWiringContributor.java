@@ -38,7 +38,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import javax.jcr.AccessDeniedException;
 import javax.jcr.Binary;
+import javax.jcr.ItemNotFoundException;
 import javax.jcr.Node;
 import javax.jcr.NodeIterator;
 import javax.jcr.Property;
@@ -99,6 +101,7 @@ import org.mintjams.rt.cms.internal.script.WorkspaceScriptContext;
 import org.mintjams.rt.cms.internal.script.resource.JcrAction;
 import org.mintjams.rt.cms.internal.job.delete.DeleteJob;
 import org.mintjams.rt.cms.internal.security.CmsServiceCredentials;
+import org.mintjams.rt.cms.internal.seed.BundledPackageDeployer;
 import org.mintjams.rt.cms.internal.util.ISO8601;
 import org.mintjams.searchindex.SearchIndex;
 import org.mintjams.tools.adapter.Adaptables;
@@ -186,6 +189,7 @@ public final class PlatformWiringContributor implements WiringContributor {
 				.dataFetcher("Query", "cluster", (DataFetcher<Object>) PlatformWiringContributor::cluster)
 				.dataFetcher("Query", "localServices", (DataFetcher<Object>) PlatformWiringContributor::localServices)
 				.dataFetcher("Query", "node", (DataFetcher<Object>) PlatformWiringContributor::node)
+				.dataFetcher("Query", "nodeById", (DataFetcher<Object>) PlatformWiringContributor::nodeById)
 				.dataFetcher("Query", "children", (DataFetcher<Object>) PlatformWiringContributor::children)
 				.dataFetcher("Query", "references", (DataFetcher<Object>) PlatformWiringContributor::references)
 				.dataFetcher("Query", "xpath", (DataFetcher<Object>) PlatformWiringContributor::xpath)
@@ -356,6 +360,26 @@ public final class PlatformWiringContributor implements WiringContributor {
 			return null;
 		}
 		return NodeMapper.toGraphQL(session.getNode(path), astSelection(environment.getSelectionSet()),
+				new PrincipalDisplayNameResolver(session));
+	}
+
+	/**
+	 * {@code Query.nodeById(id)} — the node with the identifier, or null when
+	 * there is none or the caller cannot read it.
+	 */
+	private static Object nodeById(DataFetchingEnvironment environment) throws Exception {
+		Session session = session(environment);
+		String id = environment.getArgument("id");
+		if (id == null || id.isBlank()) {
+			return null;
+		}
+		Node node;
+		try {
+			node = session.getNodeByIdentifier(id);
+		} catch (ItemNotFoundException | AccessDeniedException e) {
+			return null;
+		}
+		return NodeMapper.toGraphQL(node, astSelection(environment.getSelectionSet()),
 				new PrincipalDisplayNameResolver(session));
 	}
 
@@ -670,10 +694,20 @@ public final class PlatformWiringContributor implements WiringContributor {
 		String locale = environment.getArgument("locale");
 		List<InstalledPackage> installed = new PackageRecords(session).list();
 		Map<String, List<String>> requiredBy = PackageRecords.requiredBy(installed);
+		java.util.Set<String> bundled;
+		try {
+			bundled = BundledPackageDeployer.readBundledIds(context.getWorkspaceName());
+		} catch (Throwable ex) {
+			// Shown as not bundled; the uninstall check, which reads the same
+			// list, refuses the uninstallation all the same.
+			CmsService.getLogger(PlatformWiringContributor.class).error("The bundled packages of the image could not be read.", ex);
+			bundled = java.util.Collections.emptySet();
+		}
 		List<Map<String, Object>> result = new ArrayList<>();
 		for (InstalledPackage p : installed) {
 			Map<String, Object> m = p.toMap(locale);
 			m.put("requiredBy", requiredBy.getOrDefault(p.getId(), List.of()));
+			m.put("bundled", bundled.contains(p.getId()));
 			result.add(m);
 		}
 		return result;

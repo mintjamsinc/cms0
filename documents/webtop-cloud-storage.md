@@ -172,9 +172,15 @@ A double-click (or *Open*) on a file of a drive opens it in the app of the
 Webtop registered for its type, as a repository file would open: the PDF
 Viewer for a PDF, the Text Editor for text, Markdown, JSON and the like,
 Memo for a memo or an HTML file it wrote, the BPMN and EIP modelers for
-their diagrams. The app reads the file through the Webtop's own URL of it and,
+their diagrams, Sheet for a sheet. The app reads the file through the Webtop's own URL of it and,
 in the editors, **Save** writes it back to the drive. The window's title and
 the tab are the file's name; the Inspector shows the cloud item's rows.
+
+A drive works out a file's type from its name, and reports a type it does
+not know as plain bytes: a `.memo` or a `.sheet` on OneDrive, for one. For
+such a file the Webtop goes by the name, using the extensions of the types
+"New File" offers, so the file is listed as what it is and opens in its
+app. A type the drive does report is kept.
 
 What the drive itself edits stays with the drive: a Google document (Docs,
 Sheets, Slides, …) and an Office document (`.docx`, `.xlsx`, `.pptx` and the

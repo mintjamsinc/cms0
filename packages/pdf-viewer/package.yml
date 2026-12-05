@@ -1,0 +1,29 @@
+# The PDF Viewer app of the Webtop, a package bundled with MintJams CMS.
+#
+# The app has no server side of its own. The app (deploy/usr/share/webtop/
+# apps/pdf-viewer/) and images/icon.svg are added from the built Webtop by
+# scripts/build-bundled-packages.mjs; see documents/packages.md,
+# "Bundled packages".
+format: cms-package
+formatVersion: 1
+id: jp.mintjams.pdf-viewer
+version: 1.0.0
+title: PDF Viewer
+description: Shows the PDF files of the repository in the Webtop.
+vendor:
+  name: MintJams Inc.
+  url: https://www.mintjams.jp/
+license: MIT
+category: tool
+tags: [pdf, viewer, documents]
+images:
+  icon: images/icon.svg
+locales:
+  ja:
+    title: PDF ビューアー
+    description: リポジトリの PDF ファイルを Webtop で表示します。
+requires:
+  # The app is built against the Webtop of this platform release (its
+  # styles, components and icons), which is also the first release that
+  # installs bundled packages.
+  platform: ">=0.6.0"

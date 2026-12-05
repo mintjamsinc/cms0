@@ -1,0 +1,30 @@
+# The Sheet app of the Webtop, a package bundled with MintJams CMS.
+#
+# The app has no server side of its own. The app (deploy/usr/share/webtop/
+# apps/sheet/, with the block it adds to the Memo app) and images/icon.svg
+# are added from the built Webtop by scripts/build-bundled-packages.mjs; see
+# documents/packages.md, "Bundled packages".
+format: cms-package
+formatVersion: 1
+id: jp.mintjams.sheet
+version: 1.0.0
+title: Sheet
+description: A spreadsheet with cells, formulas, borders and colours, number formats, sorting, filters and find & replace. Workbooks are kept as files in the repository and can be shown as a table in a memo.
+vendor:
+  name: MintJams Inc.
+  url: https://www.mintjams.jp/
+license: MIT
+category: tool
+tags: [spreadsheet, documents]
+images:
+  icon: images/icon.svg
+locales:
+  ja:
+    title: Sheet
+    description: セル、数式、罫線や色、表示形式、並べ替え、フィルター、検索と置換を備えた表計算です。ブックはリポジトリにファイルとして保存し、メモの中に表として表示することもできます。
+requires:
+  # The app is built against the Webtop of this platform release (its
+  # styles, components and icons, and the server API its memo block reads
+  # a sheet with), which is also the first release that installs bundled
+  # packages.
+  platform: ">=0.6.0"

@@ -31,6 +31,7 @@
 import type { CloudEntry, Node } from '../graphql/types.js';
 import { nodeToInspectorTarget, type InspectorTarget } from './inspector-target.js';
 import { cloudPath, isCloudPath, parseCloudPath } from './cloud-location.js';
+import { mimeTypeByName } from './new-file-types.js';
 
 export type FileHandleKind = 'repository' | 'cloud' | 'url';
 
@@ -262,7 +263,7 @@ export function cloudFileHandle(api: FileHandleApi, entry: CloudEntry, readOnly 
 		kind: 'cloud',
 		location,
 		name: entry.name,
-		mimeType: entry.mimeType || 'application/octet-stream',
+		mimeType: mimeTypeByName(entry.name, entry.mimeType),
 		size: entry.size ?? null,
 		modified: entry.modified || null,
 		downloadURL: contentUrl,

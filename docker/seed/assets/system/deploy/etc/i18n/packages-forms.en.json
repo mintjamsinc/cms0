@@ -93,12 +93,13 @@
 
 	"form.system.packages.uninstall.start.title": "Uninstall Packages",
 	"form.system.packages.uninstall.start.subtitle": "Remove installed applications and extensions from this workspace.",
-	"form.system.packages.uninstall.start.description": "Select the packages to uninstall. The selection is checked as you make it, and this form shows what uninstalling removes; nothing is removed until you decide here. A package that another installed package requires can only be uninstalled together with it. Settings, data and accounts created for the packages stay.",
+	"form.system.packages.uninstall.start.description": "Select the packages to uninstall. The selection is checked as you make it, and this form shows what uninstalling removes; nothing is removed until you decide here. A package that another installed package requires can only be uninstalled together with it. Packages that come with the platform cannot be uninstalled. Settings, data and accounts created for the packages stay.",
 	"form.system.packages.uninstall.start.loading": "Loading the installed packages…",
 	"form.system.packages.uninstall.start.loadFailed": "Could not load the installed packages: ",
 	"form.system.packages.uninstall.start.none": "No package is installed in this workspace.",
 	"form.system.packages.uninstall.start.col.installed": "Installed",
 	"form.system.packages.uninstall.start.col.requiredBy": "Required by",
+	"form.system.packages.uninstall.start.bundled": "Comes with the platform",
 	"form.system.packages.uninstall.start.checking": "Checking the selection…",
 	"form.system.packages.uninstall.start.checkFailed": "Could not check the selection: ",
 	"form.system.packages.uninstall.start.filesRemoved": "{count, plural, one {# file removed} other {# files removed}}",
@@ -135,6 +136,7 @@
 
 	"form.system.packages.finding.uninstall.nothingSelected": "No package is selected.",
 	"form.system.packages.finding.uninstall.notInstalled": "The package is not installed in this workspace.",
+	"form.system.packages.finding.uninstall.bundled": "The package comes with the platform and cannot be uninstalled.",
 	"form.system.packages.finding.uninstall.requiredBy": "Another installed package requires this package; uninstall them together or leave it installed.",
 	"form.system.packages.finding.uninstall.noFiles": "The record lists no files; only the record is removed.",
 	"form.system.packages.finding.uninstall.bundledPath": "A file of this package is now owned by the platform and is left in place.",

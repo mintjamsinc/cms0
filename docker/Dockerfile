@@ -137,12 +137,15 @@ RUN mkdir -p /data/repository /data/secrets /data/local /data/index \
 
 # The seed, read-only at runtime (see docker/README.md, "Bundled assets and
 # configuration"):
-#   assets/  bundled content, applied to every workspace on every start
-#   config/  configuration files, placed into /data/repository when missing
+#   assets/    bundled content, applied to every workspace on every start
+#   packages/  bundled packages and their list PACKAGES, installed or
+#              upgraded in every workspace on every start
+#   config/    configuration files, placed into /data/repository when missing
 # The seed is assembled by scripts/assemble-seed.* into build/seed: the
-# sources in docker/seed plus the Webtop, which is build output. An image
-# without the Webtop would start without a desktop, so the build fails
-# instead. MANIFEST lists every asset with its SHA-256 digest: comparing it
+# sources in docker/seed plus the Webtop and the bundled packages, which are
+# build output. An image without the Webtop would start without a desktop,
+# and one without the packages without their apps, so the build fails
+# instead; so it does when a package does not match its SHA-256 in PACKAGES. MANIFEST lists every asset with its SHA-256 digest: comparing it
 # with the manifest applied last is how a start decides what to update and
 # remove.
 COPY build/seed/ /opt/cms/seed/
@@ -154,6 +157,14 @@ RUN set -e; \
             exit 1; \
         fi; \
     done; \
+    if [ ! -f packages/PACKAGES ]; then \
+        echo "ERROR: build/seed has no bundled packages (packages/PACKAGES). Run scripts/assemble-seed.sh first." >&2; \
+        exit 1; \
+    fi; \
+    while read -r id version sha256 workspaces; do \
+        case "${id}" in ""|"#"*) continue ;; esac; \
+        echo "${sha256}  packages/${id}-${version}.zip" | sha256sum -c --quiet - || exit 1; \
+    done < packages/PACKAGES; \
     printf '%s\n' "${IMAGE_VERSION}" > VERSION; \
     find assets -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > MANIFEST; \
     chmod -R a+rX /opt/cms/seed

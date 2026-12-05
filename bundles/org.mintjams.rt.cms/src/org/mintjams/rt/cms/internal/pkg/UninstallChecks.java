@@ -26,6 +26,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import org.mintjams.rt.cms.internal.CmsService;
+import org.mintjams.rt.cms.internal.pkg.checks.BundledCheck;
 import org.mintjams.rt.cms.internal.pkg.checks.RecordedFilesCheck;
 import org.mintjams.rt.cms.internal.pkg.checks.RequiredByCheck;
 import org.mintjams.rt.cms.internal.pkg.checks.SelectionCheck;
@@ -43,6 +44,7 @@ public final class UninstallChecks {
 	public static List<UninstallCheck> defaults() {
 		List<UninstallCheck> checks = new ArrayList<>();
 		checks.add(new SelectionCheck());
+		checks.add(new BundledCheck());
 		checks.add(new RequiredByCheck());
 		checks.add(new RecordedFilesCheck());
 		return checks;

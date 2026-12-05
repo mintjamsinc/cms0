@@ -89,10 +89,13 @@ function makeConfig({
   outputExtra = {},
   copyTargets = [],
   cssMinifyTargets = [],
+  firstPlugins = [],
+  onwarn,
 }) {
   if (!include(name)) return null;
 
   const plugins = [
+    ...firstPlugins,
     resolve({ moduleDirectories: ['node_modules'] }),
     commonjs(),
     tsPlugin(),
@@ -146,6 +149,7 @@ function makeConfig({
       ...outputExtra,
     },
     plugins,
+    ...(onwarn ? { onwarn } : {}),
   };
 }
 
@@ -154,9 +158,13 @@ function makeConfig({
 // app-scoped i18n bundles copied, and any CSS under assets/css/ minified in
 // production builds. `extraCopyTargets` adds app-specific runtime files
 // (e.g. a library's worker and data files) that cannot be bundled.
-function makeAppConfig(name, { extraCopyTargets = [] } = {}) {
+// `firstPlugins` run before module resolution (see nodeEnvPlugin).
+function makeAppConfig(name, { extraCopyTargets = [], firstPlugins = [], outputExtra = {}, onwarn } = {}) {
   return makeConfig({
     name,
+    firstPlugins,
+    outputExtra,
+    onwarn,
     input: `src/webtop/apps/${name}/app.ts`,
     outputFile: `dist/webtop/apps/${name}/app.js`,
     copyTargets: [
@@ -315,6 +323,66 @@ const pdfViewerConfig = makeAppConfig('pdf-viewer', {
   ],
 });
 
+// Rollup plugin: resolve process.env.NODE_ENV at build time. React picks its
+// development or production build by testing it in its entry points, and a
+// browser has no `process`. Runs before the CommonJS plugin, so only the
+// build that is picked ends up in the bundle.
+function nodeEnvPlugin() {
+  const value = JSON.stringify(isProduction ? 'production' : 'development');
+  return {
+    name: 'node-env',
+    transform(code, id) {
+      if (!id.includes('node_modules') || !code.includes('process.env.NODE_ENV')) return null;
+      return { code: code.replaceAll('process.env.NODE_ENV', value), map: null };
+    },
+  };
+}
+
+// Sheet: the spreadsheet library (Univer) draws its interface with React, and
+// its stylesheet and licence ship next to the app. The library imports parts
+// of itself on demand; they are inlined so the app stays the one app.js.
+const UNIVER_PRESET = 'node_modules/@univerjs/preset-sheets-core';
+const UNIVER_VENDOR = 'dist/webtop/apps/sheet/vendor/univer';
+const sheetConfig = makeAppConfig('sheet', {
+  firstPlugins: [nodeEnvPlugin()],
+  outputExtra: { inlineDynamicImports: true },
+  // The interface libraries under it mark their modules "use client" for
+  // React server rendering. Rollup drops the directive, which is right for a
+  // browser bundle, and says so once per module; only that is kept quiet.
+  onwarn(warning, warn) {
+    if (warning.code === 'MODULE_LEVEL_DIRECTIVE' && /use client/.test(warning.message)) return;
+    warn(warning);
+  },
+  extraCopyTargets: [
+    { src: `${UNIVER_PRESET}/lib/index.css`, dest: UNIVER_VENDOR },
+    // The styles of the presets added to the core one (sorting, filtering,
+    // find & replace), each under its own name.
+    ...['sort', 'filter', 'find-replace'].map((preset) => (
+      { src: `${UNIVER_PRESET.replace(/core$/, preset)}/lib/index.css`, dest: UNIVER_VENDOR, rename: `${preset}.css` }
+    )),
+    { src: `${UNIVER_PRESET}/LICENSE`, dest: UNIVER_VENDOR },
+  ],
+});
+
+// Sheet's block of the Memo app (apps/sheet/memo/table.ts): a second bundle
+// next to app.js, which the Memo loads into its own frame. It reads a sheet
+// file and builds a table from it, and must not pull in the spreadsheet
+// library: the build fails if it does.
+const sheetMemoConfig = makeConfig({
+  name: 'sheet',
+  input: 'src/webtop/apps/sheet/memo/table.ts',
+  outputFile: 'dist/webtop/apps/sheet/memo/table.js',
+  firstPlugins: [{
+    name: 'no-spreadsheet-library',
+    resolveId(source) {
+      if (/^@univerjs\//.test(source) || /^react(-dom)?(\/|$)/.test(source) || /^rxjs(\/|$)/.test(source)) {
+        this.error(`apps/sheet/memo/table.ts must not import ${source}: the Memo loads this bundle.`);
+      }
+      return null;
+    },
+  }],
+});
+
 const mailConfig = makeAppConfig('mail', {
   extraCopyTargets: [
     { src: 'src/webtop/apps/mail/attachment.groovy', dest: 'dist/webtop/apps/mail' },
@@ -394,6 +462,7 @@ const specialConfigs = {
   // of the memo target alone is complete (the same file webtop-memo minifies).
   'memo': makeAppConfig('memo', { extraCopyTargets: [{ src: 'src/webtop/ui/wt-memo.css', dest: 'dist/webtop/ui' }] }),
   'pdf-viewer': pdfViewerConfig,
+  'sheet': [sheetConfig, sheetMemoConfig],
   'radio': radioConfig,
   'mail': mailConfig,
   'chat': chatConfig,
@@ -411,6 +480,7 @@ export const TARGET_NAMES = [
   'text-editor',
   'text-editor-preview',
   'pdf-viewer',
+  'sheet',
   'bpmn-modeler',
   'eip-modeler',
   'schema-manager',

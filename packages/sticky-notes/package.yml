@@ -1,0 +1,29 @@
+# The Sticky Notes app of the Webtop, a package bundled with MintJams CMS.
+#
+# The app has no server side of its own. The app (deploy/usr/share/webtop/
+# apps/sticky-notes/, with the note widget) and images/icon.svg are added
+# from the built Webtop by scripts/build-bundled-packages.mjs; see
+# documents/packages.md, "Bundled packages".
+format: cms-package
+formatVersion: 1
+id: jp.mintjams.sticky-notes
+version: 1.0.0
+title: Sticky Notes
+description: Sticky notes on the Webtop desktop, with a window that lists every note so that one hidden under other windows can be found.
+vendor:
+  name: MintJams Inc.
+  url: https://www.mintjams.jp/
+license: MIT
+category: tool
+tags: [notes, desktop]
+images:
+  icon: images/icon.svg
+locales:
+  ja:
+    title: 付箋
+    description: Webtop のデスクトップに付箋を貼ります。すべての付箋をウィンドウに一覧で表示するので、ほかのウィンドウに隠れた付箋も見つけられます。
+requires:
+  # The app is built against the Webtop of this platform release (its
+  # styles, components and icons), which is also the first release that
+  # installs bundled packages.
+  platform: ">=0.6.0"
