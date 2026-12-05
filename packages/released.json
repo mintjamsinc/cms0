@@ -1,1 +1,32 @@
-{}
+{
+	"jp.mintjams.games.minesweeper": {
+		"1.0.0": "349ea12299c548df71b91b9c0a899e486423fca03688fa5d5aecb9f2c455ee1f"
+	},
+	"jp.mintjams.games.numberplace": {
+		"1.0.0": "c4dd4085eb62caedacaf153b25277e061420e73aa0aa208c6149c9e6e6519438"
+	},
+	"jp.mintjams.games.reversi": {
+		"1.0.0": "40bc6b118449bc822e9085ed7f01937f7005753f3c76525cf01d07c4344fd158"
+	},
+	"jp.mintjams.mail": {
+		"1.0.0": "6eb1211e0bd833683f05d1d5b95f55008e73eb98a9e59b94ac1af1506e21cd36"
+	},
+	"jp.mintjams.memo": {
+		"1.0.0": "125fbb2c6816ca3ee0adf8dbb7c22b7d1db28a3f5508213cca21dc6e02212d4e"
+	},
+	"jp.mintjams.pdf-viewer": {
+		"1.0.0": "291b1f59a9f05498725936a28f63eadce29692550568960a6cf03cae4bddfc7b"
+	},
+	"jp.mintjams.radio": {
+		"1.0.0": "31b7c409b545ff13a1825ba5d39d117e7dc3548b9c42cbdaa707e745c975e437"
+	},
+	"jp.mintjams.sheet": {
+		"1.0.0": "031d0e4543a4abc4a0eae7961f1dbb7841ee5c7dbec7587a7ec85ce7784f1430"
+	},
+	"jp.mintjams.sticky-notes": {
+		"1.0.0": "42cee660ac9a486c94eda456ed71fe9bea777697748fb1996bdd6e4ea5baebf3"
+	},
+	"jp.mintjams.text-editor": {
+		"1.0.0": "f64cb5f3e788f2dd604a92a2aaa0df36ebaa309e938877db5d342d9697409c5f"
+	}
+}
