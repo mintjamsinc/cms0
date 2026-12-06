@@ -27,7 +27,7 @@ docker run --rm \
   -e CMS_PUBLIC_BASE_URL=http://localhost:8080 \
   -v cms-repository:/data/repository \
   -v cms-secrets:/data/secrets \
-  -v cms-index:/data/index \
+  -v cms-local:/data/local \
   mintjams/cms:latest
 ```
 
@@ -51,12 +51,12 @@ services:
     volumes:
       - cms-repository:/data/repository
       - cms-secrets:/data/secrets
-      - cms-index:/data/index
+      - cms-local:/data/local
 
 volumes:
   cms-repository:
   cms-secrets:
-  cms-index:
+  cms-local:
 ```
 
 ---
@@ -96,9 +96,10 @@ To set the initial password explicitly instead, pass
 | `MINTJAMS_CMS_SECRET_KEY_PATH` | no | Path to the AES master key. Defaults to `/data/secrets/secret-key.yml` in the image (`<repository>/etc/secret.key` outside it). Passwords and API keys themselves go into `etc/secrets.yml`, which the server keeps encrypted; see [`documents/secrets.md`](documents/secrets.md). |
 | `CMS_CLUSTER_ENABLED` | no | `true` or `false`. Selects the clustered or standalone configuration files placed on first start, and when set overrides `etc/repository.yml`. See [`docker/README.md`](docker/README.md#bundled-assets-and-configuration). |
 | `CMS_DB_HOST`, `CMS_DB_PORT`, `CMS_DB_USER`, `CMS_DB_PASSWORD` | cluster | The shared database the clustered configuration files point at. `CMS_DB_PASSWORD_FILE` reads the password from a file (a Docker secret) instead. See [`docker/README.md`](docker/README.md#configuration-values-from-the-environment). |
-| `CMS_SEARCH_INDEX_PATH` | no | Where this node keeps its search index. Defaults to `/data/index`. Node-local — never shared storage. |
+| `CMS_NODE_LOCAL_PATH` | no | This node's own data: its search indexes and its temporary directory. Defaults to `/data/local`. Node-local — never shared storage. |
+| `CMS_SEARCH_INDEX_PATH` | no | Kept for installations started from an earlier image, whose placed `jcr.yml` names it (`/data/index`). New installations do not use it. |
 | `CMS_JAVA_OPTS` | no | Extra JVM flags (e.g. `-Xmx4g`), appended to the image's own. Set this rather than `JAVA_TOOL_OPTIONS`, which replaces what the entrypoint assembles. |
-| `CMS_LOCAL_SERVICES_MEMORY` | no | What the local services of this node (the document editor) may take together, e.g. `2g`. If unset, the node works it out from what the JVM leaves of the container's memory. See [`docker/README.md`](docker/README.md#jvm-options). |
+| `CMS_LOCAL_SERVICES_MEMORY` | no | What the local services of this node may take together, e.g. `2g`. If unset, the node works it out from what the JVM leaves of the container's memory. See [`docker/README.md`](docker/README.md#jvm-options). |
 
 A configuration file can take a value from the environment with
 `${env.NAME}` (or `${env.NAME:-default}`), from a file with `NAME_FILE`, or
@@ -111,7 +112,9 @@ carry it encrypted as `ENC[v1:...]` — see
 |---|---|
 | `/data/repository` | JCR content, generated SP/IdP keystores (`*.p12`), and the auto-generated `etc/saml2.yml` / `etc/idp.yml`. Losing this means starting from an empty repository. |
 | `/data/secrets`    | The AES master key that encrypts keystore passwords in the YAML files and any `ENC[...]` value. **Losing this volume makes those encrypted values unrecoverable.** Back it up separately. |
-| `/data/index`      | This node's search index. Rebuilt automatically from the repository content when empty, so it need not be backed up — but it must stay node-local. |
+| `/data/local`      | This node's own data: its search indexes and its temporary directory. Rebuilt automatically from the repository content when empty, so it need not be backed up — but it must stay node-local. |
+
+An installation started from an earlier image mounts `/data/index` instead; that keeps working. To move to the new layout, see [`docker/README.md`](docker/README.md#volumes).
 
 ### Exposed port
 
