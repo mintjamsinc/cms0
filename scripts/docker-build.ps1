@@ -68,6 +68,27 @@ if (-not (Test-Path "felix-dist")) {
     Write-Error "felix-dist/ not found at $RepoRoot. Build it before running this script."
     exit 1
 }
+# The image gets only what .dockerignore lets through from felix-dist/; without
+# the launcher or the configuration it builds fine and fails at start.
+foreach ($file in @("bin/felix.jar", "conf/config.properties", "DEPENDENCIES", "LICENSE", "NOTICE")) {
+    if (-not (Test-Path "felix-dist/$file" -PathType Leaf)) {
+        Write-Error "felix-dist/$file not found at $RepoRoot. felix-dist/ must be a whole Felix distribution, not only bundle/."
+        exit 1
+    }
+}
+if (-not (Get-ChildItem -Path "felix-dist/bundle" -Filter "*.jar" -File -ErrorAction SilentlyContinue)) {
+    Write-Error "felix-dist/bundle/ has no bundles."
+    exit 1
+}
+# Each platform needs its native fragment, or the image does not run there.
+$NativeFragments = @{ "linux/amd64" = "org.mintjams.rt.cms.linux.x86_64"; "linux/arm64" = "org.mintjams.rt.cms.linux.arm64" }
+foreach ($platform in ($Platforms -split ",")) {
+    $fragment = $NativeFragments[$platform.Trim()]
+    if ($fragment -and -not (Get-ChildItem -Path "felix-dist/bundle" -Filter "${fragment}_*.jar" -File)) {
+        Write-Error "felix-dist/bundle/ has no ${fragment}_*.jar. The image would not run on $($platform.Trim())."
+        exit 1
+    }
+}
 foreach ($assets in @("system", "workspace")) {
     if (-not (Test-Path "build/seed/assets/$assets/deploy/usr/share/webtop/webtop.js" -PathType Leaf)) {
         Write-Error "build/seed/assets/$assets has no Webtop. Run scripts/assemble-seed.ps1 first."

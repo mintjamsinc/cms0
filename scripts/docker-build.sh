@@ -66,6 +66,31 @@ if [[ ! -d "felix-dist" ]]; then
     echo "ERROR: felix-dist/ not found at ${REPO_ROOT}. Build it before running this script." >&2
     exit 1
 fi
+# The image gets only what .dockerignore lets through from felix-dist/; without
+# the launcher or the configuration it builds fine and fails at start.
+for file in bin/felix.jar conf/config.properties DEPENDENCIES LICENSE NOTICE; do
+    if [[ ! -f "felix-dist/${file}" ]]; then
+        echo "ERROR: felix-dist/${file} not found at ${REPO_ROOT}. felix-dist/ must be a whole Felix distribution, not only bundle/." >&2
+        exit 1
+    fi
+done
+if ! compgen -G "felix-dist/bundle/*.jar" >/dev/null; then
+    echo "ERROR: felix-dist/bundle/ has no bundles." >&2
+    exit 1
+fi
+# Each platform needs its native fragment, or the image does not run there.
+IFS=',' read -ra platform_list <<< "${PLATFORMS}"
+for platform in "${platform_list[@]}"; do
+    case "${platform// /}" in
+        linux/amd64) fragment=org.mintjams.rt.cms.linux.x86_64 ;;
+        linux/arm64) fragment=org.mintjams.rt.cms.linux.arm64 ;;
+        *) continue ;;
+    esac
+    if ! compgen -G "felix-dist/bundle/${fragment}_*.jar" >/dev/null; then
+        echo "ERROR: felix-dist/bundle/ has no ${fragment}_*.jar. The image would not run on ${platform// /}." >&2
+        exit 1
+    fi
+done
 for assets in system workspace; do
     if [[ ! -f "build/seed/assets/${assets}/deploy/usr/share/webtop/webtop.js" ]]; then
         echo "ERROR: build/seed/assets/${assets} has no Webtop. Run scripts/assemble-seed.sh first." >&2
