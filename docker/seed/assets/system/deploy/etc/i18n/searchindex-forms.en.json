@@ -6,7 +6,7 @@
 	"form.system.searchindex.common.adminRequired": "Administrator role is required to rebuild the search index.",
 
 	"form.system.searchindex.start.title": "Rebuild Search Index",
-	"form.system.searchindex.start.subtitle": "Rebuild the full-text search index of every cluster node from the repository content.",
+	"form.system.searchindex.start.subtitle": "Rebuild the full-text search index of this workspace on every cluster node from the repository content.",
 	"form.system.searchindex.start.description": "The rebuild runs in the background on each node. Search and content updates keep working throughout; the new index replaces the old one atomically when it is complete.",
 	"form.system.searchindex.start.note.progress": "A progress task will appear in your task list; open it any time to watch every node, abort, or re-run failed nodes.",
 	"form.system.searchindex.start.note.duration": "Depending on repository size this can take a long time. Only one rebuild should run at a time.",

@@ -843,9 +843,9 @@ input StartImportArchiveInput {
   archivePath: String!
   destinationPath: String!
   filename: String
-  """ImportContentHandler uuidBehavior code (0=create new, …). Default 0."""
+  """ImportContentHandler uuidBehavior code (0=throw on collision, 1=new identifier on collision, 2=always new). Default 0."""
   uuidBehavior: Int
-  """ImportContentHandler pathBehavior code. Default 0."""
+  """ImportContentHandler pathBehavior code (0=throw on conflict, 1=skip, 2=overwrite). Default 0."""
   pathBehavior: Int
   importAcl: Boolean
   """Preserve archived jcr:created/jcr:lastModified. Default true."""

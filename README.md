@@ -387,8 +387,8 @@ each such node before upgrading.
 
 ### Rebuilding the search index
 
-Administrators can rebuild the full-text search index from the Webtop
-**Tasks** app (*Start a process* → **Search Index Rebuild**) — for
+Administrators can rebuild a workspace's full-text search index from that
+workspace's Webtop **Tasks** app (*Start a process* → **Search Index Rebuild**) — for
 example after changing the search configuration under
 `<workspace>/etc/search`. The rebuild runs in the background on every
 cluster node while search and content updates keep working; a progress
@@ -429,6 +429,72 @@ running architecture and ignores the rest. See
 
 ---
 
+## Documentation
+
+The reference documents live in [`documents/`](documents/).
+
+**Operating the server**
+
+| Document | About |
+| --- | --- |
+| [`workspaces.md`](documents/workspaces.md) | Workspaces: what each one holds, creating, starting, stopping and deleting them, their events |
+| [`clustering.md`](documents/clustering.md) | Running several nodes against a shared repository |
+| [`database-migration.md`](documents/database-migration.md) | Moving the workspace databases from H2 to PostgreSQL (`cms-migrate-db`) |
+| [`secrets.md`](documents/secrets.md) | The server's passwords and API keys in `etc/secrets.yml`, kept encrypted |
+| [`workspace-secrets.md`](documents/workspace-secrets.md) | Passwords and API keys a workspace's scripts need |
+| [`sign-in-methods.md`](documents/sign-in-methods.md) | The ways in offered by the built-in identity provider, and second factors |
+| [`linked-accounts.md`](documents/linked-accounts.md) | Linking a Google or Microsoft account to a Webtop account |
+| [`mail-transport.md`](documents/mail-transport.md) | The mail the server sends itself, and the SMTP server it goes through |
+| [`mail-templates.md`](documents/mail-templates.md) | Replacing the texts of that mail |
+| [`access-control.md`](documents/access-control.md) | Access control entries: users, groups and roles as principals |
+| [`search-index-rebuild.md`](documents/search-index-rebuild.md) | Rebuilding a workspace's full-text search index while it stays in use |
+| [`packages.md`](documents/packages.md) | Packages: installing applications into a workspace, and the package format |
+| [`local-services.md`](documents/local-services.md) | Helper processes that run beside the CMS and are reached through it |
+| [`mcp-server.md`](documents/mcp-server.md) | The MCP server: connecting an AI client to a workspace |
+
+**Building applications**
+
+| Document | About |
+| --- | --- |
+| [`graphql.md`](documents/graphql.md) | Each workspace's GraphQL API and how an application extends it |
+| [`topic-messages.md`](documents/topic-messages.md) | Publishing topic messages to clients |
+| [`cms-content-rendering.md`](documents/cms-content-rendering.md) | Rendering stored content through templates |
+| [`cms-provisioning.md`](documents/cms-provisioning.md) | Declarative provisioning of users, groups, roles, nodes and ACLs |
+| [`cms-archive-export-import.md`](documents/cms-archive-export-import.md) | Exporting content to an archive and importing it back |
+| [`datasets.md`](documents/datasets.md) | Datasets: folders whose files are rows with declared columns |
+| [`search-facets.md`](documents/search-facets.md) | Counting a query's results by property values |
+| [`resource-locks.md`](documents/resource-locks.md) | Locks on repository nodes: what they guarantee and where they belong |
+| [`eip-conventions.md`](documents/eip-conventions.md) | Rules that hold across integration routes |
+| [`eip-session-lifecycle.md`](documents/eip-session-lifecycle.md) | The session a route works in: identity, transactions, locking |
+| [`eip-change-operations.md`](documents/eip-change-operations.md) | Reading and writing the repository from a route |
+| [`eip-exchange-history.md`](documents/eip-exchange-history.md) | The history the integration engine records per run |
+| [`eip-eventadmin.md`](documents/eip-eventadmin.md) | The integration engine's events |
+| [`bpm-configuration.md`](documents/bpm-configuration.md) | The per-workspace process engine configuration (`bpm.yml`) |
+| [`bpm-eventadmin.md`](documents/bpm-eventadmin.md) | The process engine's events |
+| [`bpm-task-forms.md`](documents/bpm-task-forms.md) | Task forms and the bridge the Tasks app gives them |
+| [`bpm-subjects-and-records.md`](documents/bpm-subjects-and-records.md) | What a process says about itself, and what the Tasks app shows of it |
+| [`wopi.md`](documents/wopi.md) | The WOPI host for document editors |
+| [`desktop-apps.md`](documents/desktop-apps.md) | Opening and saving repository files from apps on the user's computer |
+
+**The Webtop**
+
+| Document | About |
+| --- | --- |
+| [`webtop-app-windows.md`](documents/webtop-app-windows.md) | App windows: the frame, what a page may use in it, starting and closing |
+| [`webtop-i18n-guidelines.md`](documents/webtop-i18n-guidelines.md) | Text, numbers, dates and currency in the user's language and region |
+| [`webtop-notifications.md`](documents/webtop-notifications.md) | Toasts and the notification center |
+| [`webtop-dashboard.md`](documents/webtop-dashboard.md) | The Dashboard and the cards apps add to it |
+| [`webtop-content-browser.md`](documents/webtop-content-browser.md) | Notes on the Content Browser |
+| [`webtop-cloud-storage.md`](documents/webtop-cloud-storage.md) | Google Drive and OneDrive in the Content Browser |
+| [`webtop-save-as.md`](documents/webtop-save-as.md) | Save As in the editors |
+| [`webtop-chat.md`](documents/webtop-chat.md) | Chat |
+| [`webtop-mail.md`](documents/webtop-mail.md) | Mail |
+| [`webtop-memo-blocks.md`](documents/webtop-memo-blocks.md) | Blocks other apps add to a memo |
+| [`webtop-memo-editor.md`](documents/webtop-memo-editor.md) | The memo editor for pages outside the Memo app |
+| [`webtop-markdown-editor.md`](documents/webtop-markdown-editor.md) | The Markdown editor component |
+| [`webtop-sheet.md`](documents/webtop-sheet.md) | Sheet, the spreadsheet |
+| [`webtop-reversi.md`](documents/webtop-reversi.md), [`webtop-minesweeper.md`](documents/webtop-minesweeper.md), [`webtop-numberplace.md`](documents/webtop-numberplace.md) | The games, alone or with another user |
+
 ## Repository layout
 
 ```
@@ -460,8 +526,9 @@ yourself (custom bundles, private fork, etc.), see
 3. Run `./scripts/docker-build.sh -v <version>` (or the PowerShell
    equivalent) to produce a `mintjams/cms:<version>` image.
 
-Per-component build instructions live in [`webtop/README.md`](webtop/README.md)
-for the client and in each bundle's own metadata for the server.
+The Webtop's build targets are the `build:*` scripts of
+[`webtop/package.json`](webtop/package.json) (one per app, each with a `:prod`
+variant); each server bundle's build lives in its own metadata.
 
 ---
 

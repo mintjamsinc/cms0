@@ -146,6 +146,11 @@ copy_tree "${SEED_ASSETS}/system/deploy/etc/bpm/processes/system/packages" "${SE
 copy_tree "${SEED_ASSETS}/system/deploy/etc/bpm/scripts/system/packages" "${SEED_ASSETS}/workspace/deploy/etc/bpm/scripts/system/packages"
 copy_tree "${SEED_ASSETS}/system/deploy/etc/bpm/forms/system/packages" "${SEED_ASSETS}/workspace/deploy/etc/bpm/forms/system/packages"
 copy_tree "${SEED_ASSETS}/system/provisioning/packages.yml" "${SEED_ASSETS}/workspace/provisioning/packages.yml"
+# search index rebuild (Tasks app): every workspace rebuilds its own index
+copy_tree "${SEED_ASSETS}/system/deploy/etc/bpm/processes/system/searchindex" "${SEED_ASSETS}/workspace/deploy/etc/bpm/processes/system/searchindex"
+copy_tree "${SEED_ASSETS}/system/deploy/etc/bpm/scripts/system/searchindex" "${SEED_ASSETS}/workspace/deploy/etc/bpm/scripts/system/searchindex"
+copy_tree "${SEED_ASSETS}/system/deploy/etc/bpm/forms/system/searchindex" "${SEED_ASSETS}/workspace/deploy/etc/bpm/forms/system/searchindex"
+copy_tree "${SEED_ASSETS}/system/provisioning/searchindex.yml" "${SEED_ASSETS}/workspace/provisioning/searchindex.yml"
 # workspace secrets: every workspace closes its own /etc/security
 copy_tree "${SEED_ASSETS}/system/provisioning/security.yml" "${SEED_ASSETS}/workspace/provisioning/security.yml"
 echo "OK: ${SEED_DIR} assembled from ${SEED_SOURCE} and ${WEBTOP_DIST}"

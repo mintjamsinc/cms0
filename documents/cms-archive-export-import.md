@@ -16,11 +16,11 @@ rather than replacing it.
 
 ## Why this document exists
 
-Today's "download multiple items" feature streams only the raw file
-content and the folder structure into a ZIP. Everything that makes a
-node more than a file is dropped:
+Before the CMS Archive, the "download multiple items" feature streamed
+only the raw file content and the folder structure into a ZIP. Everything
+that makes a node more than a file was dropped:
 
-| Captured today | Dropped today |
+| Captured | Dropped |
 | --- | --- |
 | File body (`jcr:content/jcr:data`) | Custom properties (`title`, `author`, `web.template`, …) |
 | Folder hierarchy | Binary properties (thumbnails, attachments) |
@@ -29,11 +29,11 @@ node more than a file is dropped:
 | | Access control (ACL) |
 | | Node identity (UUID) |
 
-The root cause is in
+The root cause was in
 `bundles/org.mintjams.rt.cms/.../job/archive/ArchiveJob.java`
-(`archiveRecursively`): for a file it copies `JCRs.getContentAsStream(node)`
-into the ZIP and nothing else; for a folder it emits a bare directory
-entry. No code path ever reads a node's properties. The result is a file
+(`archiveRecursively`): for a file it copied `JCRs.getContentAsStream(node)`
+into the ZIP and nothing else; for a folder it emitted a bare directory
+entry. No code path ever read a node's properties. The result was a file
 dump, not a faithful export.
 
 JCR's own serialisation (`exportSystemView` / `importXML`) is **not**
@@ -91,17 +91,15 @@ archive contains so the importer can validate before touching anything.
   "format": "cms-archive",
   "version": 1,
   "createdAt": "2026-06-15T08:30:00Z",
-  "createdBy": "k1.fukuda",
+  "createdBy": "alice",
   "source": {
-    "repository": "<repository-id>",
     "workspace": "web"
   },
   "roots": ["/content/docs"],
   "contains": {
     "properties": true,
     "binaries": true,
-    "acl": true,
-    "order": true
+    "acl": true
   },
   "counts": { "nodes": 128, "blobs": 12 }
 }
@@ -109,8 +107,8 @@ archive contains so the importer can validate before touching anything.
 
 `roots` are the top-level selected paths, recorded so an import can
 reproduce the selection relative to a chosen destination. `contains`
-tells the importer which optional sections are present, so it can offer
-only the toggles that make sense for *this* archive.
+records which optional sections the archive holds; the importer reads the
+sections it finds and does not consult it.
 
 ### `nodes.ndjson`
 
@@ -232,10 +230,10 @@ is documented honestly.
 | References / weak refs | Implemented (depends on UUID) | Target UUID | Imported; remapped in new-UUID mode |
 | ACL | Implemented (`set/getPolicy`) | `acl.ndjson` | Imported when enabled |
 | Node identity (UUID) | **Added by this work** (core extension) | `uuid` | Honoured in preserve mode |
-| Child ordering | **Not implemented** (`orderBefore` is a stub) | `children` order | Best-effort: children created in recorded order |
+| Child ordering | **Not implemented** (`orderBefore` is a stub) | Line order in `nodes.ndjson` | Best-effort: children created in recorded order |
 | Same-name siblings | **Disallowed** (no index support) | n/a | n/a — names are unique |
 
-Two honest limitations, both flagged to the operator in the UI:
+Two honest limitations:
 
 - **Ordering.** `JcrNode.orderBefore` checks privileges and returns
   without reordering, and `hasOrderableChildNodes()` is always `false`.
@@ -282,21 +280,33 @@ feature will reuse:
    falls back to the standard behaviour, so the three overloads compose
    cleanly.
 
-The importer composes the product's collision modes from this primitive
-plus ordinary node removal, so the policy lives where the decision is made
-rather than buried in the store:
+The importer does not apply the conflict policies itself: it drives an
+`org.mintjams.jcr.ImportContentHandler`, obtained from
+`Session#getImportContentHandler(uuidBehavior, pathBehavior)`, which
+resolves each node's identifier and path conflicts in the repository on
+top of this primitive:
 
-| Mode | How the importer realises it |
-| --- | --- |
-| `THROW` | Call create-with-identity directly; its built-in check aborts on collision. |
-| `REPLACE_EXISTING` / `REMOVE_EXISTING` | Remove the colliding node first, then create-with-identity. |
-| `CREATE_NEW` | Use the standard `addNode` (no identifier); a fresh UUID is allocated. |
+| Identifier behaviour | Code | What the handler does |
+| --- | --- | --- |
+| `IMPORT_UUID_THROW_ON_COLLISION` | 0 | Keep the archived identifier; if it belongs to a node at another path, abort with `ItemExistsException`. |
+| `IMPORT_UUID_NEW_ON_COLLISION` | 1 | Keep the archived identifier unless it collides; then allocate a fresh one. |
+| `IMPORT_UUID_ALWAYS_NEW` | 2 | Always allocate a fresh identifier. |
+
+| Path behaviour | Code | What the handler does |
+| --- | --- | --- |
+| `IMPORT_PATH_THROW_ON_CONFLICT` | 0 | A node already at the target path aborts the import (`ItemExistsException`). |
+| `IMPORT_PATH_SKIP` | 1 | Keep the existing node; the incoming one and its subtree are skipped. |
+| `IMPORT_PATH_OVERWRITE` | 2 | Overwrite the existing node: a versionable node is checked out, overwritten in place and checked back in; a non-versionable node is removed and recreated. |
+
+The whole import is staged in the one session and committed by a single
+`save()`, or discarded by `refresh(false)` for a dry run, which therefore
+runs the same code.
 
 The two import identities the product exposes map onto this:
 
-- **Import (preserve identity)** → create-with-identity, with `THROW` or
-  remove-then-create. References resolve untouched.
-- **Copy / migrate (new identity)** → standard `addNode` + reference
+- **Import (preserve identity)** → identifier behaviour 0 (or 1).
+  References resolve untouched.
+- **Copy / migrate (new identity)** → identifier behaviour 2 + reference
   remapping.
 
 ## References — the two-pass importer
@@ -328,13 +338,12 @@ Exposed to the operator; defaulted for the common case.
 
 | Option | Values | Default | Notes |
 | --- | --- | --- | --- |
-| Destination | repository path | archive `roots` | Where the tree lands. |
-| Identity | `preserve` / `new` | `preserve` | Maps to the UUID modes above. |
-| On UUID collision | `throw` / `replace` / `remove` | `throw` | Only meaningful when identity = `preserve`. |
-| On path conflict | `skip` / `overwrite` / `merge` / `rename` | `merge` | Independent of UUID identity. |
+| Destination | repository path | — (required) | Where the tree lands. The Webtop imports into the folder being browsed. |
+| Identifier | throw on collision / new on collision / always new | throw on collision | The identifier behaviours above. |
+| Path | throw on conflict / skip / overwrite | throw on conflict | The path behaviours above; independent of the identifier behaviour. |
 | Preserve timestamps | on / off | on | Carry each node's original `jcr:created`/`jcr:lastModified`. Off stamps the import time. `jcr:createdBy`/`jcr:lastModifiedBy` are always the importing user either way. |
-| Import ACL | on / off | off | Offered only if the archive `contains.acl`. Lets an import deliberately drop access control. |
-| Dry run | on / off | off | Validate and report (counts, conflicts, dangling references, missing types) without writing. |
+| Import ACL | on / off | off | Lets an import deliberately drop access control. |
+| Dry run | on / off | off (the Webtop starts with it on) | Validate and report (counts, conflicts, dangling references, missing types) without writing. |
 
 "Import ACL = off" is the explicit answer to *"import everything except
 permissions"*: ACL is always captured, and dropping it is an import-time
@@ -354,10 +363,10 @@ the metadata sidecar and ACL:
 ```graphql
 input StartDownloadArchiveInput {
   jobId: String!
-  fileName: String!
-  # New — defaults preserve today's plain-ZIP behaviour for callers that omit them.
-  includeMetadata: Boolean = true   # write .cms-archive/ (properties, mixins, refs)
+  filename: String!
+  includeMetadata: Boolean = true   # write .cms-archive/ (properties, mixins, refs); false for a plain ZIP
   includeAcl: Boolean = false       # add acl.ndjson
+  basePath: String                  # the folder entry names are made relative to
 }
 ```
 
@@ -368,27 +377,29 @@ then handed to an import job that reports through the same
 `jobProgress(jobId)` subscription:
 
 ```graphql
-mutation InitImportArchive(input: InitImportArchiveInput!): JobHandle
-mutation StartImportArchive(input: StartImportArchiveInput!): JobHandle
-mutation AbortImportArchive(input: AbortImportArchiveInput!): JobHandle
+initImportArchive(input: InitImportArchiveInput!): JobRef!
+startImportArchive(input: StartImportArchiveInput!): JobRef!
+abortImportArchive(input: AbortImportArchiveInput!): JobRef!
 
 input StartImportArchiveInput {
   jobId: String!
-  archivePath: String!              # uploaded ZIP in the repository
+  archivePath: String!       # uploaded ZIP in the repository
   destinationPath: String!
-  identity: ImportIdentity = PRESERVE      # PRESERVE | NEW
-  onUuidCollision: UuidCollision = THROW   # THROW | REPLACE | REMOVE
-  onPathConflict: PathConflict = MERGE     # SKIP | OVERWRITE | MERGE | RENAME
-  preserveTimestamps: Boolean = true       # carry jcr:created / jcr:lastModified
-  importAcl: Boolean = false
-  dryRun: Boolean = false
+  filename: String           # the archive's name in the report; archive.zip unless given
+  uuidBehavior: Int          # 0 throw on collision (default) | 1 new on collision | 2 always new
+  pathBehavior: Int          # 0 throw on conflict (default) | 1 skip | 2 overwrite
+  importAcl: Boolean         # default false
+  preserveTimestamps: Boolean  # default true: carry jcr:created / jcr:lastModified
+  dryRun: Boolean            # default false
+  locale: String             # the language of the import report's own strings
 }
 ```
 
-`InitImportArchive` validates synchronously (privileges, archive exists,
-readable `manifest.json`, understood `version`) and returns a `jobId`, or
-`errors` with a null `jobId` — the same contract the other async
-mutations use.
+`initImportArchive` only allocates the job and returns its `jobId`.
+`startImportArchive` requires `archivePath` and `destinationPath`, checks
+that the caller may read and remove the upload, moves it next to the job
+record and queues the job. The job reads `manifest.json` and refuses an
+archive whose `format` or `version` it does not understand.
 
 ## Server implementation
 
@@ -397,36 +408,35 @@ mutations use.
 | Export worker | `…/job/archive/ArchiveJob.java` | After streaming a file body, also serialise the node to `nodes.ndjson`; emit folder nodes too; spool binary properties to `blobs/`; write `manifest.json`/`acl.ndjson` at the end. Reuse the property extraction already in `NodeMapper`. |
 | Property model | new `…/job/archive/NodeSerializer.java` | Shared read/write of the per-node JSON and property type mapping, used by both jobs so export and import never drift. |
 | Import worker | new `…/job/archive/ImportArchiveJob.java` | Two-pass import + ACL pass; honours all import options; emits `jobProgress`. Symmetric to `ArchiveJob`. |
-| Repository core | `…/rt/jcr/internal/WorkspaceQuery.java` (+ items API) | Create-with-identity and UUID-collision behaviour. Trusted callers only. |
-| GraphQL | `…/internal/graphql/MutationExecutor.java` | `StartDownloadArchiveInput` options; `init/start/abortImportArchive`. |
+| Repository core | `…/rt/jcr/internal/WorkspaceQuery.java` (+ items API), `JcrImportContentHandler.java` | Create-with-identity, and the identifier and path conflict behaviours (`org.mintjams.jcr.ImportContentHandler`). Trusted callers only. |
+| GraphQL | `…/internal/graphql/wiring/PlatformWiringContributor.java` | `StartDownloadArchiveInput` options; `init/start/abortImportArchive`. |
 | Servlet | `…/internal/web/ArchiveDownloadServlet.java` | Unchanged — it already streams whatever the job produced. |
 
 ## Webtop
 
-- **Download** stays one click; an *Include metadata* affordance (and, for
-  privileged users, *Include permissions*) turns a plain download into an
-  export. `content-archive.ts` passes the new options to
-  `startDownloadArchive`.
+- **Download** stays a plain download (`includeMetadata: false`); a
+  separate *Export* menu entry writes a CMS Archive with the sidecar and
+  the ACLs (`includeMetadata: true, includeAcl: true`).
+  `content-archive.ts` passes the options to `startDownloadArchive`.
 - **Import** is a new flow in the content browser (named *Import*, the
   mirror of *Export* — not "Restore", which would imply disaster
-  recovery): upload a CMS Archive, show the manifest summary (source,
-  counts, what it contains), let the operator pick destination and the
-  import options above, run a **dry run** first by default, then execute —
-  both watched through the shared job-progress overlay used by other long
-  jobs (e.g. Workspace Manager). Its dropdowns are the same shell-rendered
-  popups the rest of the webtop uses, anchored to each field.
-- Limitations that cannot be honoured by the engine today (ordering) are
-  shown inline so the operator is never surprised.
+  recovery): upload a CMS Archive, show where it was exported from (the
+  manifest's `roots`), let the operator pick the import options above for
+  the folder being browsed, run a **dry run** first by default, then
+  execute — both watched through the shared job-progress overlay used by
+  other long jobs (e.g. Workspace Manager).
 
 ## Security
 
 - Export reads every property and, when requested, ACLs: it runs with the
   caller's privileges, so a user only ever archives what they may read
   (`jcr:read`, `jcr:readAccessControl` for the ACL section).
-- Import is a privileged operation: creating nodes, writing properties,
-  and — for preserve/replace and ACL import — `jcr:nodeTypeManagement`
-  and `jcr:modifyAccessControl`. Create-with-identity is reachable only
-  from the trusted import path, never from the public node API.
+- Import runs in a session of the user who started it, so the repository's
+  access control decides what it may create and write; *Import ACL* needs
+  `jcr:modifyAccessControl` on the nodes it sets ACLs on. Creating a node
+  with a given identifier goes through the import handler
+  (`org.mintjams.jcr.Session#getImportContentHandler`), not the ordinary
+  node API.
 - The downloadable archive remains owner-scoped, exactly as the existing
   `ArchiveDownloadServlet` enforces.
 
@@ -438,23 +448,7 @@ mutations use.
   by default, directly fixing the original "properties disappear" problem;
   pass `includeMetadata: false` for a bare file-only ZIP.
 - `manifest.version` gates the importer: an unknown version is refused up
-  front. New optional sections are added by extending `contains` so older
-  importers can detect, and decline, what they cannot import.
+  front.
 - The format is independent of database schema and JCR internals; an
   archive taken from one installation imports into another of the same
   or newer format version.
-
-## Delivery phases
-
-1. **Lossless export.** `NodeSerializer` + extend `ArchiveJob` to write
-   `.cms-archive/` (properties, mixins, references, binaries). Download
-   gains *Include metadata*. Archives are now complete even before
-   import exists.
-2. **Core identity.** Create-with-identity + UUID-collision behaviour in
-   the repository core, with tests.
-3. **Import.** `ImportArchiveJob` (two-pass + reference remap),
-   import GraphQL mutations, dry run.
-4. **ACL.** `acl.ndjson` on export, ACL pass on import, the
-   include/import toggles.
-5. **Webtop import flow.** Upload, manifest summary, options, dry-run,
-   execute, progress.

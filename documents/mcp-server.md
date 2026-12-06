@@ -14,7 +14,7 @@ and is not allowed to do, and why it is built the way it is.
 
 ## Quick start
 
-1. Sign in to the CMS, open **Preferences › MCP** on the desktop of the
+1. Sign in to the CMS, open **Preferences › MCP Connection** on the desktop of the
    workspace to connect, and press **Turn on**. Tick **Allow clients to change content** if the client
    has to do more than read.
 2. Copy what the page shows and give it to the client:
@@ -946,7 +946,7 @@ MCP write_file: user=admin workspace=web path=/content/docs/.web.yml bytes=47 (r
 MCP edit_file: user=admin workspace=web /content/docs/index.md replacements=1
 MCP set_properties: user=admin workspace=web /content/docs/index.md [web.template]
 MCP delete_node: user=admin workspace=web /content/a
-MCP graphql mutation: user=admin workspace=web operation=(anonymous)
+MCP graphql mutation: user=admin workspace=web operation=(anonymous) fields=lockNode
 MCP reversi_play: user=admin workspace=web (workspace tool) arguments=[id, move]
 MCP connection turned off: user=admin workspace=web
 ```
@@ -966,9 +966,10 @@ requests that are malformed at the protocol level.
 | --- | --- |
 | `400` | The body is not JSON, or `MCP-Protocol-Version` names an unsupported revision. |
 | `401` | No credentials, or a token that is invalid, expired, issued for another workspace, older than `notBefore`, or whose connection has been turned off. The message says which, and `WWW-Authenticate` names the metadata to authorize with. |
-| `404` | The endpoint is disabled, or the workspace is unknown or stopped. |
+| `404` | The endpoint is disabled, or the workspace is unknown. |
 | `405` | Not `POST`. |
 | `413`, `415` | The body is too large, or not `application/json`. |
+| `503` | The workspace exists but is not online (starting, stopped or failed); `Retry-After` says when to try again. |
 
 The authorization flow reports its errors the way OAuth defines them: as
 `error` and `error_description` in a JSON body from `register` and `token`,

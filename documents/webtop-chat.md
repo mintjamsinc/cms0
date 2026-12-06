@@ -321,8 +321,9 @@ with the reader's rights, as the forms of the Tasks app do. **Who may place a
 design is therefore the trust boundary**: `/etc/chat/cards` is written by
 administrators, and a design placed there is trusted by every reader. A
 design posted from a script may live elsewhere the same trust holds, such as
-an app's own folder under `/usr/share/webtop`, deployed with the Webtop
-(the Reversi invitation, `apps/reversi/assets/cards/invitation`); only the
+an app's own folder under `/usr/share/webtop`, deployed with the app
+(the Reversi invitation, `apps/reversi/assets/cards/invitation`, which the
+Reversi package installs); only the
 designs under `/etc/chat/cards` are offered when writing a message.
 
 A reader who cannot read the design sees the message's text and a card saying

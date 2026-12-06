@@ -167,7 +167,8 @@ Each node supervises its own copy, as a child process of the CMS:
   `CMS_SERVICE_PORT`, `CMS_SERVICE_MOUNT`, `CMS_SERVICE_HOME` (the copy),
   `CMS_SERVICE_WORK` (`local-services/<name>/work/`, kept across versions),
   `CMS_PUBLIC_BASE_URL`, `CMS_CALLBACK_URL` (`callbackUrl`, or the CMS's own
-  loopback address), `PATH`, `HOME`, `TMPDIR`, `LANG`, and `env`. In
+  loopback address), `PATH`, `HOME`, `TMPDIR`, `LANG`, `TZ` (when the CMS
+  has one), and `env`. In
   `command`, `prepare` and `env`, `${home}`, `${work}`, `${port}` and
   `${mount}` are replaced. Output goes to `work/process.log` (rotated at 10
   MB); the output of `prepare` to `local-services/<name>/prepare.log`.
@@ -194,7 +195,8 @@ Each node supervises its own copy, as a child process of the CMS:
 
 Each change of state is posted as the EventAdmin event
 `org/mintjams/rt/cms/localservice/STATE_CHANGED` (properties `service`,
-`state` — `STARTING`, `RUNNING`, `STOPPING`, `STOPPED`, `FAILED` — `pid`,
+`state` — `STARTING`, `RUNNING`, `STOPPING`, `STOPPED`, `FAILED`,
+`DISABLED` — `pid`,
 `restarts`, `message`) on the node where it happened.
 
 ### Memory
@@ -380,9 +382,10 @@ What to know:
 
 | Status | When |
 | --- | --- |
+| 400 | a path with `.` or `..` segments, or one that cannot be decoded |
 | 401 | not signed in |
 | 403 | a denied path, or a cross-origin WebSocket handshake or state-changing request |
-| 404 | no service of that name |
+| 404 | no service of that name is enabled on this node |
 | 501 | a WebSocket handshake on a server without the Jetty WebSocket bundles |
 | 502 | the service is not running (connection refused) or could not be reached; in a cluster, the node that holds the session stopped answering in the middle of a request |
 | 503 | in a cluster: the node that holds the session cannot be reached, or is serving as many passed-on requests as it takes |

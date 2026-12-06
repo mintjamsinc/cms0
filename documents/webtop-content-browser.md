@@ -221,9 +221,9 @@ what that user could not; a change without a repository user (a deployment, a
 system job) runs as the system. Like the Mail route, the context is put on the
 exchange as `mi:cms.context` and closed in `doFinally`.
 
-The route is deployed with the seed into the `system` workspace and reacts to
-that workspace's events (the component's default). A workspace that keeps its
-own content needs the same route deployed there.
+The route is deployed with the seed into every workspace (`scripts/assemble-seed`
+copies it and the class from the `system` assets) and reacts to that
+workspace's events (the component's default).
 
 ### Existing files
 
@@ -284,8 +284,8 @@ list reads while the drag is still over it to choose the cursor.
 
 | Drag type | From | What happens |
 | --- | --- | --- |
-| `application/x-webtop-save` | Memo, text editor, BPMN and EIP modelers (the shared `<wt-save-as>` dialog, see `webtop-save-as.md`) | The payload holds the content itself; it is uploaded as a new file of the folder being browsed or of the folder row it was dropped on, and the source app is told the path over the `webtop-save-as` channel. Dropped into cloud storage, the content goes to the drive (`convert` in the payload turns it into a Google document) and the message carries `cloud` with the entry; `__webtopDragData.save.targets` names where the chip may land (`repository`, `cloud:google`, `cloud:microsoft`), and elsewhere — here as on the Desktop — the cursor says no. |
-| `application/x-webtop-mail-attachment` | Mail (an attachment of a message) | The payload holds the attachment's URL, name and type. The file is read from that URL (the Mail app's attachment script in the system workspace, same origin) and uploaded through the same path as a file from the PC: same conflict dialog, same handling of versioned files. Dropped on a folder row, it goes into that folder; into cloud storage, it goes to the drive. |
+| `application/x-webtop-save` | Memo, Sheet, text editor, BPMN and EIP modelers (the shared `<wt-save-as>` dialog, see `webtop-save-as.md`) | The payload holds the content itself; it is uploaded as a new file of the folder being browsed or of the folder row it was dropped on, and the source app is told the path over the `webtop-save-as` channel. Dropped into cloud storage, the content goes to the drive (`convert` in the payload turns it into a Google document) and the message carries `cloud` with the entry; `__webtopDragData.save.targets` names where the chip may land (`repository`, `cloud:google`, `cloud:microsoft`), and elsewhere — here as on the Desktop — the cursor says no. |
+| `application/x-webtop-mail-attachment` | Mail (an attachment of a message) | The payload holds the attachment's URL, name and type. The file is read from that URL (the Mail app's attachment script in the workspace the Webtop runs in, same origin) and uploaded through the same path as a file from the PC: same conflict dialog, same handling of versioned files. Dropped on a folder row, it goes into that folder; into cloud storage, it goes to the drive. |
 
 Only a payload with `items` on the parent window counts as an internal move
 or copy of the browser's own items; the other payloads are looked at by
@@ -314,8 +314,8 @@ anywhere but a folder of the same drive is refused.
 ## Cloud storage
 
 The user's Google Drive and OneDrive open as locations of the list, beside the
-repository's folders: a **Cloud storage** section of the sidebar lists the
-providers whose *files* bundle the user allowed, and a provider opens at its
+repository's folders: the **Places** section of the sidebar lists the
+providers whose *files* bundle the user allowed, below the **Workspace**, and a provider opens at its
 drives (the user's own, then the shared drives or libraries). Folders,
 breadcrumbs, favourites, history, the grid's thumbnails and the Inspector
 work as in the repository; the context menu copies in both directions

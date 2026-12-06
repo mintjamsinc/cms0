@@ -199,7 +199,7 @@ background; the colours stored in the file do not change.
 
 ## Size
 
-The spreadsheet library is large: the app's `app.js` is about 12.6 MB (about
+The spreadsheet library is large: the app's `app.js` is about 13.6 MB (about
 3 MB compressed). It is loaded by the Sheet window only. The shell and the
 other apps do not load it, and nothing outside `apps/sheet/` imports it.
 

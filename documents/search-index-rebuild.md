@@ -1,11 +1,13 @@
 # Search Index Rebuild
 
-Rebuilds the full-text search index (Lucene) of every node from the
-repository content **while the system stays fully operational**: search
-and content updates keep working throughout, and the finished index
+Rebuilds the full-text search index (Lucene) of a workspace on every node
+from the repository content **while the system stays fully operational**:
+search and content updates keep working throughout, and the finished index
 replaces the old one atomically. Administrators run it from the Webtop
-Tasks application; each node rebuilds its own node-local index in the
-background with live, per-node progress.
+Tasks application of the workspace whose index is to be rebuilt; each node
+rebuilds its own node-local index of that workspace in the background with
+live, per-node progress. Every workspace has the process: each rebuilds its
+own index, and the indexes of the other workspaces are left alone.
 
 ## When to rebuild
 
@@ -29,7 +31,8 @@ index automatically.
 
 ## Running a rebuild (Webtop)
 
-1. Open the **Tasks** app and switch to **Start a process**.
+1. Open the **Tasks** app of the workspace whose index is to be rebuilt
+   and switch to **Start a process**.
 2. Select **Search Index Rebuild**. The start form describes the
    operation; the start button is shown to administrators only (and the
    server enforces the role again at dispatch — see
@@ -118,7 +121,9 @@ worker to observe (about every 5 seconds).
 - The dispatch script runs as the non-interactive service account
   `searchindex-service-user` (BPMN `runAs`), which holds only `jcr:read`
   on the script folder. Both the account and the ACL are provisioned
-  declaratively (`etc/jcr/provisioning/searchindex.yml`).
+  declaratively (`provisioning/searchindex.yml` of the seed assets, applied
+  to every workspace). The account itself is shared by all workspaces
+  through the `system` workspace, like every provisioned user.
 - The BPMN process, the dispatch script and the forms live under
   `/etc/bpm/`, writable by administrators only — deploying a form or a
   process is equivalent to deploying an application.
@@ -142,7 +147,7 @@ worker to observe (about every 5 seconds).
 | Setting | Where | Default | Meaning |
 |---------|-------|---------|---------|
 | `org.mintjams.jcr.searchindex.rebuildThreads` | framework property | one per processor, capped below the session pool | Worker threads of the traversal; `1` forces a single-threaded rebuild |
-| `org.mintjams.searchindex.ramBufferSizeMB` | framework property | Lucene default ×16 | Index writer RAM buffer; larger values reduce segment flushes during bulk indexing |
+| `org.mintjams.searchindex.ramBufferSizeMB` | framework property | 8% of the JVM max heap, clamped to 32–128 MB and never more than 15% of the heap | Index writer RAM buffer (MB); larger values reduce segment flushes during bulk indexing |
 | `org.mintjams.searchindex.maxContentLength` | framework property | 1,000,000 chars | Bound on extracted text per document |
 | `search.indexPath` | `<workspace>/etc/jcr/jcr.yml` | `workspaces/<workspace>/search` under the node-local directory (`org.mintjams.jcr.repository.localdir` / `CMS_NODE_LOCAL_PATH`, default `repository-local` under the working directory) | Location of the node-local index; see `clustering.md`, *Architecture* |
 
@@ -165,7 +170,7 @@ transient):
 | Staged index + swap (`RebuildSession`) | `org.mintjams.searchindex` (API), `org.mintjams.rt.searchindex` (`SearchIndexImpl`, `RebuildSessionImpl`) |
 | Traversal, catch-up, pipeline pause | `org.mintjams.rt.jcr` — `JournalObserver`, exposed as `org.mintjams.jcr.search.SearchIndexRebuilder` |
 | Background job + per-node pickup | `org.mintjams.rt.cms` — `job/searchindex/SearchIndexRebuildJob`, `searchindex/SearchIndexRebuildService`, script API `SearchIndexAPI` |
-| Process, script, forms | `/etc/bpm/{processes,scripts,forms}/system/searchindex/` (workspace `system`) |
+| Process, script, forms | `/etc/bpm/{processes,scripts,forms}/system/searchindex/` and `provisioning/searchindex.yml`, seed assets for every workspace (`scripts/assemble-seed.sh` copies them from `assets/system` to `assets/workspace`) |
 | i18n | `/etc/i18n/searchindex-forms.{en,ja}.json` |
 
 ## Troubleshooting

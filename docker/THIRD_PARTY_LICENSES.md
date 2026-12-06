@@ -11,9 +11,9 @@ license under which it is redistributed. Versions are pinned from the
 Bundle-Version / Implementation-Version manifest headers of the JARs
 themselves.
 
-Four bundles in this image — `org.apache.camel_4.18.1.jar`,
-`org.apache.groovy_4.0.25.jar`, `org.apache.tika_3.3.3.jar`, and
-`org.camunda.bpm_7.17.0.jar` — are MintJams-repackaged OSGi wrappers
+Five bundles in this image — `graphql-java_22.3.0.jar`,
+`org.apache.camel_4.18.1.jar`, `org.apache.groovy_4.0.25.jar`,
+`org.apache.tika_3.3.3.jar`, and `org.camunda.bpm_7.17.0.jar` — are MintJams-repackaged OSGi wrappers
 that embed the upstream JARs as nested `lib/*.jar` entries. The full
 inventory of the JARs they embed is recorded in
 [`../bundles/THIRD_PARTY_LICENSES.md`](../bundles/THIRD_PARTY_LICENSES.md)
@@ -59,6 +59,7 @@ are also available from the upstream project links below.
 | `bundle/org.apache.felix.webconsole.plugins.ds-2.3.0.jar` | Apache Felix Web Console - DS Plugin | Apache License 2.0 |
 | `bundle/org.apache.felix.webconsole.plugins.event-1.2.0.jar` | Apache Felix Web Console - Event Plugin | Apache License 2.0 |
 | `bundle/org.apache.felix.webconsole.plugins.memoryusage-1.1.0.jar` | Apache Felix Web Console - Memory Usage Plugin | Apache License 2.0 |
+| `bundle/org.apache.felix.webconsole.plugins.packageadmin-1.1.0.jar` | Apache Felix Web Console - Package Admin Service Plugin | Apache License 2.0 |
 
 ---
 
@@ -99,6 +100,7 @@ are also available from the upstream project links below.
 | --- | --- | --- |
 | `bundle/h2-2.3.232.jar` | [H2 Database Engine](https://h2database.com/) 2.3.232 | Dual: Mozilla Public License 2.0 / Eclipse Public License 1.0 (see <https://h2database.com/html/license.html>) |
 | `bundle/HikariCP-7.0.1.jar` | [HikariCP](https://github.com/brettwooldridge/HikariCP) 7.0.1 | Apache License 2.0 |
+| `bundle/postgresql-42.7.13.jar` | [PostgreSQL JDBC Driver](https://jdbc.postgresql.org/) 42.7.13 | BSD 2-Clause License (the SCRAM and SASLprep libraries it embeds, `com.ongres.scram` / `com.ongres.stringprep`, are BSD 2-Clause as well; texts under `META-INF/licenses/`) |
 
 ---
 
@@ -191,6 +193,7 @@ only the wrapper artifact is shown here.
 
 | JAR | Upstream Project (Embedded) | Primary License |
 | --- | --- | --- |
+| `bundle/graphql-java_22.3.0.jar` | [graphql-java](https://www.graphql-java.com/) 22.3, with java-dataloader and Reactive Streams | MIT License |
 | `bundle/org.apache.camel_4.18.1.jar` | [Apache Camel](https://camel.apache.org/) 4.18.1 | Apache License 2.0 |
 | `bundle/org.apache.groovy_4.0.25.jar` | [Apache Groovy](https://groovy.apache.org/) 4.0.25 | Apache License 2.0 |
 | `bundle/org.apache.tika_3.3.3.jar` | [Apache Tika](https://tika.apache.org/) 3.3.3 | Apache License 2.0 |
@@ -217,7 +220,7 @@ top-level [`LICENSE`](../LICENSE). They are not third-party software.
 - `bundle/org.mintjams.rt.searchindex_1.0.0.jar`
 - `bundle/org.mintjams.saml2_1.0.0.jar`
 - `bundle/org.mintjams.searchindex_1.0.0.jar`
-- `bundle/org.mintjams.tools_2.1.0.jar`
+- `bundle/org.mintjams.tools_2.2.0.jar`
 - `bundle/slf4j-api-v2_2.0.17.jar` *(MintJams-authored OSGi packaging of upstream [SLF4J](https://www.slf4j.org/) 2.0.17 API; the embedded API itself is MIT-licensed)*
 
 ### Native libraries embedded in the `org.mintjams.rt.cms.linux.*` bundles

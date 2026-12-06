@@ -140,7 +140,7 @@ image is a `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp` or `.svg` of at most
 as a whole list — for screenshots of a UI in that language, say. An image
 under `images/` that no role names is reported as a warning. Where the
 images are shown from before and after the installation is under
-[Installation records](#installation-records-etcpackagesid).
+[Installation records](#installation-records--etcpackagesid).
 
 **Category and tags.** `category` is one slug (lower-case letters, digits
 and dashes, 32 characters at most) and `tags` a list of such slugs. cms0

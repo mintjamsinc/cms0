@@ -260,7 +260,7 @@ once:
 | `workspace-startup` | `JcrWorkspaceProvider.open()` | Schema creation, data migrations, default-node creation, orphan-node removal |
 | `blob-cleaner` | `WorkspaceCleaner` | Removing deleted blobs from shared storage, five minutes after they were marked (see *Blob store*) |
 | `blob-garbage-collection` | `WorkspaceGarbageCollection` | The daily sweep: unreferenced blobs, old commit markers and journal entries (see *Blob store*) |
-| `orphan-monitor` | `WorkspaceOrphanMonitor` | Orphan scan (avoids duplicate warnings) |
+| `orphan-monitor` | `WorkspaceOrphanMonitor` | The hourly orphan scan (one node per run, which avoids duplicate warnings) |
 | `access-control-cleaner` | `WorkspaceAccessControlCleaner` | The daily removal of access control entries whose principal no longer exists (see `documents/access-control.md`) |
 | `content-deployment` | `Session#deploy`, `PackageInstaller` (CMS layer) | Content deployment at startup; installing and uninstalling a package |
 | `secrets-encryption` | `SecretsWatcher` (CMS layer, on the system workspace) | Encrypting the values of the secrets file (see `documents/secrets.md`) |
@@ -310,7 +310,8 @@ waits for it (`workspace-startup`, `content-deployment`) goes on at once.
 The maintenance tasks do not wait: a node that finds the lease taken
 leaves the run alone and comes back to it when its own is next due —
 within seconds for `secrets-encryption`, at the next removal for
-`blob-cleaner`, an hour later for the two sweeps.
+`blob-cleaner`, an hour later for the two sweeps and for `orphan-monitor`
+(whose next scan is an hour later anyway).
 
 A node that gave a lease up, or that could not reach the database for
 longer than the time-to-live, may find at a later heartbeat that another
@@ -1109,7 +1110,9 @@ the `Logout API:` line.
 
 1. Provision PostgreSQL with one database per workspace for JCR (and one
    per workspace for BPM if used).
-2. Install the PostgreSQL JDBC driver bundle into the Felix runtime.
+2. Make sure the Felix runtime has the PostgreSQL JDBC driver bundle
+   (`bundle/postgresql-<version>.jar`). `felix-dist` ships it, so the
+   container image and the ZIP distribution already have it.
 3. Place the repository directory on shared storage — at least
    `<repository>/workspaces`, whose directories carry the settings every
    node reads and are created and deleted at runtime (see *Workspace
@@ -1156,10 +1159,8 @@ the `Logout API:` line.
    consumption progress in `jcr_journal_offsets`, and the connections on
    the Dashboard's Cluster card.
 
-Migrating existing H2 data to PostgreSQL is a one-time export/import of
-the `jcr_*` tables; the schema is identical apart from the array
-columns, which H2's `SCRIPT`/CSV tooling and PostgreSQL's `COPY` both
-represent portably as text.
+Existing H2 data is moved to PostgreSQL with `cms-migrate-db` (see
+`documents/database-migration.md`).
 
 ### Workspace databases are provisioned and removed by the operator
 
@@ -1233,12 +1234,15 @@ the race is a visible branch rather than an early return buried in a
 script:
 
 ```xml
-<toD id="sweep-lock"
-     uri="cms:lock?context=cmsContext&amp;path=/var/locks/nightly-report&amp;isSessionScoped=true&amp;timeoutSeconds=600&amp;@header.locked=locked"/>
-<filter id="sweep-guard">
-    <simple>${header.locked} == true</simple>
-    <!-- runs exactly once at a time, cluster-wide -->
-</filter>
+<doTry id="sweep-claim">
+    <toD id="sweep-lock"
+         uri="cms:lock?context=cmsContext&amp;path=/var/locks/nightly-report&amp;isSessionScoped=true&amp;timeoutSeconds=600"/>
+    <doCatch id="sweep-held">
+        <exception>javax.jcr.lock.LockException</exception>
+        <stop/>
+    </doCatch>
+</doTry>
+<!-- runs exactly once at a time, cluster-wide -->
 ```
 
 See `documents/eip-session-lifecycle.md` for the route shape and
@@ -1296,8 +1300,9 @@ The cluster state is part of the operations surface:
 
 ### Built-in background jobs
 
-The built-in background jobs (folder deletion, archive downloads, BPM
-instance migration) run on the node that accepted the submission; their
+The built-in background jobs (folder deletion, archive downloads and
+imports, BPM instance migration, package installation, workspace
+lifecycle) run on the node that accepted the submission; their
 state lives in content (`/var/jobs/...`), so progress is visible from
 every node. The lifecycle is cluster-safe:
 

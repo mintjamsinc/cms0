@@ -48,8 +48,8 @@ session running as the same user unlock, and write through, a critical section
 somebody else is inside. Since almost all service work runs as the same service
 user, that is not a hypothetical.
 
-Because the lifecycles differ this much, `cms:lock` requires `isSessionScoped` to
-be stated rather than defaulted.
+Because the lifecycles differ this much, state `isSessionScoped` on every
+`cms:lock`, even where its default (`false`, a persistent lock) is what you want.
 
 ## A file is always locked deep
 

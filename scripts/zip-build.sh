@@ -106,6 +106,8 @@ mkdir -p "${ROOT}"
 
 mkdir -p "${ROOT}/felix"
 cp -R felix-dist/bin felix-dist/bundle felix-dist/conf "${ROOT}/felix/"
+# Test bundles run the test suites in a local felix-dist/; not distributed.
+rm -f "${ROOT}"/felix/bundle/*.test_*.jar
 for f in felix-dist/DEPENDENCIES felix-dist/LICENSE* felix-dist/NOTICE; do
     if [[ -e "${f}" ]]; then
         cp "${f}" "${ROOT}/felix/"

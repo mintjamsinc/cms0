@@ -1,6 +1,6 @@
 # Save As in the editors
 
-Memo, the Text Editor, the BPMN Modeler and the EIP Modeler save a file
+Memo, Sheet, the Text Editor, the BPMN Modeler and the EIP Modeler save a file
 under a new name, or in a new place, the same way: *Save As* (the second
 floppy in the toolbar) opens a small dialog with the name, the format and a
 **chip**, and the chip is dragged to where the file should go. There is no
@@ -28,6 +28,7 @@ name can still be edited by hand.
 | Editor | Formats |
 | --- | --- |
 | Memo | **Memo** (the memo itself, `.memo`); **HTML**; **Google document** (the HTML, converted by Google Drive); **Plain text** (the text without its formatting, `.txt`) |
+| Sheet | **Sheet** (the workbook, `.sheet`) |
 | Text Editor | **As named**: the type follows the extension typed (`.md` is Markdown, `.json` is JSON, and so on; an unknown extension keeps the open file's type); **Google document** (the text, or the HTML of an HTML file, converted by Google Drive) |
 | BPMN Modeler | BPMN XML |
 | EIP Modeler | EIP XML (`application/vnd.webtop.eip+xml`; route files saved earlier as `application/x-camel-route` still open) |
@@ -38,8 +39,8 @@ says so, and over the repository, the Desktop or OneDrive the cursor says
 no. A Google document has no extension; the name is the document's title.
 
 The editor switches to the new file only when the file is something it can
-keep editing: a memo or an HTML file for Memo, any file for the Text Editor
-and the modelers, in the repository or in a drive alike. A memo saved as
+keep editing: a memo or an HTML file for Memo, any file for Sheet, the Text
+Editor and the modelers, in the repository or in a drive alike. A memo saved as
 plain text, like anything saved as a Google document, is a copy: the file
 stays open, and the note says the copy was saved.
 

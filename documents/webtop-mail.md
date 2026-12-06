@@ -299,8 +299,7 @@ saving anything.
 ## Deployment notes
 
 - The server needs `org.mintjams.tools` **2.2.0** (the IMAP UID API and the
-  tolerant parser). Replace `felix-dist/bundle/org.mintjams.tools_2.1.0.jar`
-  with the 2.2.0 bundle built from the `tools` repository.
+  tolerant parser), the version `felix-dist/bundle/` carries.
 - The Webtop build copies `attachment.groovy` next to the app
-  (`webtop/rollup.config.js`); `scripts/assemble-seed` lays the app into every
-  workspace.
+  (`webtop/rollup.config.js`); `scripts/build-bundled-packages.mjs` puts the
+  app into the `jp.mintjams.mail` package, which every workspace installs.

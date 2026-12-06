@@ -12,9 +12,11 @@ platform ships and every application route does it this way; the `cms:`
 producers that used to stand for these operations (`cms:store`,
 `cms:setProperties`, `cms:query`, `cms:remove` and the rest) have been removed
 from the component, and section 9 maps each of them to the Groovy that
-replaces it. A route that still names one of them fails at the first message
-with the path not found, because an unknown operation is read as a script path. What stays declarative is the entry point, the branching, the
-loops, and — if the route wants it — the session skeleton.
+replaces it. A route that still names one of them fails at the first message,
+because an unknown operation is read as a script path: the script is not
+found, or, when the node also writes `path=`, the option is refused because
+the URI already names a script. What stays declarative is the entry point,
+the branching, the loops, and — if the route wants it — the session skeleton.
 
 ---
 

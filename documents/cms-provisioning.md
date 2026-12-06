@@ -88,15 +88,16 @@ need not be declared.
 ## Identity data model
 
 The provisioner writes the **same** model the Identity Manager uses
-(`org.mintjams.rt.cms.internal.graphql.IdpMutationExecutor`), so accounts created
+(`org.mintjams.rt.cms.internal.graphql.wiring.PlatformIdpWiringContributor`), so accounts created
 by provisioning are indistinguishable from those created in the UI:
 
 - User: `/home/users/{id}/profile` (`application/vnd.webtop.user`) with
-  `password` (`{bcrypt}…`), `identifier`, `isGroup=false`, `isService`,
+  `identifier`, `isGroup=false`, `isService`,
   `enabled`, optional `sn`/`givenName`/`displayName`/`mail`, and `roles` /
   `memberOf` as weak references; plus `preferences` and `Desktop` folders and a
-  `jcr:all` self-grant on the user's home. The home is closed to everyone
-  else and the `profile` is left readable (see
+  `jcr:all` self-grant on the user's home. The password hash (`{bcrypt}…`) is
+  not on the profile: it is kept in `/home/credentials/users/{id}/password`.
+  The home is closed to everyone else and the `profile` is left readable (see
   [workspaces](workspaces.md#user-home-directories)).
 - Group: `/home/groups/{id}/profile` (`application/vnd.webtop.group`),
   `mix:referenceable`, `identifier`, `isGroup=true`.
@@ -137,8 +138,9 @@ a regular group.
 
 - `org.mintjams.rt.cms.internal.provisioning.Provisioner` — loads, validates and
   applies the descriptors.
-- `org.mintjams.script.resource.Session#deploy()` — calls the provisioner after
-  the content deploy, within the existing deploy/rollback boundary.
+- `org.mintjams.script.resource.Session#deploy()` — calls the provisioner (the
+  image seed's descriptors first, then the workspace's) before the content
+  deploy, within the existing deploy/rollback boundary.
 
 ## Folder extensions
 

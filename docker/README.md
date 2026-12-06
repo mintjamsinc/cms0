@@ -673,6 +673,11 @@ pre-laid-out Felix runtime including the project's bundles. Wire your build
 pipeline (Tycho/Maven/Gradle/etc.) to produce that directory before invoking
 `docker build`.
 
+Test bundles (`bundle/<name>.test_<version>.jar`, such as
+`org.mintjams.rt.jcr.test`) may stay in a local `felix-dist/` to run the test
+suites there; they are not distributed. `.dockerignore` keeps them out of the
+image, and `scripts/zip-build.*` leave them out of the ZIP.
+
 ## Building the container image
 
 Once `felix-dist/` exists and the seed is assembled (see

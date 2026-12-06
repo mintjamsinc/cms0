@@ -33,7 +33,7 @@ from the node names alone; whichever form a route uses, the rules in sections
         <script id="members-sweep-open">
             <groovy>
             <![CDATA[
-                exchange.setProperty('mi:cms.context', ScriptAPI.createServiceUserContext('members-service-user'));
+                exchange.setProperty('mi:cms.context', ScriptAPI.createServiceUserContext(members.Members.SERVICE_USER));
             ]]>
             </groovy>
         </script>
@@ -249,8 +249,10 @@ So a route that opens a session must not contain, between open and close:
 - `<onCompletion>` with `parallelProcessing="true"` or an executor
 
 Nothing checks this for you; it is a review rule. The `cms:` form refuses a
-commit from a thread other than the one that logged in, which turns one case of
-the mistake into a loud failure; the Groovy form has no such check.
+`cms:` script, `cms:lock` or `cms:unlock` node that joins the session from a
+thread other than the one that logged in, which turns one case of the mistake
+into a loud failure; `cms:commit` and `cms:rollback` do not check the thread,
+and the Groovy form has no such check.
 
 **`<split>` is fine** — sub-exchanges run on the same thread and share the
 exchange properties by reference, so a batch of five thousand records runs in

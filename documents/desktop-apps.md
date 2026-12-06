@@ -124,7 +124,8 @@ The request must come from a signed-in user (401 otherwise), from the CMS's
 own origin (`Origin` names this server, 403 otherwise) and with a JSON body
 (`Content-Type: application/json`, 415 otherwise), so another website cannot
 open a session through the user's browser. A body that is not a JSON object,
-or lacks `handler` or `path`, is answered 400; one over 16 KB, 413. The file must be one the user can read (404, 403) and a file
+lacks `handler` or `path`, or has an `options` that is not an object, is
+answered 400; one over 16 KB, 413. The file must be one the user can read (404, 403) and a file
 (400); the handler must be declared by an installed app that is offered to
 the user (404, `{"reason": "handler"}`).
 

@@ -18,7 +18,7 @@ shared by every other workspace:
 | Users, groups, roles (`/home/users`, `/home/groups`, `/home/roles`) | `system` | Read by SSO (SAML SP/IdP) and by every workspace's principal resolution. Identity provisioning always writes here, regardless of which workspace's provisioning descriptor declared it. |
 | User profile, avatar, preferences, wallpapers | `system` | Personalisation that follows the user across workspaces. The webtop reads these through its dedicated system-workspace client. |
 | User working area (`/home/users/<id>/Desktop`) | each workspace | Created lazily on the user's first request to a workspace (see below). Files are not expected to move between workspaces. |
-| Content (`/content`), schemas (`/etc/metadata/definitions`), i18n bundles (`/etc/i18n`) | each workspace | Defined and deployed per workspace. |
+| Content (`/content`), metadata schemas and mixins (`/etc/metadata/schemas`, `/etc/metadata/mixins`), i18n bundles (`/etc/i18n`) | each workspace | Defined and deployed per workspace. |
 | BPMN processes, Camel routes | each workspace | Each workspace runs its own engines; see service toggles below. |
 
 Because all content used to live in the `system` workspace, the default
@@ -37,7 +37,7 @@ or set the framework property `org.mintjams.jcr.workspace.default`.
 
 Workspaces can be created and deleted at runtime — no restart required:
 
-- **Webtop:** the *Workspace Manager* app (administrators only).
+- **Webtop:** the *Workspace Manager* app of the `system` workspace (administrators only).
 - **GraphQL:** the `createWorkspace` / `deleteWorkspace` /
   `startWorkspace` / `stopWorkspace` / `restartWorkspace` /
   `retryWorkspace` mutations and the `workspaces` query (see
@@ -128,6 +128,21 @@ The repository posts the OSGi events
 that performed the operation; other bundles can listen to the same
 topics. The CMS layer does not act on them: it opens, starts, stops and
 closes workspaces by converging on the cluster-wide desired state.
+
+For applications, the CMS layer posts its own events (constants in
+`org.mintjams.cms.Workspace`, property `workspace`). They are what a
+handler should listen to: they say when a workspace can be used, on which
+nodes.
+
+| Topic | Posted |
+|-------|--------|
+| `org/mintjams/cms/Workspace/CREATED` | on every node of the cluster, once, after the workspace has been created; its services start afterwards (`STARTED`) |
+| `org/mintjams/cms/Workspace/DELETED` | on every node of the cluster, once no node has the workspace open and its data has been removed |
+| `org/mintjams/cms/Workspace/STARTED` | on this node only, once the workspace's services on this node have fully started, node startup included; a start that fails part-way posts nothing |
+| `org/mintjams/cms/Workspace/STOPPED` | on this node only, once those services have stopped, node shutdown included; always preceded by `STARTED` for the same workspace on the same node |
+
+Posting is best-effort: a failure to post the event, or to send it to the
+other nodes, is logged as a warning.
 
 ### Observing workspace state
 
@@ -230,14 +245,14 @@ A home is **closed to everyone but its owner**. The root of a workspace
 grants `jcr:read` to everyone, so each home denies it again before granting
 its owner `jcr:all`; whatever an application later stores in a home (the
 desktop, preferences, mail, uploads) is private without the application
-doing anything. The one exception is the `profile` in the `system`
-workspace, which every signed-in user can read: the names of other users
-are shown throughout (an assignee, an author).
+doing anything. The exceptions are the `profile` and the `avatar` in the
+`system` workspace, which every signed-in user can read: the names and
+photos of other users are shown throughout (an assignee, an author).
 
 | Node | Entries, in order |
 | --- | --- |
 | `/home/users/<id>` | deny `everyone` `jcr:read`; allow `<id>` `jcr:all` |
-| `/home/users/<id>/profile` (`system` only) | allow `everyone` `jcr:read`; deny `anonymous` `jcr:read` |
+| `/home/users/<id>/profile`, `/home/users/<id>/avatar` (`system` only) | allow `everyone` `jcr:read`; deny `anonymous` `jcr:read` |
 
 An app that keeps records *for* a user, written by its service account
 rather than by the user — the notification center's notices, the Chat app's

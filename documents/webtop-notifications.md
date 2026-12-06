@@ -121,8 +121,8 @@ server comes from a script only.
 
 **From the server, for a task**: the route
 `etc/eip/routes/webtop/notices.xml` keeps a notice for the user a task is
-assigned to ([`bpm-eventadmin.md`](bpm-eventadmin.md)) — *New task: "…"
-was assigned to you*, opening the Tasks app at the task — for as long as
+assigned to ([`bpm-eventadmin.md`](bpm-eventadmin.md)) — *New task*,
+*Task "…" was assigned to you.*, opening the Tasks app at the task — for as long as
 the task is theirs (`webtop.notices.TaskNotices`):
 
 | What happens to the task | The notice |

@@ -13,7 +13,7 @@ in words, and takes any of it back.
 | Bundle | Shown as | Used by |
 | --- | --- | --- |
 | `mail` | Send and receive mail | Mail (IMAP and SMTP with XOAUTH2; for a Microsoft account, sending through Microsoft Graph as well) |
-| `files` | Read and write the files you pick | Content Browser import and export, Mail attachments, Memo export (see *Files* below) |
+| `files` | Read and write your files | Content Browser import and export, Mail attachments, Memo export (see *Files* below) |
 | `contacts` | Read contacts | recipient suggestions |
 | `calendar` | Read and write calendar events | calendar views, invitations |
 
@@ -25,7 +25,7 @@ The scopes behind a bundle, which the consent screen shows:
 | Bundle | Google | Microsoft |
 | --- | --- | --- |
 | `mail` | `https://mail.google.com/` | `IMAP.AccessAsUser.All` and `SMTP.Send` (Outlook), `Mail.Send` and `User.Read` (Graph) |
-| `files` | `drive.file` | `Files.ReadWrite` |
+| `files` | `drive` | `Files.ReadWrite.All` and `Sites.Read.All` |
 | `contacts` | `contacts.readonly` | `Contacts.Read` |
 | `calendar` | `calendar.events` | `Calendars.ReadWrite` |
 

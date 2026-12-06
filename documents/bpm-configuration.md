@@ -26,7 +26,8 @@ lives under:
 
 | Key        | Required | Default                                   | Description |
 |------------|----------|-------------------------------------------|-------------|
-| `jdbcURL`  | yes      | `jdbc:h2:<workspace>/var/bpm/data`        | JDBC URL for the engine database. Supports `${...}` variable substitution: `${workspace.name}`, `${workspace.home}`, `${repository.home}`, OSGi framework properties, and system properties. |
+| `enabled`  | no       | `true`                                    | Whether the process engine runs for this workspace. Read when the workspace starts; see `documents/workspaces.md`, "Per-workspace service toggles". |
+| `jdbcURL`  | yes      | `jdbc:h2:<workspace>/var/bpm/data`        | JDBC URL for the engine database. Supports `${...}` variable substitution: `${workspace.name}`, `${workspace.home}`, `${repository.home}`, environment variables (`${env.NAME}`), OSGi framework properties, and system properties. |
 | `username` | no       | `sa` (the engine default, matching the embedded H2 database) | Database user. Supports `${...}` variable substitution. |
 | `password` | no       | empty (the engine default, matching the embedded H2 database) | Database password. Supports `${...}` variable substitution. |
 | `driverClassName` | no | resolved from the JDBC URL | JDBC driver class to load before the engine connects. Required for drivers that live in their own OSGi bundle (e.g. `org.postgresql.Driver`); the Camunda bundle declares a dynamic import for `org.postgresql.*`, so installing the PostgreSQL driver bundle is sufficient. A missing driver bundle fails fast at engine bootstrap with a clear message. |
@@ -79,8 +80,10 @@ back) so that a typo can never quietly disable history recording.
   see which process and task instances ran, who started each process, who
   claimed, released, reassigned, delegated and completed each task, and the
   final values of variables. Through the GraphQL API (Webtop) only the
-  assignee can complete a task, so that assignee is the user who completed it;
-  EIP routes and scripts complete tasks without this check.
+  assignee can complete a task (an administrator or a supervisor who
+  completes another user's task is made its assignee first), so that assignee
+  is the user who completed it; EIP routes and scripts complete tasks without
+  this check.
 - At `audit` a workspace keeps more than the engine's own level of that name,
   which logs neither the assignments of a task (`ACT_HI_IDENTITYLINK`) nor the
   user operations (`ACT_HI_OP_LOG`) and so forgets a user who claimed a task

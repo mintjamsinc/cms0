@@ -164,7 +164,7 @@ so the user's current rights apply: a right taken away is taken away at once.
 | GetFile | the content as stored |
 | PutFile | refused unless the token is an edit token (401) whose lease is still the file's lock and the file is not checked in (409, `X-WOPI-LockFailureReason`). When the editor's `X-COOL-WOPI-Timestamp` differs from the file's last modification, answered 409 with `{"COOLStatusCode": 1010}` instead of overwriting. The content is written as the user (`jcr:lastModifiedBy`) |
 | LOCK, REFRESH_LOCK | refresh the lease; 409 when it has ended |
-| UNLOCK | releases the lease; 200 also when there is none left |
+| UNLOCK | releases the lease; 200 also when there is none left; 409 when another session holds the lock |
 
 A save does not create a version (see *Version control*).
 

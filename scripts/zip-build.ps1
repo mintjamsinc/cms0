@@ -164,6 +164,9 @@ try {
     foreach ($dir in @("bin", "bundle", "conf")) {
         Copy-Item -Recurse -Force -Path "felix-dist/$dir" -Destination (Join-Path $felix $dir)
     }
+    # Test bundles run the test suites in a local felix-dist/; not distributed.
+    Get-ChildItem -Path (Join-Path $felix "bundle") -Filter "*.test_*.jar" -File |
+        Remove-Item -Force
     Get-ChildItem -Path "felix-dist" -File -Force |
         Where-Object { $_.Name -eq "DEPENDENCIES" -or $_.Name -eq "NOTICE" -or $_.Name -like "LICENSE*" } |
         Copy-Item -Force -Destination $felix

@@ -64,8 +64,9 @@ them in that workspace. So:
 - The answer is the GraphQL `{"data", "errors"}` object with HTTP 200,
   including when a field fails.
 - A request that cannot run at all is answered 400 with an `errors` list:
-  no workspace in the path, a workspace that is unknown or stopped, no
-  schema available, or a body that cannot be parsed.
+  no workspace in the path, a workspace that is unknown, no schema
+  available, or a body that cannot be parsed. A workspace that exists but is
+  not online (starting or stopped) is answered 503 with `Retry-After`.
 - One operation per request; there is no batching.
 - Introspection is available.
 

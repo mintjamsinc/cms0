@@ -153,6 +153,11 @@ Copy-Tree "$SeedAssets/system/deploy/etc/bpm/processes/system/packages" "$SeedAs
 Copy-Tree "$SeedAssets/system/deploy/etc/bpm/scripts/system/packages" "$SeedAssets/workspace/deploy/etc/bpm/scripts/system/packages"
 Copy-Tree "$SeedAssets/system/deploy/etc/bpm/forms/system/packages" "$SeedAssets/workspace/deploy/etc/bpm/forms/system/packages"
 Copy-Tree "$SeedAssets/system/provisioning/packages.yml" "$SeedAssets/workspace/provisioning/packages.yml"
+# search index rebuild (Tasks app): every workspace rebuilds its own index
+Copy-Tree "$SeedAssets/system/deploy/etc/bpm/processes/system/searchindex" "$SeedAssets/workspace/deploy/etc/bpm/processes/system/searchindex"
+Copy-Tree "$SeedAssets/system/deploy/etc/bpm/scripts/system/searchindex" "$SeedAssets/workspace/deploy/etc/bpm/scripts/system/searchindex"
+Copy-Tree "$SeedAssets/system/deploy/etc/bpm/forms/system/searchindex" "$SeedAssets/workspace/deploy/etc/bpm/forms/system/searchindex"
+Copy-Tree "$SeedAssets/system/provisioning/searchindex.yml" "$SeedAssets/workspace/provisioning/searchindex.yml"
 # workspace secrets: every workspace closes its own /etc/security
 Copy-Tree "$SeedAssets/system/provisioning/security.yml" "$SeedAssets/workspace/provisioning/security.yml"
 $systemFiles = (Get-ChildItem -Recurse -File "$SeedAssets/system").Count

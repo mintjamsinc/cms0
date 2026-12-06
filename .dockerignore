@@ -18,6 +18,9 @@ felix-dist/*
 !felix-dist/DEPENDENCIES
 !felix-dist/LICENSE*
 !felix-dist/NOTICE
+# Test bundles (<name>.test_<version>.jar) run the test suites in a local
+# felix-dist/; they are not part of the distribution.
+felix-dist/bundle/*.test_*.jar
 
 # Container packaging files referenced by the Dockerfile.
 !docker/Dockerfile

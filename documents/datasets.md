@@ -403,7 +403,7 @@ empty dataset.
 - A column's key and type cannot change after creation, and a dataset's id
   never changes: both are part of the stored property names.
 - Multi-valued numeric and date properties indexed before the
-  `SortedNumericDocValues` change carry only their first value in statistics
-  (see `memos/xpath-facet-statistics.md`); a rebuild of the index fixes it.
+  `SortedNumericDocValues` change carry only their first value in statistics;
+  a rebuild of the index (`search-index-rebuild.md`) fixes it.
 - Rows are files; a subfolder inside a dataset folder is neither a row nor a
   dataset of its own unless it carries its own descriptor.

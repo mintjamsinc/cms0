@@ -1,9 +1,9 @@
 # Outgoing mail
 
 The server itself sends a few messages: the one-time code for signing in with
-an email address, and the code that confirms a new email address in
-Preferences. They go out through an SMTP server that the operator names in one
-file:
+an email address, the code that confirms a new email address in
+Preferences, and the notices that go with them. They go out through an SMTP
+server that the operator names in one file:
 
 ```
 <repository>/etc/mail.yml
