@@ -1,10 +1,10 @@
-# MintJams Webtop (AI-Ready CMS & Business Workspace)
+# MintJams CMS (AI-Ready CMS & Business Workspace)
 
 **An AI-native, self-hosted CMS and virtual desktop built for small businesses and local shops.**
 
 Manage your website, documents, inventory, and daily workflows in a familiar OS-like browser desktop—or simply ask your AI assistant (like Claude Desktop) to update your site for you via the built-in **MCP (Model Context Protocol) server**.
 
-![MintJams Webtop Screenshot](documents/images/webtop-preview1.jpg)
+![MintJams CMS Screenshot](documents/images/webtop-preview1.jpg)
 
 ## ✨ Why MintJams?
 
