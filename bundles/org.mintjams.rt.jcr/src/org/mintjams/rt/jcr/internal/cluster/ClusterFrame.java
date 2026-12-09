@@ -139,6 +139,11 @@ final class ClusterFrame {
 			} catch (EOFException ex) {
 				return null;
 			}
+			return read(in, length);
+		}
+
+		/** Reads a frame whose length has already been read. */
+		ClusterFrame read(DataInputStream in, int length) throws IOException {
 			if (length < HEADER_BYTES + MAC_BYTES || length > HEADER_BYTES + MAX_BODY_BYTES + MAC_BYTES) {
 				throw new SignatureException("Invalid frame length: " + length);
 			}

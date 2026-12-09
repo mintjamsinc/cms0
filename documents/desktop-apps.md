@@ -251,7 +251,7 @@ may have unsaved work.
 - A record is named by the SHA-256 of the session's token. The token itself
   is stored nowhere: whoever reads a record cannot use the session.
 - The user's sign-in identity is in the record sealed with the installation
-  key, as in the access token of a document session ([wopi.md](wopi.md)).
+  key.
 - `/var/desktop` is closed to everyone when the platform makes it (the root
   of a workspace lets everyone read): administrators read it, and the
   platform reads it with a service session, which access control does not

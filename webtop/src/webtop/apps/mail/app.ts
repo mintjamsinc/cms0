@@ -34,6 +34,7 @@ import {
 } from "../../composables/use-localization.js";
 import { SWATCH_COLORS, SWATCH_COLOR_MAP } from "../../lib/color-palette.js";
 import { findEditorForMimeType } from "../../lib/open-file.js";
+import { endSaveDrag, startSaveDrag } from "../../lib/drag-save.js";
 import {
 	MailApi,
 	attachmentUrl,
@@ -129,9 +130,6 @@ function emptyCompose() {
 		error: '',
 	};
 }
-
-/** Drag type of an attachment dragged out of the reader; the Content Browser accepts it. */
-const MAIL_ATTACHMENT_DRAG_TYPE = 'application/x-webtop-mail-attachment';
 
 /** An item dragged out of a Content Browser window (its application/x-webtop-files payload). */
 interface RepositoryDragItem {
@@ -1112,28 +1110,38 @@ const App = {
 			return this.current ? attachmentUrl(this.current.id, { raw: true }) : '#';
 		},
 		/**
-		 * Starts dragging an attachment. The Content Browser reads the payload from
-		 * the drag data (same frame) or from the parent window (another frame) and
-		 * copies the file from its URL into the folder it was dropped on.
+		 * Starts dragging an attachment as a save drag: dropped on a folder of
+		 * the Content Browser (in the repository or in a drive) or on the
+		 * Desktop, it is saved there. The server reads it from the message and
+		 * writes it (saveMailAttachment, or exportMailAttachment as a job for a
+		 * drive), so the bytes never pass through the browser. The attachment
+		 * fetched as a Blob is there for a receiver that does not take saveTo.
 		 */
 		onAttachmentDragStart(a: { index: number; name: string; mimeType: string }, event: DragEvent) {
-			if (!this.current || !event.dataTransfer) return;
-			const payload = [{
-				url: new URL(attachmentUrl(this.current.id, { index: a.index }), window.location.href).toString(),
-				name: a.name,
-				mimeType: a.mimeType,
-			}];
-			event.dataTransfer.effectAllowed = 'copy';
-			event.dataTransfer.setData(MAIL_ATTACHMENT_DRAG_TYPE, JSON.stringify(payload));
-			try {
-				(window.parent as any).__webtopDragData = { mailAttachments: payload, sourceAppID: this.instance?.id };
-			} catch (_) { /* cross-origin safety */ }
+			if (!this.current || !event.dataTransfer || !api) return;
+			const mail = api;
+			const id = this.current.id;
+			const index = a.index;
+			const url = new URL(attachmentUrl(id, { index }), window.location.href).toString();
+			startSaveDrag(event, [{
+				name: safeFileName(a.name),
+				mimeType: a.mimeType || 'application/octet-stream',
+				source: {
+					kind: 'lazy',
+					provide: async () => {
+						const response = await fetch(url, { credentials: 'same-origin' });
+						if (!response.ok) throw new Error(`HTTP ${response.status}`);
+						return { kind: 'blob', blob: await response.blob() };
+					},
+				},
+				saveTo: {
+					repository: async (target) => ({ path: await mail.saveAttachment(id, index, target) }),
+					cloud: async (target) => ({ jobId: await mail.exportAttachment(id, index, target) }),
+				},
+			}]);
 		},
 		onAttachmentDragEnd() {
-			try {
-				const data = (window.parent as any).__webtopDragData;
-				if (data?.mailAttachments) (window.parent as any).__webtopDragData = null;
-			} catch (_) { /* cross-origin safety */ }
+			endSaveDrag();
 		},
 		/**
 		 * Opens an attachment of the open message. An app of the Webtop that is

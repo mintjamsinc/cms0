@@ -29,6 +29,7 @@ import { BpmServiceGraphQL } from "../../services/bpm-service-graphql.js";
 import { IdpServiceGraphQL } from "../../services/idp-service-graphql.js";
 import { ContentServiceGraphQL } from "../../services/content-service-graphql.js";
 import { createGraphQLClient, GraphQLClient } from "../../graphql/client.js";
+import { startSaveDrag, endSaveDrag, type SaveDragItem, type SaveDragOptions } from "../../lib/drag-save.js";
 import {
 	createLocalizationSnapshot,
 	refreshLocalization,
@@ -1364,6 +1365,8 @@ export const App = {
 			// just subscribed.
 			this.formListeners?.clear();
 			this.endFormWatches();
+			// A save drag the outgoing form left on the top window.
+			endSaveDrag();
 		},
 
 		// Ends every node watch the outgoing form asked for.
@@ -1734,7 +1737,8 @@ export const App = {
 				// 3 — adds app launch: listApps() / openApp() / openFile().
 				//     Purely additive — every version 2 form keeps working.
 				// 4 — adds watchNode(). Additive as well.
-				version: 4,
+				// 5 — adds startSaveDrag() / endSaveDrag(). Additive as well.
+				version: 5,
 
 				// ----- Environment -----
 
@@ -1929,6 +1933,31 @@ export const App = {
 						filePath: p,
 						mimeType,
 					}, window.location.origin);
+				},
+
+				// ----- Drag to save -----
+				//
+				// Lets the user drag a file out of the form to where it should
+				// be saved: a folder of the Content Browser (in the repository
+				// or in a drive) or the Desktop. Call startSaveDrag() from the
+				// form's `dragstart` and endSaveDrag() from its `dragend`:
+				//
+				//   <div draggable="true" @dragstart="host.startSaveDrag(event, [{
+				//       name: file.name, mimeType: file.mimeType,
+				//       source: { kind: 'node', path: file.path } }])"
+				//     @dragend="host.endSaveDrag()">…</div>
+				//
+				// A source is a file of the repository (`node`, copied on the
+				// server), bytes in the form (`blob`), or `lazy`: a function
+				// making either when the file is dropped. `saveTo` lets the form
+				// write the file on the server itself. The items are live
+				// objects (Blobs, functions), so they are not copied to plain
+				// data; the receivers read them while the drag lasts.
+				startSaveDrag(event: DragEvent, items: SaveDragItem[], options?: SaveDragOptions): void {
+					startSaveDrag(event, items, options);
+				},
+				endSaveDrag(): void {
+					endSaveDrag();
 				},
 
 				// ----- Identity -----

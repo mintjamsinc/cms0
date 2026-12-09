@@ -7,7 +7,7 @@
 format: cms-package
 formatVersion: 1
 id: jp.mintjams.sheet
-version: 1.0.0
+version: 1.0.1
 title: Sheet
 description: A spreadsheet with cells, formulas, borders and colours, number formats, sorting, filters and find & replace. Workbooks are kept as files in the repository and can be shown as a table in a memo.
 vendor:

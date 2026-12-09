@@ -23,19 +23,32 @@
 package org.mintjams.script;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
+import javax.jcr.Node;
 import javax.jcr.RepositoryException;
 import javax.jcr.Session;
 
+import org.mintjams.rt.cms.internal.CmsService;
 import org.mintjams.rt.cms.internal.connections.ConnectionClients;
 import org.mintjams.rt.cms.internal.connections.ConnectionProviders;
 import org.mintjams.rt.cms.internal.connections.ConnectionTokens;
 import org.mintjams.rt.cms.internal.connections.LinkedAccounts;
+import org.mintjams.rt.cms.internal.connections.cloud.CloudFiles;
+import org.mintjams.rt.cms.internal.job.JobNodes;
+import org.mintjams.rt.cms.internal.job.JobStatus;
+import org.mintjams.rt.cms.internal.job.cloud.CloudUploadJob;
 import org.mintjams.rt.cms.internal.script.WorkspaceScriptContext;
+import org.mintjams.rt.cms.internal.security.CmsServiceCredentials;
 
 /**
  * The linked accounts of the user a script runs as: the {@code Connections}
@@ -55,6 +68,9 @@ import org.mintjams.rt.cms.internal.script.WorkspaceScriptContext;
  * When a service refuses a token before it expires (revoked, issued before
  * a new grant), {@link #renewAccessToken} gets another with the refresh token.
  * Tokens are never written anywhere by the script; only used.
+ *
+ * <p>{@link #startUpload} writes a stream to a folder of the user's drive as
+ * a background job, so a package need not talk to the drive itself.
  */
 public class Connections {
 
@@ -186,6 +202,135 @@ public class Connections {
 			url = url.substring(0, url.length() - 1);
 		}
 		return url;
+	}
+
+	/**
+	 * Starts writing {@code content} to a folder of the user's drive as a
+	 * background job, and returns the job id at once. The job's progress and
+	 * result are read with {@code jobProgress(jobId)}: on {@code completed},
+	 * {@code resultDetail} is the written entry as the JSON of GraphQL's
+	 * {@code CloudEntry}; on {@code failed}, {@code errorMessage} says why.
+	 * A job is stopped with the {@code abortCloudUpload} mutation.
+	 *
+	 * <pre>
+	 * String jobId = Connections.startUpload('google', [
+	 *     driveId: 'me', folderId: folderId,        // folderId null: the drive's root
+	 *     name: 'invoice.pdf', mimeType: 'application/pdf',
+	 *     convert: false, conflict: 'rename',       // 'fail' / 'replace' / 'rename' (the default)
+	 * ], inputStream);
+	 * </pre>
+	 *
+	 * <p>The stream is read to its end here, into a file of this node's
+	 * temporary directory, before the job is queued (so content of unknown
+	 * length can be sent, and read again when the provider asks for a fresh
+	 * token); the caller closes it. The job runs on this node and deletes the
+	 * file when it ends, however it ends.
+	 *
+	 * @param provider google or microsoft
+	 * @param options  {@code name} (required), {@code mimeType} (default
+	 *                 application/octet-stream), {@code driveId} (default
+	 *                 {@code me}), {@code folderId}, {@code convert} (Google
+	 *                 turns the file into its native document),
+	 *                 {@code conflict} for a name the folder has
+	 * @throws ConsentRequiredException when the user has to link the account or
+	 *         grant the files bundle first; checked before anything is written
+	 * @throws IllegalArgumentException for an unknown provider, a missing name,
+	 *         an unknown conflict, or {@code replace} with {@code convert}
+	 */
+	public String startUpload(String provider, Map<String, Object> options, InputStream content)
+			throws IOException, RepositoryException {
+		if (content == null) {
+			throw new IllegalArgumentException("No content to upload.");
+		}
+		Map<String, Object> o = (options != null) ? options : Collections.emptyMap();
+		String name = text(o.get("name"));
+		if (name == null) {
+			throw new IllegalArgumentException("A name is required.");
+		}
+		String mimeType = text(o.get("mimeType"));
+		if (mimeType == null) {
+			mimeType = "application/octet-stream";
+		}
+		String driveId = text(o.get("driveId"));
+		if (driveId == null) {
+			driveId = "me";
+		}
+		String folderId = text(o.get("folderId"));
+		boolean convert = isTrue(o.get("convert"));
+		CloudFiles.Conflict conflict = conflictOf(o.get("conflict"));
+		if (convert && conflict == CloudFiles.Conflict.REPLACE) {
+			throw new IllegalArgumentException("A converted file cannot replace another: use rename or fail.");
+		}
+
+		String userId = userId();
+		CloudFiles.requireProvider(provider);
+		// Refused now, before anything is written, when the user has to act first.
+		CloudFiles.token(userId, provider);
+
+		Path directory = CmsService.getTemporaryDirectoryPath().resolve("cloud-uploads");
+		Files.createDirectories(directory);
+		Path file = Files.createTempFile(directory, "upload-", ".tmp");
+		boolean queued = false;
+		try {
+			Files.copy(content, file, StandardCopyOption.REPLACE_EXISTING);
+			long size = Files.size(file);
+			String jobId = JobNodes.newJobId();
+			queueJob(jobId, userId, size, name);
+			CmsService.getJobManager().submit(CloudUploadJob.ofFile(jobId, fContext.getWorkspaceName(), userId,
+					provider, file, driveId, folderId, name, mimeType, convert, conflict));
+			queued = true;
+			return jobId;
+		} finally {
+			if (!queued) {
+				try {
+					Files.deleteIfExists(file);
+				} catch (Throwable ignore) {}
+			}
+		}
+	}
+
+	/** Records the queued job for the user, as the GraphQL cloud uploads do. */
+	private void queueJob(String jobId, String userId, long size, String label)
+			throws IOException, RepositoryException {
+		Session session = CmsService.getRepository().login(new CmsServiceCredentials(userId),
+				fContext.getWorkspaceName());
+		try {
+			Node content = JobNodes.getContent(
+					JobNodes.createJobNode(session, jobId, CloudUploadJob.TYPE, userId, 0));
+			content.setProperty(JobNodes.PROP_ITEMS_TOTAL, size);
+			content.setProperty(JobNodes.PROP_CURRENT_PATH, label);
+			JobNodes.setNodeId(session, content);
+			JobNodes.setStatus(content, JobStatus.QUEUED);
+			session.save();
+		} finally {
+			try {
+				session.logout();
+			} catch (Throwable ignore) {}
+		}
+	}
+
+	private static String text(Object value) {
+		if (value == null) {
+			return null;
+		}
+		String text = value.toString().trim();
+		return text.isEmpty() ? null : text;
+	}
+
+	private static boolean isTrue(Object value) {
+		return (value instanceof Boolean) ? (Boolean) value : "true".equalsIgnoreCase(text(value));
+	}
+
+	private static CloudFiles.Conflict conflictOf(Object value) {
+		String text = text(value);
+		if (text == null) {
+			return CloudFiles.Conflict.RENAME;
+		}
+		try {
+			return CloudFiles.Conflict.valueOf(text.toUpperCase(Locale.ROOT));
+		} catch (IllegalArgumentException ex) {
+			throw new IllegalArgumentException("Unknown conflict: " + text + " (fail, replace or rename).");
+		}
 	}
 
 }

@@ -51,10 +51,11 @@ class DefaultJobContext implements JobContext {
 	/**
 	 * How often {@link #isAborted()} consults the persisted job status. The
 	 * in-memory flag only reaches jobs running on this node; an abort
-	 * requested on another cluster node arrives as the persisted ABORTING
-	 * status.
+	 * requested on another cluster node is passed here at once
+	 * ({@link JobManager#forwardAbort}), and arrives as the persisted ABORTING
+	 * status when it could not be.
 	 */
-	private static final long STATUS_CHECK_INTERVAL_MILLIS = 5000L;
+	static final long STATUS_CHECK_INTERVAL_MILLIS = 5000L;
 
 	private final Job fJob;
 	private final AtomicBoolean fAbortFlag;

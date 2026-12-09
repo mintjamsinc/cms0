@@ -18,6 +18,7 @@
 // document events listed in the template.
 import { defineComponent } from '@mintjamsinc/ichigojs';
 import { isFolderNode } from '../graphql/types.js';
+import { readSaveDrag, saveDropAllowedAt } from '../lib/save-drop.js';
 import {
 	DesktopLayoutStore,
 	cellAt,
@@ -41,19 +42,6 @@ interface DesktopItem {
 	mimeType?: string;
 	isReferenceable: boolean;
 	downloadURL?: string | null;
-}
-
-/**
- * Whether a save chip ('application/x-webtop-save') may land in the
- * repository: its format names where it may go (`__webtopDragData.save.targets`
- * on the top window during the drag); everywhere when it names nothing.
- */
-function saveChipAllowedHere(): boolean {
-	try {
-		const save = (window as any).__webtopDragData?.save;
-		if (save && Array.isArray(save.targets)) return save.targets.includes('repository');
-	} catch { /* ignore */ }
-	return true;
 }
 
 defineComponent('wt-desktop-icons', {
@@ -558,14 +546,14 @@ defineComponent('wt-desktop-icons', {
 			const types = Array.from(event.dataTransfer.types || []);
 			const hasInternal = types.includes('application/x-webtop-files') || Array.isArray((window as any).__webtopDragData?.items);
 			const hasFiles = types.includes('Files');
-			// Editor "Save As" payload (text-editor, memo, bpmn/eip-modeler).
-			const hasSaveAs = types.includes('application/x-webtop-save');
-			if (!hasInternal && !hasFiles && !hasSaveAs) return;
+			// A file to save (an editor's Save As chip, a form's file, a mail attachment).
+			const save = readSaveDrag(event);
+			if (!hasInternal && !hasFiles && !save) return;
 			event.preventDefault();
 			event.stopPropagation();
-			if (hasSaveAs && !hasInternal && !hasFiles) {
-				// The chip's format names where it may go; elsewhere the cursor says no.
-				event.dataTransfer.dropEffect = saveChipAllowedHere() ? 'copy' : 'none';
+			if (save && !hasInternal && !hasFiles) {
+				// The sender may name where it can go; elsewhere the cursor says no.
+				event.dataTransfer.dropEffect = saveDropAllowedAt(save, { kind: 'repository', path: item.path }) ? 'copy' : 'none';
 			} else {
 				event.dataTransfer.dropEffect = hasInternal && event.ctrlKey ? 'copy' : (hasInternal ? 'move' : 'copy');
 			}
@@ -584,11 +572,12 @@ defineComponent('wt-desktop-icons', {
 			if (types.includes('Files')) {
 				detail.osItems = Array.from(event.dataTransfer.items || []);
 			}
-			// Forward the editor Save-As payload (read synchronously while the
-			// DataTransfer is still valid) so the shell can save into this folder.
-			if (types.includes('application/x-webtop-save')) {
-				if (!saveChipAllowedHere()) return;
-				detail.saveAs = event.dataTransfer.getData('application/x-webtop-save');
+			// Forward a file to save (read now, while the drag data is still
+			// there) so the shell can save it into this folder.
+			const save = readSaveDrag(event);
+			if (save) {
+				if (!saveDropAllowedAt(save, { kind: 'repository', path: item.path })) return;
+				detail.save = save;
 			}
 			(this as any).$emit('webtop-desktop-icon-drop', detail, { target: document });
 		},

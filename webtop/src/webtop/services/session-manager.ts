@@ -105,17 +105,13 @@ export class SessionManager {
 		};
 
 		const json = JSON.stringify(data, null, 2);
-		// UTF-8 safe base64 encode
-		const base64 = btoa(
-			encodeURIComponent(json).replace(/%([0-9A-F]{2})/g, (_, p) => String.fromCharCode(parseInt(p, 16)))
-		);
 
 		const filename = this.generateSessionFilename();
 		const folderPath = `/home/users/${userId}/preferences/desktop/sessions`;
 		const systemContent = this.#api.systemContent;
 
 		const uploadInfo = await systemContent.initiateMultipartUpload();
-		await systemContent.appendMultipartUploadChunk(uploadInfo.uploadId, base64);
+		await systemContent.appendMultipartUploadData(uploadInfo.uploadId, json);
 		await systemContent.completeMultipartUpload(
 			uploadInfo.uploadId,
 			folderPath,

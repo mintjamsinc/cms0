@@ -29,6 +29,7 @@ refuse to run against a host older than it expects.
 | 2 | `notifyReady()` became **mandatory** — the host holds a loading overlay over the frame until the form calls it. A version 1 form never calls it and sits behind the overlay until the watchdog fires. |
 | 3 | Adds app launch: `listApps()`, `openApp()`, `openFile()`. Purely additive; every version 2 form keeps working. |
 | 4 | Adds `watchNode(path, listener, deep?)`. Additive as well. |
+| 5 | Adds `startSaveDrag(event, items, options?)` and `endSaveDrag()`. Additive as well. |
 
 ```js
 if (!host || host.version < 3) throw new Error('Tasks host is too old for this form');
@@ -49,6 +50,7 @@ if (!host || host.version < 3) throw new Error('Tasks host is too old for this f
 | Task operations | `getTask()`, `getTaskWithVariables()`, `getTaskVariables()`, `setTaskVariables()`, `getProcessVariables()`, `setProcessVariables()`, `claimTask()`, `unclaimTask()`, `setAssignee()`, `completeTask(variables?, { comment }?)` |
 | Comments | `addComment(message)`, `getComments()` |
 | CMS convenience | `getNode(path)`, `listChildren(path, opts?)`, `setNodeProperty()`, `readNodeText(path)`, `watchNode(path, listener, deep?)` |
+| Drag to save | `startSaveDrag(event, items, options?)`, `endSaveDrag()` |
 
 Task, process and CMS values come back as deep copies (plain JSON data), so a
 form can never mutate the host's list or selection through a returned
@@ -201,6 +203,57 @@ const unwatch = host.watchNode(rowPath, async () => {
 
 To edit a memo file in a form, load the Memo app's editor,
 `ui/wt-memo.esm.js` (`documents/webtop-memo-editor.md`), beside wt-ui.
+
+## Drag to save
+
+### `startSaveDrag(event, items, options?): void` / `endSaveDrag(): void`
+
+Lets the user drag files out of the form to where they should be saved: a
+folder of the Content Browser, in the repository or in a drive, or the
+Desktop (its background, or a folder icon). Call `startSaveDrag` from the
+`dragstart` of a `draggable` element and `endSaveDrag` from its `dragend`.
+What a drop does there — the conflict dialog, the progress, the jobs that
+send to a drive — is the receiver's; see `webtop-save-as.md`, *Save drags*.
+
+```js
+// A file the process made, in the repository: copied on the server.
+onFileDragStart(event, file) {
+  host.startSaveDrag(event, [{
+    name: file.name, mimeType: file.mimeType, size: file.size,
+    source: { kind: 'node', path: file.path },
+  }]);
+},
+// A file the form makes itself, only when it is dropped.
+onCsvDragStart(event) {
+  host.startSaveDrag(event, [{
+    name: 'summary.csv', mimeType: 'text/csv',
+    source: { kind: 'lazy', provide: async () =>
+      ({ kind: 'blob', blob: new Blob([await buildCsv()], { type: 'text/csv' }) }) },
+  }]);
+},
+onDragEnd() { host.endSaveDrag(); },
+```
+
+| Item field | |
+| --- | --- |
+| `name`, `mimeType` | The file's name and type. |
+| `size` | Bytes, when known: the progress uses it. |
+| `source` | `{ kind: 'node', path }` — a file of the repository in this workspace, which the user can read; nothing passes through the browser. `{ kind: 'blob', blob }` — bytes in the form, sent in chunks. `{ kind: 'lazy', provide }` — a function answering one of the two, called the moment the file is dropped: for what is made only when wanted, or heavy to make. |
+| `saveTo` | Optional: `{ repository?, cloud? }`, functions with which the form writes the file on the server itself (through its own GraphQL, say). Give a `source` as well. See *Save drags* in `webtop-save-as.md` for what they are given and must keep to. |
+
+`options` takes `targets` (where the drag may land: `repository`,
+`cloud:google`, `cloud:microsoft`; everywhere when left out), `convert`
+(`google-document`) and `saveAsToken` (the receiver then answers on the
+`webtop-save-as` BroadcastChannel with `save-as-complete`, the token, and the
+saved `path`, `name`, `mimeType` and `cloud`; `items` lists them all when
+there is more than one).
+
+The items are live objects (a `Blob`, functions), so they are not copied to
+plain data. A form that goes away (another task is selected) leaves no drag
+behind: the host ends it. A `Blob` the form made is still saved after the
+form has gone, but `provide()` runs in the form: if the form goes away before
+it answers, that file is not saved, and the receiver's progress waits until
+it is stopped. Keep `provide()` short, or make the file before the drag.
 
 ## App launch: the receiving side
 

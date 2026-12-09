@@ -1151,6 +1151,16 @@ export interface AbortDeleteNodesResult {
   status: JobStatus;
 }
 
+/**
+ * A job queued by a `start…` mutation that does its work in one go (the cloud
+ * upload jobs): its id, its status, and the total when it is known at once.
+ */
+export interface JobRef {
+  jobId: string;
+  status: JobStatus;
+  itemsTotal?: number | null;
+}
+
 export interface InitDownloadArchiveResult {
   jobId: string;
   status: JobStatus;
@@ -1264,6 +1274,12 @@ export interface JobProgressEvent {
   phase?: string;
   /** Workspace a lifecycle job acts upon; absent on other job types. */
   targetWorkspace?: string;
+  /**
+   * Set on completion by jobs whose result is a summary rather than an
+   * artifact, as JSON text: the package jobs' result, the written CloudEntry
+   * of a cloud upload job.
+   */
+  resultDetail?: string;
   timestamp: string;
 }
 
@@ -1313,12 +1329,17 @@ export interface RouteStateEvent {
 
 export interface MultipartUploadInfo {
   uploadId: string;
+  /** The bytes held from offset 0 without a gap. */
   totalSize: number;
+  /** The most bytes one append may carry. */
+  chunkSize: number;
 }
 
 export interface AppendMultipartUploadChunkInput {
   uploadId: string;
   data: string; // Base64 encoded chunk
+  /** Where the chunk goes; without it, after the last chunk. */
+  offset?: number;
 }
 
 export interface CompleteMultipartUploadInput {
@@ -1327,6 +1348,8 @@ export interface CompleteMultipartUploadInput {
   name: string;
   mimeType: string;
   overwrite?: boolean;
+  /** The size of the whole, checked by the server. */
+  totalSize?: number;
 }
 
 export interface AbortMultipartUploadInput {

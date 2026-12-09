@@ -347,7 +347,8 @@ public class CloudServlet extends CmsServlet {
 			mimeType = mimeType.substring(0, mimeType.indexOf(';')).trim();
 		}
 		long length = request.getContentLengthLong();
-		final String etag = ifMatch;
+		// "*" is any version: write without comparing.
+		final String etag = "*".equals(ifMatch) ? null : ifMatch;
 		final String type = mimeType;
 		// A fresh token is taken before the body is read: the body cannot be
 		// sent twice, so the one retry CloudFiles.call offers would not help here.

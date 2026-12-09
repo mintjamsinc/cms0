@@ -402,6 +402,128 @@ class MailApi {
 		return (a ?: []).collect { InternetAddress ia -> [name: ia.personal, address: ia.address ?: ''] };
 	}
 
+	// --- attachments as files ------------------------------------------------------
+
+	/**
+	 * Saves attachment {@code index} of a message as a file in the folder
+	 * {@code path} of this workspace, streamed from the message to the file.
+	 * {@code name} defaults to the attachment's name. An existing file of that
+	 * name is refused unless {@code overwrite}: then the file keeps its node
+	 * (version history, lock, access control) and only its content is
+	 * replaced, which a checked-in file or a lock held by someone else refuses.
+	 * The caller's session writes, so the folder's access control applies.
+	 * Returns the path of the file.
+	 */
+	String saveAttachment(String id, int index, String path, String name, boolean overwrite) {
+		def message = requireMessage(id);
+		if (!path || !path.startsWith('/') || path.contains('/../') || path.endsWith('/..')) {
+			throw new IllegalArgumentException("Not a folder: ${path}".toString());
+		}
+		String folderPath = (path.length() > 1 && path.endsWith('/')) ? path.substring(0, path.length() - 1) : path;
+		def folder = session.getResource(folderPath);
+		if (!folder.exists() || !folder.isCollection()) {
+			throw new IllegalArgumentException("Not a folder: ${path}".toString());
+		}
+		Message m = Message.from(message.getContentAsStream());
+		try {
+			def a = attachmentOf(m, index);
+			String fileName = attachmentFileName(name, a);
+			def file = session.getResource(folderPath == '/' ? "/${fileName}".toString() : "${folderPath}/${fileName}".toString());
+			if (file.exists()) {
+				if (!overwrite) {
+					throw new IllegalArgumentException("Node already exists at destination: ${file.path}".toString());
+				}
+				if (file.isCollection()) {
+					throw new IllegalArgumentException("Not a file: ${file.path}".toString());
+				}
+				if (!file.isCheckedOut()) {
+					throw new IllegalArgumentException("The file is checked in: check it out to replace its content: ${file.path}".toString());
+				}
+				// write() refuses a file someone else has locked.
+			} else {
+				file.createFile();
+				String mimeType = a.mimeType;
+				// The type guessed from the name is kept when the mail says nothing more.
+				if (mimeType && mimeType != 'application/octet-stream') {
+					file.setContentType(mimeType);
+				}
+			}
+			file.write(a.inputStream);
+			session.commit();
+			return file.path;
+		} finally {
+			m.close();
+		}
+	}
+
+	/**
+	 * Starts uploading attachment {@code index} of a message to a folder of the
+	 * caller's cloud drive, as a job of the platform's
+	 * ({@code Connections.startUpload}): the attachment is read here, before
+	 * this returns, and sent by the job. {@code options} are those of
+	 * {@code startUpload} (driveId, folderId, name, convert, conflict); the
+	 * name defaults to the attachment's name. Returns the job id.
+	 */
+	String exportAttachment(String id, int index, String provider, Map options) {
+		def message = requireMessage(id);
+		def connections = context.getAttribute('Connections');
+		if (connections == null) {
+			throw new IllegalStateException('The Connections binding is not available in this context.');
+		}
+		Message m = Message.from(message.getContentAsStream());
+		try {
+			def a = attachmentOf(m, index);
+			Map o = [
+				name: attachmentFileName(options?.name as String, a),
+				mimeType: a.mimeType ?: 'application/octet-stream',
+				driveId: options?.driveId ?: 'me',
+				folderId: options?.folderId,
+				convert: !!options?.convert,
+				conflict: options?.conflict ?: 'rename',
+			];
+			InputStream input = a.inputStream;
+			try {
+				return connections.startUpload(provider, o, input) as String;
+			} finally {
+				input.close();
+			}
+		} finally {
+			m.close();
+		}
+	}
+
+	private def requireMessage(String id) {
+		def r = messageResource(id);
+		if (r == null) {
+			throw new IllegalArgumentException("Mail message not found: ${id}".toString());
+		}
+		return r;
+	}
+
+	private static def attachmentOf(Message m, int index) {
+		def attachments = m.getAttachments();
+		if (index < 0 || index >= attachments.length) {
+			throw new IllegalArgumentException("No attachment ${index} in this message.".toString());
+		}
+		return attachments[index];
+	}
+
+	/** The file name to save as: the one asked for, or the attachment's own. */
+	private static String attachmentFileName(String name, a) {
+		String n = name?.trim();
+		if (!n) {
+			// A name the mail gives is made usable rather than refused.
+			n = (a.filename as String)?.replace('/', '_')?.trim();
+		}
+		if (!n || n == '.' || n == '..') {
+			n = 'attachment';
+		}
+		if (n.contains('/') || n == '.' || n == '..') {
+			throw new IllegalArgumentException("Not a file name: ${n}".toString());
+		}
+		return n;
+	}
+
 	/**
 	 * Changes flags of messages. The change is shown at once and pushed to the
 	 * server by the next pass, which is requested here.

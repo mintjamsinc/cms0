@@ -408,6 +408,39 @@ export class MailApi {
 			'mutation ($address: String!) { forgetMailAddress(address: $address) }', { address });
 		return data.forgetMailAddress;
 	}
+
+	/**
+	 * Saves an attachment as a file in a folder of this workspace, read and
+	 * written on the server. Answers the path of the file.
+	 */
+	async saveAttachment(id: string, index: number, target: { path: string; name: string; overwrite: boolean }): Promise<string> {
+		const data = await this.#client.mutation<{ saveMailAttachment: string }>(
+			`mutation ($id: ID!, $index: Int!, $path: String!, $name: String, $overwrite: Boolean) {
+				saveMailAttachment(id: $id, index: $index, path: $path, name: $name, overwrite: $overwrite)
+			}`,
+			{ id, index, path: target.path, name: target.name, overwrite: target.overwrite });
+		return data.saveMailAttachment;
+	}
+
+	/**
+	 * Starts uploading an attachment to a folder of the user's drive, sent from
+	 * the server. Answers the job id; the job's final event carries the entry.
+	 */
+	async exportAttachment(id: string, index: number, target: {
+		provider: string; driveId: string; folderId: string | null; name: string; convert: boolean; conflict: string;
+	}): Promise<string> {
+		const data = await this.#client.mutation<{ exportMailAttachment: string }>(
+			`mutation ($id: ID!, $index: Int!, $provider: String!, $driveId: String, $folderId: String,
+				$name: String, $convert: Boolean, $conflict: String) {
+				exportMailAttachment(id: $id, index: $index, provider: $provider, driveId: $driveId, folderId: $folderId,
+					name: $name, convert: $convert, conflict: $conflict)
+			}`,
+			{
+				id, index, provider: target.provider, driveId: target.driveId, folderId: target.folderId,
+				name: target.name, convert: target.convert, conflict: target.conflict,
+			});
+		return data.exportMailAttachment;
+	}
 }
 
 /**

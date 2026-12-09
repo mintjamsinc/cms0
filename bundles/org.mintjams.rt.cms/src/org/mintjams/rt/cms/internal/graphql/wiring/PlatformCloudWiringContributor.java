@@ -33,8 +33,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import javax.jcr.Node;
 import javax.jcr.Session;
 
+import org.mintjams.jcr.util.JCRs;
 import org.mintjams.rt.cms.internal.CmsService;
 import org.mintjams.rt.cms.internal.connections.ConnectionClients;
 import org.mintjams.rt.cms.internal.connections.ConnectionProviders;
@@ -44,7 +46,14 @@ import org.mintjams.rt.cms.internal.connections.cloud.CloudFiles;
 import org.mintjams.rt.cms.internal.connections.cloud.CloudPage;
 import org.mintjams.rt.cms.internal.connections.cloud.CloudProvider;
 import org.mintjams.rt.cms.internal.connections.cloud.CloudQuery;
+import org.mintjams.rt.cms.internal.graphql.ConflictException;
 import org.mintjams.rt.cms.internal.graphql.GraphQLExecutionContext;
+import org.mintjams.rt.cms.internal.graphql.MultipartUploadManager;
+import org.mintjams.rt.cms.internal.upload.UploadException;
+import org.mintjams.rt.cms.internal.upload.Uploads;
+import org.mintjams.rt.cms.internal.job.JobNodes;
+import org.mintjams.rt.cms.internal.job.JobStatus;
+import org.mintjams.rt.cms.internal.job.cloud.CloudUploadJob;
 import org.mintjams.rt.cms.internal.security.auth.SealedTokens;
 import org.mintjams.rt.cms.internal.util.ISO8601;
 
@@ -103,7 +112,15 @@ public final class PlatformCloudWiringContributor implements WiringContributor {
 				.dataFetcher("Mutation", "exportCloudContent",
 						(DataFetcher<Object>) PlatformCloudWiringContributor::exportCloudContent)
 				.dataFetcher("Mutation", "createCloudLink",
-						(DataFetcher<Object>) PlatformCloudWiringContributor::createCloudLink);
+						(DataFetcher<Object>) PlatformCloudWiringContributor::createCloudLink)
+				.dataFetcher("Mutation", "startExportCloudFile",
+						(DataFetcher<Object>) PlatformCloudWiringContributor::startExportCloudFile)
+				.dataFetcher("Mutation", "startExportCloudUpload",
+						(DataFetcher<Object>) PlatformCloudWiringContributor::startExportCloudUpload)
+				.dataFetcher("Mutation", "writeCloudUpload",
+						(DataFetcher<Object>) PlatformCloudWiringContributor::writeCloudUpload)
+				.dataFetcher("Mutation", "abortCloudUpload",
+						(DataFetcher<Object>) PlatformCloudWiringContributor::abortCloudUpload);
 	}
 
 	// ---- queries -------------------------------------------------------------------
@@ -379,6 +396,163 @@ public final class PlatformCloudWiringContributor implements WiringContributor {
 		return map(imported);
 	}
 
+	// ---- uploads to a drive as jobs ------------------------------------------------
+
+	/**
+	 * {@code exportCloudFile} as a job ({@link CloudUploadJob}): what can be
+	 * checked at once — the file, the provider, the account — is checked
+	 * here, so the caller is told now; the rest arrives through
+	 * {@code jobProgress}.
+	 */
+	private static Object startExportCloudFile(DataFetchingEnvironment environment) throws Exception {
+		Session session = userSession(environment);
+		String providerId = provider(environment);
+		String path = required(environment, "path");
+		String driveId = driveId(environment);
+		String folderId = emptyToNull(environment.getArgument("folderId"));
+		String name = emptyToNull(environment.getArgument("name"));
+		boolean convert = Boolean.TRUE.equals(environment.getArgument("convert"));
+		CloudFiles.Conflict conflict = conflict(environment);
+		if (!path.startsWith("/") || !session.nodeExists(path)) {
+			throw new IllegalArgumentException("The file " + path + " does not exist.");
+		}
+		Node node = session.getNode(path);
+		if (!JCRs.isFile(node) && !JCRs.isFolder(node)) {
+			throw new IllegalArgumentException(path + " is neither a file nor a folder.");
+		}
+		// A file is counted in bytes; a folder's files are counted by the job.
+		Long total = JCRs.isFile(node) ? JCRs.getContentLength(node) : null;
+		requireAccount(session.getUserID(), providerId);
+		String jobId = queueJob(environment, total, path);
+		CmsService.getJobManager().submit(CloudUploadJob.ofNode(jobId, workspaceName(environment),
+				session.getUserID(), providerId, path, driveId, folderId, name, convert, conflict));
+		return PlatformWiringContributor.jobRef(jobId, JobStatus.QUEUED.toExternalString(), null, total);
+	}
+
+	/**
+	 * Sends bytes the browser staged ({@code uploadId}) to a drive as a job,
+	 * queued on this node. When another node stages the upload, the job first
+	 * copies it here.
+	 */
+	private static Object startExportCloudUpload(DataFetchingEnvironment environment) throws Exception {
+		Session session = userSession(environment);
+		String providerId = provider(environment);
+		String uploadId = required(environment, "uploadId");
+		String driveId = driveId(environment);
+		String folderId = emptyToNull(environment.getArgument("folderId"));
+		String name = required(environment, "name");
+		String mimeType = required(environment, "mimeType");
+		boolean convert = Boolean.TRUE.equals(environment.getArgument("convert"));
+		CloudFiles.Conflict conflict = conflict(environment);
+		if (!Uploads.isUploadId(uploadId)) {
+			throw new IllegalArgumentException("Upload not found: " + uploadId);
+		}
+		long total = new MultipartUploadManager(session).size(uploadId);
+		requireAccount(session.getUserID(), providerId);
+		String jobId = queueJob(environment, total, name);
+		CmsService.getJobManager().submit(CloudUploadJob.ofUpload(jobId, workspaceName(environment),
+				session.getUserID(), providerId, uploadId, driveId, folderId, name, mimeType, convert, conflict));
+		return PlatformWiringContributor.jobRef(jobId, JobStatus.QUEUED.toExternalString(), null, total);
+	}
+
+	/**
+	 * Replaces the content of a drive's file with bytes the browser staged,
+	 * conditioned on the etag the caller read: an editor's save of the cloud
+	 * file it has open. The request waits for the provider; the staged bytes
+	 * are read from the node holding them and discarded however it ends (a
+	 * refused save is followed by a Save As, which stages anew).
+	 */
+	private static Object writeCloudUpload(DataFetchingEnvironment environment) throws Exception {
+		Session session = userSession(environment);
+		String providerId = provider(environment);
+		String driveId = driveId(environment);
+		String id = required(environment, "id");
+		String uploadId = required(environment, "uploadId");
+		String mimeType = emptyToNull(environment.getArgument("mimeType"));
+		String ifMatch = required(environment, "ifMatch").trim();
+		if (ifMatch.startsWith("W/")) {
+			ifMatch = ifMatch.substring(2);
+		}
+		if (ifMatch.length() >= 2 && ifMatch.startsWith("\"") && ifMatch.endsWith("\"")) {
+			ifMatch = ifMatch.substring(1, ifMatch.length() - 1);
+		}
+		// "*" is any version: write without comparing.
+		String etag = "*".equals(ifMatch) ? null : ifMatch;
+		String userId = session.getUserID();
+		MultipartUploadManager uploads = new MultipartUploadManager(session);
+		// Refused before the write (no such upload, a gap, no such provider):
+		// the staged bytes stay, as for the other uses of an upload.
+		long length = uploads.size(uploadId);
+		CloudProvider provider = CloudFiles.requireProvider(providerId);
+		try {
+			CloudEntry updated = call(providerId, () -> {
+				// A fresh token before the bytes go: they are read once, so
+				// the retry CloudFiles.call offers would not help the write.
+				CloudFiles.call(userId, providerId, token -> provider.get(token, driveId, id));
+				String token = CloudFiles.token(userId, providerId);
+				try (InputStream in = uploads.openInputStream(uploadId, length)) {
+					return provider.update(token, driveId, id, mimeType, in, length, etag);
+				} catch (CloudProvider.ConflictException ex) {
+					throw new ConflictException("The file was changed elsewhere since it was opened; nothing was"
+							+ " written.", ex);
+				}
+			});
+			CmsService.getLogger(PlatformCloudWiringContributor.class).info("{} file updated: user={} id={}",
+					providerId, userId, id);
+			return updated.toMap();
+		} finally {
+			uploads.deleteQuietly(uploadId);
+		}
+	}
+
+	/** Stops a job of {@link #startExportCloudFile} or {@link #startExportCloudUpload}. */
+	private static Object abortCloudUpload(DataFetchingEnvironment environment) throws Exception {
+		String jobId = required(environment, "jobId");
+		return PlatformWiringContributor.jobRef(jobId, PlatformWiringContributor.abortJob(environment, jobId), null,
+				null);
+	}
+
+	/**
+	 * Refuses now, as the other cloud fields do, when the provider is not
+	 * configured or the user's account has to be linked or the files bundle
+	 * granted ({@code CONSENT_REQUIRED}), rather than letting the job fail.
+	 */
+	private static void requireAccount(String userId, String providerId) throws Exception {
+		CloudFiles.requireProvider(providerId);
+		call(providerId, () -> CloudFiles.token(userId, providerId));
+	}
+
+	/** Records a queued cloud upload job for the caller, on this node. */
+	private static String queueJob(DataFetchingEnvironment environment, Long total, String label) throws Exception {
+		String jobId = JobNodes.newJobId();
+		Session mgmt = PlatformWiringContributor.managementSession(environment);
+		try {
+			Node content = JobNodes.getContent(
+					JobNodes.createJobNode(mgmt, jobId, CloudUploadJob.TYPE, mgmt.getUserID(), 0));
+			if (total != null) {
+				content.setProperty(JobNodes.PROP_ITEMS_TOTAL, total.longValue());
+			}
+			content.setProperty(JobNodes.PROP_CURRENT_PATH, label);
+			JobNodes.setNodeId(mgmt, content);
+			JobNodes.setStatus(content, JobStatus.QUEUED);
+			mgmt.save();
+		} catch (Exception ex) {
+			try {
+				mgmt.refresh(false);
+			} catch (Throwable ignore) {}
+			throw ex;
+		} finally {
+			try {
+				mgmt.logout();
+			} catch (Throwable ignore) {}
+		}
+		return jobId;
+	}
+
+	private static String workspaceName(DataFetchingEnvironment environment) {
+		return GraphQLExecutionContext.from(environment).getWorkspaceName();
+	}
+
 	// ---- helpers ------------------------------------------------------------------
 
 	private interface Call<T> {
@@ -389,12 +563,13 @@ public final class PlatformCloudWiringContributor implements WiringContributor {
 	 * Runs a call against the provider, turning what it refuses, or a network
 	 * failure, into an error the client is shown: the provider's own words,
 	 * never a server failure. A missing item and a throttled request keep
-	 * their own codes (NOT_FOUND, RATE_LIMITED).
+	 * their own codes (NOT_FOUND, RATE_LIMITED), and so does an upload the
+	 * call was reading (UPLOAD_*): neither is the provider's doing.
 	 */
 	private static <T> T call(String provider, Call<T> call) throws Exception {
 		try {
 			return call.run();
-		} catch (CloudProvider.NotFoundException | CloudProvider.RateLimitedException ex) {
+		} catch (CloudProvider.NotFoundException | CloudProvider.RateLimitedException | UploadException ex) {
 			throw ex;
 		} catch (CloudProvider.CloudException ex) {
 			throw new IllegalStateException(CloudFiles.displayName(provider) + " refused: " + ex.getMessage());

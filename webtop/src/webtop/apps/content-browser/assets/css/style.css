@@ -765,6 +765,12 @@
 	background-color: rgb(from var(--danger-color) r g b / 0.10);
 }
 
+/* An action's failure: the whole message, on as many lines as it takes. */
+.action-error-banner .ext-banner-text {
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
 .content-list .type-column {
 	min-width: 5rem;
 	max-width: 10rem;

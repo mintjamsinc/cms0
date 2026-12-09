@@ -109,9 +109,8 @@ import org.osgi.service.component.annotations.Deactivate;
  * they may take together is worked out once ({@link LocalServiceMemory}) and
  * shared equally among the services this node runs. A service that declares
  * its {@code workers} — the processes it starts for its work, one for each
- * piece of it — is given no more work than fits its share: {@link #admit}
- * answers whether there is room for one more worker, and is asked before a
- * document is opened in an editor.
+ * piece of it — has its share stated as how many of them fit, beside how
+ * many run, in its status.
  *
  * <p>Each change of state is posted as {@value #TOPIC_STATE_CHANGED} with the
  * properties {@code service}, {@code state}, {@code pid}, {@code restarts} and
@@ -139,12 +138,6 @@ public class LocalServiceSupervisor {
 	private static final long MAX_LOG_BYTES = 10L * 1024 * 1024;
 	/** At most this many processes of one service are listed in its status. */
 	private static final int MAX_PROCESSES = 200;
-	/**
-	 * How long an admitted piece of work is waited for: a page has to load,
-	 * and a worker to be started, before it shows among the processes. Until
-	 * then, or until this has passed, it is counted as a worker already.
-	 */
-	private static final long RESERVATION_MILLIS = 30_000;
 	private static final HttpClient CLIENT = HttpClient.newBuilder()
 			.version(HttpClient.Version.HTTP_1_1)
 			.connectTimeout(Duration.ofSeconds(3))
@@ -208,70 +201,6 @@ public class LocalServiceSupervisor {
 		return list;
 	}
 
-	/**
-	 * When the process of a service this node runs was started; null when this
-	 * node does not run the service, or it is not running. What the service
-	 * said before then was said by an earlier process.
-	 */
-	public static Instant getStartedAt(String name) {
-		LocalServiceSupervisor self = fInstance;
-		Managed m = (self == null) ? null : self.fManaged.get(name);
-		return (m == null || m.fProcess == null) ? null : m.fStartedAt;
-	}
-
-	/**
-	 * Asks for room for one more worker of the service — one more open
-	 * document, for an editor — on this node. Null when nothing limits the
-	 * service here: this node does not run it, it declares no workers, or the
-	 * node's memory is not known. An admission is counted at once, until its
-	 * worker shows, so that requests arriving together are not all let in on
-	 * the same room.
-	 */
-	public static Admission admit(String name) {
-		LocalServiceSupervisor self = fInstance;
-		Managed m = (self == null) ? null : self.fManaged.get(name);
-		return (m == null) ? null : m.admit();
-	}
-
-	/** The answer to {@link #admit}. */
-	public static final class Admission {
-		private final boolean fAdmitted;
-		private final int fWorkers;
-		private final long fCounted;
-		private final int fLimit;
-
-		private Admission(boolean admitted, int workers, long counted, int limit) {
-			fAdmitted = admitted;
-			fWorkers = workers;
-			fCounted = counted;
-			fLimit = limit;
-		}
-
-		/** Whether there was room. */
-		public boolean isAdmitted() {
-			return fAdmitted;
-		}
-
-		/** The workers that ran when asked. */
-		public int getWorkers() {
-			return fWorkers;
-		}
-
-		/**
-		 * What counted against the limit when asked: the workers that ran — more,
-		 * when they took more memory than declared — and the work admitted whose
-		 * worker had not shown yet.
-		 */
-		public long getCounted() {
-			return fCounted;
-		}
-
-		/** How many may run at a time on this node. */
-		public int getLimit() {
-			return fLimit;
-		}
-	}
-
 	private void reconcileSafely() {
 		try {
 			if (!CmsService.isAvailable()) {
@@ -290,7 +219,6 @@ public class LocalServiceSupervisor {
 					continue;
 				}
 				m.reconcile(service);
-				m.lookForAdmitted();
 			}
 			for (String name : new ArrayList<>(fManaged.keySet())) {
 				if (!declared.contains(name)) {
@@ -380,10 +308,6 @@ public class LocalServiceSupervisor {
 		private int fFailures;
 		private int fHealthFailures;
 		private long fNextStartMillis;
-		/** Admitted work whose worker has not shown yet, oldest first: when each stops being waited for. */
-		private final List<Long> fReservations = new ArrayList<>();
-		/** The workers that ran when last looked. Guarded by {@link #fReservations}. */
-		private int fWorkersSeen;
 
 		Managed(String name) {
 			fName = name;
@@ -770,93 +694,18 @@ public class LocalServiceSupervisor {
 			long share = LocalServiceMemory.get().share(sharing());
 			Long memoryLimit = (share < 0) ? null : share;
 			if (spec == null || spec.getWorkerName() == null) {
-				return new Load(memoryLimit, null, null, 0);
+				return new Load(memoryLimit, null, null);
 			}
 			int workers = 0;
-			long used = 0;
-			boolean usedKnown = !processes.isEmpty();
 			for (Map<String, Object> p : processes) {
 				if (String.valueOf(p.get("name")).startsWith(spec.getWorkerName())) {
 					workers++;
 				}
-				if (p.get("memory") instanceof Long) {
-					used += (Long) p.get("memory");
-				} else {
-					usedKnown = false;
-				}
 			}
 			Integer workerLimit = (share < 0) ? null
 					: (int) Math.min(Integer.MAX_VALUE, Math.max(0, (share - spec.getMemory()) / spec.getWorkerMemory()));
-			// Workers that take more than declared count as more than one each:
-			// the limit is on the memory, of which the number is an estimate.
-			int counted = workers;
-			if (usedKnown) {
-				counted = (int) Math.min(Integer.MAX_VALUE,
-						Math.max(workers, (used - spec.getMemory()) / spec.getWorkerMemory()));
-			}
-			return new Load(memoryLimit, workers, workerLimit, counted);
+			return new Load(memoryLimit, workers, workerLimit);
 		}
-
-		/**
-		 * Takes note of the workers that run: those that showed since the last
-		 * look are the oldest admissions arriving, which are then not waited for
-		 * any more; neither are those waited for long enough.
-		 */
-		private void seen(int workers) {
-			long now = System.currentTimeMillis();
-			fReservations.removeIf(expiry -> expiry <= now);
-			for (int shown = workers - fWorkersSeen; shown > 0 && !fReservations.isEmpty(); shown--) {
-				fReservations.remove(0);
-			}
-			fWorkersSeen = workers;
-		}
-
-		/**
-		 * While admitted work is waited for, looks whether its workers have
-		 * shown. The supervisor does so every few seconds, so that work which
-		 * comes and goes between two requests for room does not keep counting.
-		 */
-		void lookForAdmitted() {
-			Process process = fProcess;
-			LocalServices.ProcessSpec spec = fSpec;
-			synchronized (fReservations) {
-				if (fReservations.isEmpty()) {
-					return;
-				}
-				if (process == null || spec == null || spec.getWorkerName() == null) {
-					fReservations.clear();
-					return;
-				}
-				seen(countWorkers(process.toHandle(), spec.getWorkerName()));
-			}
-		}
-
-		Admission admit() {
-			Process process = fProcess;
-			if (process == null) {
-				return null;
-			}
-			// One request at a time: each sees what the one before it was given.
-			synchronized (fReservations) {
-				Load load = load(processes(process.toHandle()));
-				if (load.fWorkerLimit == null) {
-					return null;
-				}
-				seen(load.fWorkers);
-				long counted = (long) load.fCounted + fReservations.size();
-				if (counted >= load.fWorkerLimit) {
-					return new Admission(false, load.fWorkers, counted, load.fWorkerLimit);
-				}
-				fReservations.add(System.currentTimeMillis() + RESERVATION_MILLIS);
-				return new Admission(true, load.fWorkers, counted + 1, load.fWorkerLimit);
-			}
-		}
-	}
-
-	/** How many of the process's descendants are workers: their names start with the given one. */
-	private static int countWorkers(ProcessHandle root, String name) {
-		return (int) root.descendants().limit(MAX_PROCESSES)
-				.filter(h -> h.isAlive() && processName(h).startsWith(name)).count();
 	}
 
 	/** A service's share of the node's memory and what that makes in workers, against what runs. */
@@ -865,16 +714,13 @@ public class LocalServiceSupervisor {
 		final Long fMemoryLimit;
 		/** The workers that run; null when the service declares none. */
 		final Integer fWorkers;
-		/** How many may run at a time; null when not limited. */
+		/** How many fit in the service's share; null when it declares no workers or its share is not known. */
 		final Integer fWorkerLimit;
-		/** The workers as they count against the limit: their number, or more when they take more than declared. */
-		final int fCounted;
 
-		Load(Long memoryLimit, Integer workers, Integer workerLimit, int counted) {
+		Load(Long memoryLimit, Integer workers, Integer workerLimit) {
 			fMemoryLimit = memoryLimit;
 			fWorkers = workers;
 			fWorkerLimit = workerLimit;
-			fCounted = counted;
 		}
 	}
 

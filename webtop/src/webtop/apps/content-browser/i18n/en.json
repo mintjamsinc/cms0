@@ -234,6 +234,8 @@
 	"app.content-browser.progress.itemsDeleted": "({count} items deleted)",
 	"app.content-browser.progress.itemsArchived": "({count} items archived)",
 	"app.content-browser.progress.stopping": "Stopping…",
+	"app.content-browser.progress.abort": "Abort",
+	"app.content-browser.progress.aborting": "Aborting…",
 	"app.content-browser.progress.stop": "Stop",
 	"app.content-browser.progress.downloading": "Downloading {filename}…",
 	"app.content-browser.progress.archiving": "Archiving {file}",
@@ -369,5 +371,5 @@
 	"app.content-browser.error.createFolderFailed": "Failed to create folder",
 	"app.content-browser.error.fileNameEmpty": "File name cannot be empty",
 	"app.content-browser.error.createFileFailed": "Failed to create file",
-	"app.content-browser.error.attachmentReadFailed": "The attachment could not be read: {error}"
+	"app.content-browser.error.dragReadFailed": "{name} could not be read from where it was dragged. {error}"
 }

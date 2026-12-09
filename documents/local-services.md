@@ -41,14 +41,14 @@ editor:
   deny:                          # optional: paths below the mount point never relayed
     - /admin
     - /metrics
-  sessionParameter: WOPISrc      # optional: the query parameter that names a session
+  sessionParameter: doc          # optional: the query parameter that names a session
 ```
 
 | Key | Meaning |
 | --- | --- |
 | `url` | `http://<loopback address>:<port>`, with no path. Any other host is refused and logged: the relay reaches a process on this node, never another host |
 | `deny` | paths below the mount point that are answered 403 instead of being relayed; a path matches an entry exactly or lies below it |
-| `callbackUrl` | optional: how the service reaches the CMS (`http(s)://host[:port]`), for a service that calls back, such as a WOPI editor (see [wopi.md](wopi.md)); default: the CMS's own loopback address |
+| `callbackUrl` | optional: how the service reaches the CMS (`http(s)://host[:port]`), for a service that calls back; default: the CMS's own loopback address |
 | `sessionParameter` | optional: the name of the query parameter with which the service's requests say which of the things it keeps in memory they are about (a document editor: the open document). In a cluster, the node that holds such a session answers its requests ([Sessions in a cluster](#sessions-in-a-cluster)) |
 | `process` | optional: the CMS runs the service itself (below). Without it, the service runs elsewhere and the CMS only relays to it |
 
@@ -225,13 +225,9 @@ then knows how many fit:
 workers at a time = (the service's share - memory) / workers.memory
 ```
 
-and the service is given no more work than that. The CMS's WOPI host asks
-before it opens a document ([wopi.md](wopi.md)): a document beyond the limit
-is not opened, and the user is told that the editor is full. Workers that
-take more than declared count for more — a service whose memory amounts to
-nine workers has room for one more of ten, however few its processes — so
-the limit holds for the memory, of which the number is an estimate. A
-service without `workers` is not limited.
+and the service's status shows that number beside the workers that run
+(**Status**, below). The CMS does not hold the service to it: a service
+that takes on work decides for itself whether there is room.
 
 **Stating the figure.** `CMS_LOCAL_SERVICES_MEMORY` in the node's
 environment replaces the figure worked out: a number of bytes, or with a
@@ -315,8 +311,7 @@ without knowing they are proxied. In the service's own configuration:
   WebSocket handshake and every request other than `GET`, `HEAD` and
   `OPTIONS` whose `Origin` names another site is answered 403.
 - **The CMS login is not passed on.** `Cookie` and `Authorization` headers are
-  dropped; the service authorizes its own work (a WOPI editor with the access
-  token of the document). `X-Forwarded-For`, `X-Forwarded-Proto` and
+  dropped; the service authorizes its own work. `X-Forwarded-For`, `X-Forwarded-Proto` and
   `X-Forwarded-Host` are added.
 - **Paths are checked decoded.** The `deny` list is matched against the
   percent-decoded path with repeated slashes folded, so an encoded or doubled
@@ -335,7 +330,7 @@ elsewhere.
 The service's declaration says what ties such requests together:
 
 ```yaml
-sessionParameter: WOPISrc
+sessionParameter: doc
 ```
 
 Requests that carry the same value of that query parameter, from the same
@@ -347,8 +342,9 @@ user, are one *session*.
   again every 30 seconds; the entry of a node that died expires after 90
   seconds.
 - **A request of a session another node holds is passed to that node** over
-  the cluster connections and answered with what its instance says. The
-  browser notices nothing; no node needs to reach another's HTTP port.
+  the cluster's data connections ([clustering.md](clustering.md#data-connections))
+  and answered with what its instance says. The browser notices nothing; no
+  node needs to reach another's HTTP port.
 - **Everything else is answered where it arrives**, as on a standalone
   server: a request that names no session, a session no node holds, a
   session this node holds itself, and every WebSocket — a WebSocket is what
@@ -364,13 +360,20 @@ What to know:
   is declared and the path not denied, and answers only for a session it
   holds — a session is one user's, so another user's request with the same
   value is not passed on.
-- **Size and pace.** The cluster connections carry small messages, so a
-  request's body and the answer travel in pieces of 32 KB, one message each.
-  That suits what a session asks for now and then — an export or an upload
-  of a few megabytes (1.2 MB in about 45 ms between two containers on one
-  host, against 20 ms on the holder itself) — and is not meant for streams.
+- **Size and pace.** A request's body and the answer travel as bytes in
+  pieces of up to 256 KB, one message each, on the data connections the
+  nodes also pass uploads on — not on the connections that carry the
+  cluster's own traffic, which a large body would hold up. That suits what a
+  session asks for now and then — an export, a download, an upload of a few
+  megabytes (1.2 MB in about 90 ms and 10 MB in about 160 ms between two
+  nodes on one host, against 45 ms and 95 ms on the holder itself) — and is
+  not meant for streams.
+- **A slow answer.** While the service has not answered yet, the node that
+  received the request asks the holder again every 5 seconds, for at most 5
+  minutes (then 504).
 - **A holder serves 8 passed-on requests at a time**; one beyond that is
-  answered 503.
+  answered 503, as is one that finds every data connection to the holder in
+  use for longer than a few seconds.
 - **A holder that cannot be reached** is answered 503 until its entry
   expires; what it held is gone with it, and the page has to be opened again.
 - **One user, one session, two nodes.** A user who has the same session open
@@ -388,7 +391,7 @@ What to know:
 | 404 | no service of that name is enabled on this node |
 | 501 | a WebSocket handshake on a server without the Jetty WebSocket bundles |
 | 502 | the service is not running (connection refused) or could not be reached; in a cluster, the node that holds the session stopped answering in the middle of a request |
-| 503 | in a cluster: the node that holds the session cannot be reached, or is serving as many passed-on requests as it takes |
+| 503 | in a cluster: the node that holds the session cannot be reached, or is serving as many passed-on requests as it takes, or every data connection to it is in use |
 | 504 | the service did not answer |
 
 Everything else is the service's own answer.

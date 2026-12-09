@@ -39,6 +39,10 @@ import java.util.Set;
  * reach it, so every user of this interface keeps working (more slowly, or
  * with a retry by the client) without it.
  *
+ * <p>Bodies of bytes (a file's content) go over separate data connections
+ * ({@link #send}), which keep the order of a message and its answer and never
+ * drop anything: the sender waits for the network instead.
+ *
  * <p>This is deliberately separate from {@link ClusterCoordinator}, which
  * application code uses: requests and tables are platform plumbing.
  */
@@ -84,11 +88,114 @@ public interface ClusterTransport {
 	Table getTable(String name);
 
 	/**
+	 * The largest body a data message or its answer carries, in bytes. A
+	 * longer piece of data is sent as several messages (a file in ranges).
+	 */
+	int MAX_DATA_BYTES = 1024 * 1024;
+
+	/**
+	 * Sends a message with a body of bytes to another node over the data
+	 * connections and waits for its answer. The data connections are separate
+	 * from the ones {@link #request} uses, so a large body never holds up the
+	 * cluster's own traffic, and nothing sent on them is dropped: the sender
+	 * waits for the network instead. A few connections are kept open to each
+	 * node and used one message at a time; a connection that fails is
+	 * replaced by a new one once, when the node is still running, and the
+	 * message is sent again on it.
+	 *
+	 * <p>A connection can fail after the other node has taken the message
+	 * and before its answer arrives, so <b>a message may be handled twice</b>:
+	 * the handler of a type must answer the same message again without doing
+	 * it twice (a chunk written at its offset, a piece of a body numbered).
+	 *
+	 * @throws DataBusyException        when every data connection to the node
+	 *                                  stays in use for the time this node
+	 *                                  waits for one: send again later
+	 * @throws NodeUnavailableException when the node is not running (it is
+	 *                                  gone from the heartbeat, has restarted
+	 *                                  since the connections were opened, or
+	 *                                  cannot be reached on either kind of
+	 *                                  connection)
+	 * @throws IOException              when the node does not answer in time,
+	 *                                  has no handler for the type, or its
+	 *                                  handler failed
+	 */
+	Data send(String nodeId, String type, Data message, long timeoutMillis) throws IOException;
+
+	/**
+	 * Registers the handler for data messages of the given type, replacing
+	 * any previous one. Closing the returned handle removes it again.
+	 */
+	AutoCloseable setDataHandler(String type, DataHandler handler);
+
+	/**
 	 * Answers the requests of one type sent by other nodes. Runs on a pool
 	 * thread, never on a connection's reader.
 	 */
 	interface RequestHandler {
 		Map<String, Object> handle(String fromNodeId, Map<String, Object> payload) throws Exception;
+	}
+
+	/**
+	 * Answers the data messages of one type sent by other nodes. Runs on the
+	 * thread of the data connection the message came in on, which carries
+	 * nothing else until the answer is sent. May receive the same message
+	 * twice (see {@link ClusterTransport#send}).
+	 */
+	interface DataHandler {
+		Data handle(String fromNodeId, Data message) throws Exception;
+	}
+
+	/**
+	 * A data message or its answer: a small header of JSON values (strings,
+	 * numbers, booleans, lists and maps) and a body of at most
+	 * {@link #MAX_DATA_BYTES} bytes. Both are signed with the cluster's key.
+	 */
+	final class Data {
+		private final Map<String, Object> fHeader;
+		private final byte[] fBody;
+
+		public Data(Map<String, Object> header, byte[] body) {
+			fHeader = (header == null) ? java.util.Collections.emptyMap() : header;
+			fBody = (body == null) ? new byte[0] : body;
+			if (fBody.length > MAX_DATA_BYTES) {
+				throw new IllegalArgumentException("A data message carries at most " + MAX_DATA_BYTES + " bytes: "
+						+ fBody.length);
+			}
+		}
+
+		public Map<String, Object> getHeader() {
+			return fHeader;
+		}
+
+		public byte[] getBody() {
+			return fBody;
+		}
+	}
+
+	/**
+	 * Every data connection to the node was in use for as long as the sender
+	 * waits for one. Nothing was sent; sending the same message again later
+	 * is safe.
+	 */
+	class DataBusyException extends IOException {
+		private static final long serialVersionUID = 1L;
+
+		public DataBusyException(String message) {
+			super(message);
+		}
+	}
+
+	/**
+	 * The node is not running, or no longer the process the connections were
+	 * opened to: what it held in memory or on its local disk is gone.
+	 */
+	class NodeUnavailableException extends IOException {
+		private static final long serialVersionUID = 1L;
+
+		public NodeUnavailableException(String message) {
+			super(message);
+		}
 	}
 
 	/**

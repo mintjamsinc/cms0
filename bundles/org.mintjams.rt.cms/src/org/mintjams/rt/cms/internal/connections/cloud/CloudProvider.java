@@ -298,6 +298,7 @@ public abstract class CloudProvider {
 	 * Replaces the content of a file. {@code ifMatch} is the
 	 * {@link CloudEntry#getEtag() etag} the caller read; when the file changed
 	 * since, nothing is written and {@link ConflictException} is thrown.
+	 * {@code null} writes whatever version the file is at.
 	 */
 	public abstract CloudEntry update(String token, String driveId, String id, String mimeType, InputStream content,
 			long length, String ifMatch) throws IOException;

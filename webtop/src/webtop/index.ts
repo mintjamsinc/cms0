@@ -30,8 +30,9 @@ import {
 	translate,
 } from './composables/use-localization.js';
 import { deleteContentItems, type DeleteJobHandle, type DeleteJobProgress } from './services/content-delete.js';
+import { readSaveDrag, clearSaveDrag, saveDropAllowedAt, writeSaveDrop, SaveSourceError, type SaveDrag } from './lib/save-drop.js';
 import { NEW_FILE_TYPES, withExtension, type NewFileType } from './lib/new-file-types.js';
-import type { JobStatus, TopicMessageEvent } from './graphql/types.js';
+import { type JobStatus, type TopicMessageEvent, isFolderNode } from './graphql/types.js';
 import { notificationStore, notificationActions, type Notification, type NotificationText } from './stores/notification-store.js';
 import { NOTIFICATIONS_TOPIC, toNotice, isExpired, type Notice, type NoticeAction } from './lib/notifications.js';
 import { playNoticeSound } from './lib/notice-sound.js';
@@ -801,7 +802,7 @@ const WtDesktop = {
 			document.addEventListener('webtop-desktop-icon-drop', (e: Event) => {
 				const d = (e as CustomEvent).detail || {};
 				vm.desktopDragOverItemID = null;
-				vm.onDesktopIconDrop(d.path, d.ctrlKey, d.osItems, d.saveAs);
+				vm.onDesktopIconDrop(d.path, d.ctrlKey, d.osItems, d.save);
 			});
 
 			// Broadcasts from WebtopServiceGraphQL.postMessage (via CustomEvent)
@@ -2063,15 +2064,6 @@ const WtDesktop = {
 			try { if (Array.isArray((window as any).__webtopDragData?.items)) return true; } catch { /* ignore */ }
 			return false;
 		},
-		// Whether a save chip ('application/x-webtop-save') may land in the
-		// repository: its format names where it may go (`__webtopDragData.save.targets`).
-		_saveChipAllowedHere(): boolean {
-			try {
-				const save = (window as any).__webtopDragData?.save;
-				if (save && Array.isArray(save.targets)) return save.targets.includes('repository');
-			} catch { /* ignore */ }
-			return true;
-		},
 		_getInternalDragItems(event: DragEvent): { path: string; name: string; isCollection: boolean }[] | null {
 			try {
 				const raw = event.dataTransfer?.getData('application/x-webtop-files');
@@ -2115,10 +2107,9 @@ const WtDesktop = {
 			const types = Array.from(event.dataTransfer.types || []);
 			const hasInternal = vm._hasInternalDragData(event);
 			const hasFiles = types.includes('Files');
-			// "Save As" payload dragged out of an editor (text-editor, memo,
-			// bpmn-modeler, eip-modeler — anything emitting x-webtop-save).
-			const hasSaveAs = types.includes('application/x-webtop-save');
-			if (!hasInternal && !hasFiles && !hasSaveAs) return;
+			// A file to save: an editor's Save As chip, a form's file, a mail attachment.
+			const save = readSaveDrag(event);
+			if (!hasInternal && !hasFiles && !save) return;
 			event.preventDefault();
 			if (hasInternal) {
 				if (vm._isInternalDropForbidden(event)) {
@@ -2129,10 +2120,10 @@ const WtDesktop = {
 					try { cloud = !!(window as any).__webtopDragData?.items?.some((it: any) => it && it.cloud); } catch { /* ignore */ }
 					event.dataTransfer.dropEffect = (event.ctrlKey || cloud) ? 'copy' : 'move';
 				}
-			} else if (hasSaveAs) {
-				// An editor's save chip copies into the Desktop, unless its
-				// format cannot be saved in the repository.
-				event.dataTransfer.dropEffect = vm._saveChipAllowedHere() ? 'copy' : 'none';
+			} else if (save) {
+				// A file to save copies into the Desktop, unless its sender
+				// says it cannot be saved in the repository.
+				event.dataTransfer.dropEffect = saveDropAllowedAt(save, { kind: 'repository', path: vm.desktopFolderPath }) ? 'copy' : 'none';
 			} else {
 				// OS files copy into the Desktop.
 				event.dataTransfer.dropEffect = 'copy';
@@ -2144,8 +2135,9 @@ const WtDesktop = {
 			const types = Array.from(event.dataTransfer.types || []);
 			const hasInternal = vm._hasInternalDragData(event);
 			const hasFiles = types.includes('Files');
-			const hasSaveAs = types.includes('application/x-webtop-save');
-			if (!hasInternal && !hasFiles && !hasSaveAs) return;
+			// Read now: the drag data and the sender's objects are gone once anything is awaited.
+			const save = readSaveDrag(event);
+			if (!hasInternal && !hasFiles && !save) return;
 			event.preventDefault();
 
 			if (!vm.hasDesktopFolder) {
@@ -2173,20 +2165,10 @@ const WtDesktop = {
 				return;
 			}
 
-			// "Save As" payload dragged out of an editor — persist it as a new
-			// node directly on the Desktop. getData is read synchronously here
-			// (the DataTransfer is only valid for the duration of this event).
-			if (hasSaveAs) {
-				if (!vm._saveChipAllowedHere()) return;
-				const saveData = event.dataTransfer.getData('application/x-webtop-save');
-				if (saveData) {
-					try {
-						const { name, mimeType, content, saveAsToken } = JSON.parse(saveData);
-						await vm.saveDroppedContentToDesktop(vm.desktopFolderPath, name, mimeType, content, saveAsToken);
-					} catch (e) {
-						console.warn('[Webtop] Invalid Save As drop payload', e);
-					}
-				}
+			// A file to save (an editor's Save As chip, a form's file, a mail
+			// attachment), written as a new file on the Desktop.
+			if (save) {
+				await vm._saveDropToDesktop(save, vm.desktopFolderPath);
 				return;
 			}
 
@@ -2223,20 +2205,13 @@ const WtDesktop = {
 		},
 		// Drop on a folder icon — same logic as drop on the desktop background
 		// but the destination is the inner folder.
-		async onDesktopIconDrop(targetPath: string, isCopy: boolean, _osItems?: any[], saveAs?: string) {
+		async onDesktopIconDrop(targetPath: string, isCopy: boolean, _osItems?: any[], save?: SaveDrag) {
 			const vm = this as any;
 			if (!vm.hasDesktopFolder) return;
-			// Editor "Save As" payload dropped onto a folder icon → save into
-			// that folder (saveAs was read synchronously from the drop event in
-			// wt-desktop-icons and forwarded here).
-			if (saveAs) {
-				if (!vm._saveChipAllowedHere()) return;
-				try {
-					const { name, mimeType, content, saveAsToken } = JSON.parse(saveAs);
-					await vm.saveDroppedContentToDesktop(targetPath, name, mimeType, content, saveAsToken);
-				} catch (e) {
-					console.warn('[Webtop] Invalid Save As drop payload', e);
-				}
+			// A file to save dropped onto a folder icon (read in the icon's own
+			// drop event and forwarded here) → saved into that folder.
+			if (save) {
+				await vm._saveDropToDesktop(save, targetPath);
 				return;
 			}
 			// Internal drag is the common case. OS files dropped on a folder
@@ -2281,7 +2256,6 @@ const WtDesktop = {
 			const userId = window.Webtop.currentUser.id;
 			const parentPath = `/home/users/${userId}/Desktop`;
 			const contentService = window.Webtop.api.content;
-			const chunkSize = 524288; // 512KB chunks (Base64 encoded ~700KB)
 
 			vm.desktopErrorMessage = '';
 			vm.desktopUploadMonitor = {
@@ -2315,43 +2289,31 @@ const WtDesktop = {
 						if (action === 'skipAll') { skipAll = true; action = 'skip'; }
 						if (action === 'cancel') { vm.desktopUploadMonitor.cancel(); break; }
 						if (action === 'skip') continue;
-						if (action === 'overwrite') {
-							try { await contentService.deleteNode(destPath); } catch { /* fall through to overwrite */ }
-						}
 					}
 
 					const uploadInfo = await contentService.initiateMultipartUpload();
 					const uploadId = uploadInfo.uploadId;
 					try {
-						const totalSize = info.file.size;
-						let offset = 0;
-						while (offset < totalSize && !vm.desktopUploadMonitor.isCanceled) {
-							const blob = info.file.slice(offset, offset + chunkSize);
-							const encoded = await new Promise<string>((resolve, reject) => {
-								const reader = new FileReader();
-								reader.onloadend = (e) => {
-									const result = (e.target as FileReader).result as string;
-									resolve(result.substring(result.indexOf(';base64,') + 8));
-								};
-								reader.onerror = () => reject(reader.error);
-								reader.readAsDataURL(blob);
-							});
-							await contentService.appendMultipartUploadChunk(uploadId, encoded);
-							offset += chunkSize;
-							vm.desktopUploadMonitor.target.progressPercent = totalSize > 0
-								? Math.min(100, Math.floor((offset / totalSize) * 100))
-								: 100;
-						}
-						if (vm.desktopUploadMonitor.isCanceled) {
+						const appended = await contentService.appendMultipartUploadData(uploadId, info.file, {
+							onProgress: (sent, total) => {
+								vm.desktopUploadMonitor.target.progressPercent = total > 0
+									? Math.min(100, Math.floor((sent / total) * 100))
+									: 100;
+							},
+							isCanceled: () => vm.desktopUploadMonitor.isCanceled,
+						});
+						if (!appended || vm.desktopUploadMonitor.isCanceled) {
 							try { await contentService.abortMultipartUpload(uploadId); } catch { /* ignore */ }
 							break;
 						}
+						// A taken name keeps its file: the content is replaced, the
+						// version history, lock and access control stay.
 						await contentService.completeMultipartUpload(
 							uploadId,
 							folderPath,
 							nameToUse,
 							info.file.type || 'application/octet-stream',
-							false,
+							!!existing,
 						);
 					} catch (error: any) {
 						try { await contentService.abortMultipartUpload(uploadId); } catch { /* ignore */ }
@@ -2368,68 +2330,43 @@ const WtDesktop = {
 				document.dispatchEvent(new CustomEvent('webtop-desktop-reload'));
 			}
 		},
-		// Persist a "Save As" payload (application/x-webtop-save) dragged out of
-		// an editor — text-editor, memo, bpmn-modeler, eip-modeler — directly
-		// onto the Desktop. Mirrors content-browser/app.ts saveDroppedContent
-		// but targets a Desktop folder and reuses the desktop upload monitor +
-		// conflict dialog so the same overlay/dialog renders. destFolderPath is
-		// the Desktop root for a background drop, or a folder icon's path for an
-		// icon drop.
-		async saveDroppedContentToDesktop(destFolderPath: string, name: string, mimeType: string, content: string, saveAsToken?: string) {
+		// Saves what a save drag carries (an editor's Save As chip, a form's
+		// file, a mail attachment) into a Desktop folder: the Desktop itself
+		// for a background drop, a folder icon's folder for an icon drop. The
+		// same writer as the Content Browser's, with the Desktop's progress
+		// overlay and conflict dialog. `save` was read in the drop event, and
+		// this starts writing before anything is awaited.
+		async _saveDropToDesktop(save: SaveDrag, destFolderPath: string) {
 			const vm = this as any;
-			if (vm.desktopUploadMonitor) return;
-			const contentService = window.Webtop.api.content;
-			const destPath = destFolderPath + '/' + name;
-
+			const target = { kind: 'repository' as const, path: destFolderPath };
+			if (vm.desktopUploadMonitor || !save.items.length || !saveDropAllowedAt(save, target)) {
+				clearSaveDrag();
+				return;
+			}
 			vm.desktopErrorMessage = '';
 			vm.desktopUploadMonitor = {
 				isCanceled: false,
-				target: { currentFile: name, progressPercent: 0 },
+				target: { currentFile: save.items[0].name, progressPercent: 0 },
 				cancel() { this.isCanceled = true; },
 			};
-
-			let uploadId: string | null = null;
+			const monitor = vm.desktopUploadMonitor;
+			const api = window.Webtop.api;
+			const writing = writeSaveDrop(save, target, {
+				content: api.content,
+				cloud: api.cloud,
+				eventHub: api.eventHub,
+				monitor,
+				askConflict: (name: string) => vm.askDesktopConflict(name),
+			});
+			clearSaveDrag();
 			try {
-				// Resolve same-name conflicts the way OS uploads do: prompt, then
-				// overwrite via delete + recreate. Keeps Desktop overwrite
-				// semantics uniform regardless of the drag source.
-				const existing = await contentService.getNode(destPath).catch(() => null);
-				if (existing) {
-					const action = await vm.askDesktopConflict(name);
-					if (action === 'skip' || action === 'skipAll' || action === 'cancel') return;
-					try { await contentService.deleteNode(destPath); } catch { /* fall through to recreate */ }
-				}
-
-				// The payload (e.g. a memo with embedded images) can run to
-				// megabytes, so it goes up in chunks, driving the monitor.
-				const uploadInfo = await contentService.initiateMultipartUpload();
-				uploadId = uploadInfo.uploadId;
-				const monitor = vm.desktopUploadMonitor;
-				const appended = await contentService.appendMultipartUploadData(uploadId, content, {
-					onProgress: (sent: number, total: number) => { monitor.target.progressPercent = Math.floor((sent / total) * 100); },
-					isCanceled: () => monitor.isCanceled,
-				});
-				if (!appended) {
-					try { await contentService.abortMultipartUpload(uploadId); } catch { /* ignore */ }
-					uploadId = null;
-					return;
-				}
-				await contentService.completeMultipartUpload(uploadId, destFolderPath, name, mimeType, false);
-				uploadId = null;
-				vm.desktopUploadMonitor.target.progressPercent = 100;
-
-				// Tell the source editor the new path so subsequent saves go
-				// straight to the node. The editor token-matches this message.
-				if (saveAsToken) {
-					const channel = new BroadcastChannel('webtop-save-as');
-					channel.postMessage({ type: 'save-as-complete', path: destPath, name, mimeType, saveAsToken });
-					channel.close();
-				}
+				await writing;
 			} catch (error: any) {
-				if (uploadId) {
-					try { await contentService.abortMultipartUpload(uploadId); } catch { /* ignore */ }
+				if (error instanceof SaveSourceError) {
+					vm.desktopErrorMessage = vm.t('webtop.desktop.dragReadFailed', { name: error.itemName, error: error.detail }, '{name} could not be read from where it was dragged. {error}');
+				} else if (!monitor.isCanceled) {
+					vm.desktopErrorMessage = error?.message || String(error) || 'Save failed';
 				}
-				vm.desktopErrorMessage = error?.message || String(error) || 'Save failed';
 			} finally {
 				if (!vm.desktopErrorMessage) {
 					vm.desktopUploadMonitor = null;
@@ -2525,6 +2462,14 @@ const WtDesktop = {
 						if (action === 'skipAll') { skipAll = true; action = 'skip'; }
 						if (action === 'cancel') { vm.desktopUploadMonitor.cancel(); break; }
 						if (action === 'skip') continue;
+						// Overwrite: a file copied onto a file keeps the existing
+						// node (versions, lock, ACL) and takes the new content;
+						// anything else replaces the existing item.
+						if (isCopy && !dragItem.isCollection && !isFolderNode(existing)) {
+							await contentService.copyNode(dragItem.path, destPath, undefined, { overwrite: true });
+							vm.desktopUploadMonitor.target.progressPercent = 100;
+							continue;
+						}
 						await contentService.deleteNode(targetNodePath);
 					}
 					if (isCopy) {

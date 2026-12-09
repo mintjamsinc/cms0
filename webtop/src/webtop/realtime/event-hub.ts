@@ -40,7 +40,7 @@ const SELECTIONS = {
     'jobId status itemsTotal itemsProcessed itemsDeleted itemsArchived itemsImported ' +
     'itemsNew itemsOverwritten itemsSkipped itemsError errorSamples dryRunHasErrors ' +
     'dryRunNodeCount dryRunBinaryCount dryRunDetail currentPath errorMessage phase ' +
-    'targetWorkspace downloadUrl timestamp',
+    'targetWorkspace downloadUrl resultDetail timestamp',
   task: 'eventType task { id name assignee taskDefinitionKey processInstanceId processDefinitionId processInstance { definitionKey } } timestamp',
   process: 'eventType processInstance { id definitionId definitionKey businessKey } timestamp',
   route: 'routeId previousState currentState timestamp error',

@@ -230,7 +230,7 @@ type Mutation {
   """Begin a chunked (multipart) upload; returns an uploadId for subsequent chunks."""
   initiateMultipartUpload(input: InitiateMultipartUploadInput): MultipartUploadInfo!
 
-  """Append a Base64 chunk to an upload session."""
+  """Write a Base64 chunk of an upload, at its offset or after the last chunk."""
   appendMultipartUploadChunk(input: AppendMultipartUploadChunkInput!): MultipartUploadInfo!
 
   """Finish an upload, writing the accumulated bytes to a new (or overwritten) nt:file."""
@@ -619,16 +619,26 @@ type PropertyError {
 }
 
 # -----------------------------------------------------------------------------
-# Multipart (chunked) upload. State is keyed by uploadId on the node's local
-# temp disk (not per-session), so initiate/append/complete may span requests.
-# The uploadId is consumed by completeMultipartUpload (creates an nt:file) or by
-# setProperties' binaryUploadId / binaryArrayUploadIds / binaryArrayItems.
+# Multipart (chunked) upload. The node that answers initiate stages the upload
+# on its local temp disk and its node id is part of the uploadId; an append or
+# a read that reaches another node of a cluster is passed to it, so the
+# requests need no sticky routing. An upload belongs to the user (and
+# workspace) that initiated it. The uploadId is consumed by
+# completeMultipartUpload (creates an nt:file), by setProperties'
+# binaryUploadId / binaryArrayUploadIds / binaryArrayItems, or by
+# startExportCloudUpload / writeCloudUpload. Refusals carry extensions.code:
+# UPLOAD_NOT_FOUND, UPLOAD_CHUNK_TOO_LARGE, UPLOAD_TOO_LARGE,
+# UPLOAD_STORAGE_FULL, UPLOAD_LIMIT_EXCEEDED, UPLOAD_BUSY (send the same chunk
+# again), UPLOAD_OWNER_STOPPED, UPLOAD_INCOMPLETE (with extensions.offset).
 # -----------------------------------------------------------------------------
 
 """Multipart upload session info."""
 type MultipartUploadInfo {
   uploadId: String!
+  """The bytes held from offset 0 without a gap."""
   totalSize: Long!
+  """The most bytes one appendMultipartUploadChunk may carry (decoded)."""
+  chunkSize: Int!
 }
 
 input InitiateMultipartUploadInput {
@@ -638,7 +648,12 @@ input InitiateMultipartUploadInput {
 
 input AppendMultipartUploadChunkInput {
   uploadId: String!
+  """At most chunkSize bytes."""
   data: Base64!
+  """Where the chunk goes in the file. Chunks may arrive in any order, and
+  sending the same offset again replaces that chunk. Without it the chunk is
+  added after the last one."""
+  offset: Long
 }
 
 input CompleteMultipartUploadInput {
@@ -647,6 +662,11 @@ input CompleteMultipartUploadInput {
   name: String!
   mimeType: String!
   overwrite: Boolean = false
+  """The size of the whole file. When given, the upload must hold exactly that
+  many bytes from offset 0 (UPLOAD_INCOMPLETE names the first missing
+  offset); without it the whole is what the chunks cover, and a gap is
+  UPLOAD_INCOMPLETE as well."""
+  totalSize: Long
 }
 
 input AbortMultipartUploadInput {
@@ -664,6 +684,14 @@ input CopyNodeInput {
   destPath: String!
   """Optional new name for the copy (defaults to the source name)."""
   name: String
+  """
+  When a file of the same name is already at the destination, replace its
+  content with the source file's. The existing file keeps its version history,
+  lock, access control, properties and MIME type; a lock held by someone else
+  or a checked-in file refuses it. Only when both are files: a folder on either
+  side is refused as "already exists", as without this flag.
+  """
+  overwrite: Boolean = false
 }
 
 input LockNodeInput {

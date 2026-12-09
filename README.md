@@ -42,7 +42,7 @@ generate correct redirect URLs.
 ```yaml
 services:
   cms:
-    image: mintjams/cms:0.6.0
+    image: mintjams/cms:0.7.0
     restart: unless-stopped
     environment:
       CMS_PUBLIC_BASE_URL: "http://localhost:8080"
@@ -164,9 +164,6 @@ server {
     listen 443 ssl;
     server_name cms.example.org;
     # ssl_certificate and ssl_certificate_key left out
-
-    # as large as the files that are uploaded or saved (nginx's default is 1 MB)
-    client_max_body_size 200m;
 
     location / {
         proxy_pass http://127.0.0.1:8080;
@@ -473,7 +470,6 @@ The reference documents live in [`documents/`](documents/).
 | [`bpm-eventadmin.md`](documents/bpm-eventadmin.md) | The process engine's events |
 | [`bpm-task-forms.md`](documents/bpm-task-forms.md) | Task forms and the bridge the Tasks app gives them |
 | [`bpm-subjects-and-records.md`](documents/bpm-subjects-and-records.md) | What a process says about itself, and what the Tasks app shows of it |
-| [`wopi.md`](documents/wopi.md) | The WOPI host for document editors |
 | [`desktop-apps.md`](documents/desktop-apps.md) | Opening and saving repository files from apps on the user's computer |
 
 **The Webtop**

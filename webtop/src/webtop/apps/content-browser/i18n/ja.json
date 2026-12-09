@@ -234,6 +234,8 @@
 	"app.content-browser.progress.itemsDeleted": "（{count} 項目を削除）",
 	"app.content-browser.progress.itemsArchived": "（{count} 項目をアーカイブ）",
 	"app.content-browser.progress.stopping": "停止しています…",
+	"app.content-browser.progress.abort": "中止",
+	"app.content-browser.progress.aborting": "中止しています…",
 	"app.content-browser.progress.stop": "停止",
 	"app.content-browser.progress.downloading": "{filename} をダウンロードしています…",
 	"app.content-browser.progress.archiving": "{file} をアーカイブしています",
@@ -369,5 +371,5 @@
 	"app.content-browser.error.createFolderFailed": "フォルダーの作成に失敗しました",
 	"app.content-browser.error.fileNameEmpty": "ファイル名を入力してください",
 	"app.content-browser.error.createFileFailed": "ファイルの作成に失敗しました",
-	"app.content-browser.error.attachmentReadFailed": "添付ファイルを読み取れませんでした: {error}"
+	"app.content-browser.error.dragReadFailed": "{name} をドラッグ元から読み取れませんでした。{error}"
 }

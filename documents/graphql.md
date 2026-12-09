@@ -113,7 +113,7 @@ is turned off for it.
 
 | Area | What it serves |
 | --- | --- |
-| Core | content (nodes, children, search, XPath), uploads, locks, access control, versions, jobs (`jobProgress`), packages, the cluster, and the change subscriptions (`nodeChanged`, `preferenceChanged`, ...) |
+| Core | content (nodes, children, search, XPath), uploads, locks, access control, versions, jobs (`jobProgress`: deletes, archive downloads and imports, packages, workspace lifecycle, uploads to a drive), packages, the cluster, and the change subscriptions (`nodeChanged`, `preferenceChanged`, ...) |
 | BPM | process definitions, instances, tasks, incidents (`documents/bpm-*.md`) |
 | Workspaces | the workspace list and its lifecycle mutations (`documents/workspaces.md`) |
 | IdP | users, groups, roles, `me`, profile and preferences |
@@ -122,7 +122,7 @@ is turned off for it.
 | MCP | the caller's MCP connection, `mcpToolDeployments` (`documents/mcp-server.md`) |
 | GraphQL | `graphqlSchemaDeployment`: how the workspace's application schema last deployed (below) |
 | Files | `documentText`, `fileDiff`, `grepFiles`, `findFiles`, `editFile` |
-| Linked accounts, cloud files | `linkedAccounts`, `cloudStorages`, `importCloudFile`, ... (`documents/linked-accounts.md`) |
+| Linked accounts, cloud files | `linkedAccounts`, `cloudStorages`, `importCloudFile`, ... (`documents/linked-accounts.md`); uploads to a drive as jobs, `startExportCloudFile` / `startExportCloudUpload` (`documents/webtop-cloud-storage.md`) |
 
 The core schema defines the root types `Query`, `Mutation` and
 `Subscription` and the scalars `Long`, `DateTime` (ISO-8601, UTC), `Base64`

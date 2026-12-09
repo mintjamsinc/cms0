@@ -223,7 +223,11 @@ thumbnail (404 when there is none). `PUT` with `If-Match` replaces the
 content and answers 412 when the file changed elsewhere (Google ignores
 `If-Match`, so its version is compared just before writing); a multipart
 `POST` to `.../<folderId>/children` (`file` parts, `conflict` = `FAIL`,
-`REPLACE` or `RENAME`) uploads new files.
+`REPLACE` or `RENAME`) uploads new files. `If-Match: *` writes whatever
+version the file is at. Both carry the whole file in one request, so a
+reverse proxy's limit on a request body applies to them; the Webtop does not
+use them, and stages the bytes in chunks instead (`writeCloudUpload` and
+`startExportCloudUpload`, see [uploads.md](uploads.md)).
 
 The GraphQL fields behind this are part of the platform schema of every
 workspace and run as the caller; the token is the caller's, the repository
@@ -234,7 +238,13 @@ providers and whether the caller granted each), `cloudDrives`, `cloudFolder`
 embedded viewer). Writing: `createCloudFolder`, `renameCloudEntry`,
 `deleteCloudEntry`, `moveCloudEntry` (within a drive), `copyCloudEntry`
 (between drives of one provider), `importCloudFile`, `exportCloudFile`,
-`exportCloudContent`, `createCloudLink`. A call made without the grant fails
+`exportCloudContent` (text in the request itself, so above about 1 MB a
+reverse proxy at its default limit refuses it), `writeCloudUpload` (staged
+bytes over a file, on the
+condition of `ifMatch`; `CONFLICT` when it changed elsewhere),
+`createCloudLink`, and the jobs `startExportCloudFile`,
+`startExportCloudUpload` and `abortCloudUpload` (see
+`webtop-cloud-storage.md`). A call made without the grant fails
 with the error code `CONSENT_REQUIRED`, and the app opens the grant popup
 and tries again; a provider that is throttling answers `RATE_LIMITED` (one
 wait of the length it asked for is made first); an entry that is gone,
@@ -257,6 +267,48 @@ lets it through reports it as an error with that message; a Webtop app can
 then call `instance.api.connections.ensure(provider, bundle)`, which opens
 the popup when needed and resolves with whether the bundle is granted, and
 try again.
+
+### Writing to the user's drive: `startUpload`
+
+```groovy
+String jobId = Connections.startUpload('google', [
+    name: 'invoice.pdf', mimeType: 'application/pdf',
+    driveId: 'me', folderId: folderId,   // folderId null: the drive's root
+    conflict: 'rename',                  // fail, replace or rename (the default)
+    convert: false,
+], inputStream);
+```
+
+Writes the stream into a folder of the user's drive as a background job, the
+same job the Webtop's uploads to a drive use (see `webtop-cloud-storage.md`,
+*Uploads to a drive as jobs*), and returns its id at once. The script reads
+nothing back: `jobProgress(jobId)` follows the job, and on `completed` its
+`resultDetail` is the written entry as the JSON of GraphQL's `CloudEntry`;
+on `failed`, `errorMessage` says why. `abortCloudUpload(jobId)` stops it.
+
+| Option | Meaning |
+| --- | --- |
+| `name` | Required: the file's name in the drive. |
+| `mimeType` | `application/octet-stream` when left out. |
+| `driveId` | `me` (the user's own drive) when left out. |
+| `folderId` | The folder; null for the drive's root. |
+| `conflict` | For a name the folder has: `fail` fails the job, `replace` writes into the existing file, `rename` (the default) gives the new one a number. |
+| `convert` | Google: turn the file into a Google document. Not with `replace`. |
+
+The user must have granted the `files` bundle of that provider: otherwise
+`startUpload` throws `ConsentRequiredException` before anything is written.
+An unknown provider or conflict, a missing name, or `replace` with `convert`
+throws `IllegalArgumentException`.
+
+The stream is read to its end before `startUpload` returns, into a file of
+this node's temporary directory (`cloud-uploads`), so content of unknown
+length can be sent and read again when the provider asks for a fresh token;
+the caller still closes the stream. The job runs on the same node and
+deletes the file when it ends, however it ends; a job the node never ran
+because it stopped fails, and the node empties its temporary directory when
+it starts again. A large stream therefore
+holds the request while it is copied, and takes its size in the node's
+temporary directory until the job is done.
 
 ## The flow, for the record
 

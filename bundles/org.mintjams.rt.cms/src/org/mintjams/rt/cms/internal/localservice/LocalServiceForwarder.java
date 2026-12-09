@@ -29,7 +29,6 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -48,25 +47,34 @@ import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 
 import org.mintjams.jcr.cluster.ClusterTransport;
+import org.mintjams.jcr.cluster.ClusterTransport.Data;
 import org.mintjams.rt.cms.internal.CmsService;
 
 /**
  * Passes a request of a local service's session to the node of the cluster
  * that holds the session, and that node's answer back to the browser.
  *
- * <p>The request and the answer travel over the cluster's own connections
- * ({@link ClusterTransport}), which carry small messages: the bodies go in
- * pieces of {@value #PIECE_BYTES} bytes, one request each, pulled by the node
- * the browser reached. That is the pace of a download or an upload of a few
- * megabytes — what a session's occasional plain requests are — and not of a
- * stream; a WebSocket is never passed on, it is what makes a node the holder.
+ * <p>The request and the answer travel over the cluster's data connections
+ * ({@link ClusterTransport#send}), not over its control connections, which a
+ * body would hold up: the bodies go as bytes in pieces of up to
+ * {@value #PIECE_BYTES} bytes, one message each, pulled by the node the
+ * browser reached. That suits a session's occasional plain requests — an
+ * export, a download, an inserted image — and not a stream; a WebSocket is
+ * never passed on, it is what makes a node the holder.
  *
  * <pre>
- * begin  {session, method, uri, query, headers, body, length}  -> {id} | {gone} | {status, message}
- * write  {id, data, last}                                      -> {}
- * read   {id}             -> {pending} | {failed, status, message} | {status, headers, length, data, last}
- * end    {id}                                                  -> {}
+ * begin {id, session, method, uri, query, headers, body, length} -> {ok} | {gone} | {failed, status, message}
+ * write {id, seq, last} + bytes                                   -> {}
+ * read  {id, seq}  -> {pending} | {failed, status, message} | {status, headers, length, last} + bytes
+ * end   {id}                                                      -> {}
  * </pre>
+ *
+ * <p>The node the browser reached names the request ({@code id}) and numbers
+ * the pieces ({@code seq}). The data connections send a message once more on
+ * a new connection when the first one fails, and the holder may already have
+ * taken it: a {@code begin} of a request it knows, a piece it has taken and a
+ * piece it has given are then answered as the first time, so nothing is
+ * passed twice or lost. {@code end} lets the holder forget the request.
  *
  * <p>The holder checks the request as it checks its own — the service must
  * be declared, the path not denied — and relays it only for a session it
@@ -76,29 +84,34 @@ import org.mintjams.rt.cms.internal.CmsService;
  */
 public final class LocalServiceForwarder {
 
-	private static final String BEGIN = "local-service/begin";
-	private static final String WRITE = "local-service/write";
-	private static final String READ = "local-service/read";
-	private static final String END = "local-service/end";
+	/** The data messages of this type carry the requests passed to a session's holder. */
+	static final String DATA_TYPE = "local-service";
 
-	/** A piece of a body: as base64 it stays well inside one message of the cluster's connections. */
-	static final int PIECE_BYTES = 32 * 1024;
+	/** A piece of a body, as one data message. */
+	static final int PIECE_BYTES = 256 * 1024;
 	/** How long one message waits for the other node. */
-	private static final long REQUEST_TIMEOUT_MILLIS = 30000L;
-	/** How long one read waits for the service's answer before saying it is still pending. */
-	private static final long PENDING_MILLIS = 15000L;
+	private static final long MESSAGE_TIMEOUT_MILLIS = 30000L;
+	/**
+	 * How long one read waits for the service's answer before saying it is
+	 * still pending. It holds one of the data connections to the holder
+	 * meanwhile, which uploads use too, so it is short.
+	 */
+	private static final long PENDING_MILLIS = 5000L;
 	/** How many times in a row a read may be pending: five minutes. */
-	private static final int MAX_PENDING = 20;
+	private static final int MAX_PENDING = 60;
+	/** How many times a message is sent again when every data connection to the holder is in use. */
+	private static final int BUSY_RETRIES = 2;
 	/** How long a piece of the request's body waits to be taken, or to arrive. */
 	private static final long BODY_MILLIS = 20000L;
 	/** A request the other node has not touched for this long is given up. */
 	private static final long IDLE_MILLIS = 60000L;
 	private static final long SWEEP_SECONDS = 10L;
 	private static final int SWEEPS_PER_REFRESH = 3;
-	/** The requests served for other nodes at a time; each may hold one of the cluster's request threads. */
+	/** The requests served for other nodes at a time. */
 	private static final int MAX_EXCHANGES = 8;
 
 	private static final Map<String, Exchange> EXCHANGES = new ConcurrentHashMap<>();
+	private static final Object BEGIN_LOCK = new Object();
 
 	private LocalServiceForwarder() {}
 
@@ -116,8 +129,9 @@ public final class LocalServiceForwarder {
 			HttpServletResponse response) throws IOException {
 		String method = request.getMethod().toUpperCase(Locale.ROOT);
 		boolean hasBody = LocalServiceProxyServlet.hasBody(request);
+		String id = UUID.randomUUID().toString();
 
-		Map<String, Object> begin = new LinkedHashMap<>();
+		Map<String, Object> begin = header("begin", id);
 		begin.put("session", sessionKey);
 		begin.put("method", method);
 		begin.put("uri", request.getRequestURI());
@@ -128,7 +142,11 @@ public final class LocalServiceForwarder {
 
 		Map<String, Object> begun;
 		try {
-			begun = transport.request(holder, BEGIN, begin, REQUEST_TIMEOUT_MILLIS);
+			begun = call(transport, holder, begin, null).getHeader();
+		} catch (ClusterTransport.DataBusyException ex) {
+			LocalServiceProxyServlet.send(response, HttpServletResponse.SC_SERVICE_UNAVAILABLE,
+					"The node that holds this session is busy.");
+			return true;
 		} catch (IOException ex) {
 			CmsService.getLogger(LocalServiceForwarder.class).debug("Could not pass a request to cluster node '"
 					+ holder + "': " + ex.getMessage());
@@ -139,20 +157,18 @@ public final class LocalServiceForwarder {
 		if (Boolean.TRUE.equals(begun.get("gone"))) {
 			return false;
 		}
-		String id = string(begun.get("id"));
-		if (id == null) {
+		if (!Boolean.TRUE.equals(begun.get("ok"))) {
 			LocalServiceProxyServlet.send(response, intOf(begun.get("status"), HttpServletResponse.SC_BAD_GATEWAY),
 					string(begun.get("message")));
 			return true;
 		}
 
-		boolean finished = false;
 		try {
 			if (hasBody) {
 				InputStream in = request.getInputStream();
 				byte[] piece = new byte[PIECE_BYTES];
 				boolean last = false;
-				while (!last) {
+				for (int seq = 0; !last; seq++) {
 					int n = 0;
 					while (n < piece.length) {
 						int read = in.read(piece, n, piece.length - n);
@@ -162,20 +178,22 @@ public final class LocalServiceForwarder {
 						}
 						n += read;
 					}
-					Map<String, Object> write = new LinkedHashMap<>();
-					write.put("id", id);
-					write.put("data", encode(piece, n));
+					Map<String, Object> write = header("write", id);
+					write.put("seq", seq);
 					write.put("last", last);
-					transport.request(holder, WRITE, write, REQUEST_TIMEOUT_MILLIS);
+					call(transport, holder, write, Arrays.copyOf(piece, n));
 				}
 			}
 
 			boolean head = false;
 			int pending = 0;
 			OutputStream out = null;
-			for (;;) {
-				Map<String, Object> piece = transport.request(holder, READ, Map.of("id", id), REQUEST_TIMEOUT_MILLIS);
-				if (Boolean.TRUE.equals(piece.get("pending"))) {
+			for (int seq = 0;;) {
+				Map<String, Object> read = header("read", id);
+				read.put("seq", seq);
+				Data piece = call(transport, holder, read, null);
+				Map<String, Object> h = piece.getHeader();
+				if (Boolean.TRUE.equals(h.get("pending"))) {
 					if (++pending >= MAX_PENDING) {
 						LocalServiceProxyServlet.send(response, HttpServletResponse.SC_GATEWAY_TIMEOUT,
 								"The service did not answer.");
@@ -184,29 +202,29 @@ public final class LocalServiceForwarder {
 					continue;
 				}
 				pending = 0;
-				if (Boolean.TRUE.equals(piece.get("failed"))) {
-					finished = true;
-					LocalServiceProxyServlet.send(response, intOf(piece.get("status"), HttpServletResponse.SC_BAD_GATEWAY),
-							string(piece.get("message")));
+				seq++;
+				if (Boolean.TRUE.equals(h.get("failed"))) {
+					LocalServiceProxyServlet.send(response, intOf(h.get("status"), HttpServletResponse.SC_BAD_GATEWAY),
+							string(h.get("message")));
 					return true;
 				}
 				if (!head) {
 					head = true;
-					response.setStatus(intOf(piece.get("status"), HttpServletResponse.SC_BAD_GATEWAY));
-					if (piece.get("headers") instanceof List) {
-						for (Object header : (List<?>) piece.get("headers")) {
+					response.setStatus(intOf(h.get("status"), HttpServletResponse.SC_BAD_GATEWAY));
+					if (h.get("headers") instanceof List) {
+						for (Object header : (List<?>) h.get("headers")) {
 							if (header instanceof List && ((List<?>) header).size() == 2) {
 								response.addHeader(String.valueOf(((List<?>) header).get(0)),
 										String.valueOf(((List<?>) header).get(1)));
 							}
 						}
 					}
-					long length = longOf(piece.get("length"), -1L);
+					long length = longOf(h.get("length"), -1L);
 					if (length >= 0) {
 						response.setContentLengthLong(length);
 					}
 				}
-				byte[] data = decode(piece.get("data"));
+				byte[] data = piece.getBody();
 				if (data.length > 0 && !"HEAD".equals(method)) {
 					if (out == null) {
 						out = response.getOutputStream();
@@ -214,8 +232,7 @@ public final class LocalServiceForwarder {
 					out.write(data);
 					out.flush();
 				}
-				if (Boolean.TRUE.equals(piece.get("last"))) {
-					finished = true;
+				if (Boolean.TRUE.equals(h.get("last"))) {
 					return true;
 				}
 			}
@@ -231,14 +248,36 @@ public final class LocalServiceForwarder {
 					"The node that holds this session did not answer.");
 			return true;
 		} finally {
-			if (!finished) {
-				try {
-					transport.request(holder, END, Map.of("id", id), REQUEST_TIMEOUT_MILLIS);
-				} catch (IOException ignore) {
-					// The holder gives the request up by itself.
+			try {
+				transport.send(holder, DATA_TYPE, new Data(header("end", id), null), MESSAGE_TIMEOUT_MILLIS);
+			} catch (IOException ignore) {
+				// The holder gives the request up by itself.
+			}
+		}
+	}
+
+	/**
+	 * Sends one message to the holder. A message refused because every data
+	 * connection to the holder was in use was not sent, and is sent again.
+	 */
+	private static Data call(ClusterTransport transport, String holder, Map<String, Object> header, byte[] body)
+			throws IOException {
+		for (int attempt = 0;; attempt++) {
+			try {
+				return transport.send(holder, DATA_TYPE, new Data(header, body), MESSAGE_TIMEOUT_MILLIS);
+			} catch (ClusterTransport.DataBusyException ex) {
+				if (attempt >= BUSY_RETRIES) {
+					throw ex;
 				}
 			}
 		}
+	}
+
+	private static Map<String, Object> header(String op, String id) {
+		Map<String, Object> header = new LinkedHashMap<>();
+		header.put("op", op);
+		header.put("id", id);
+		return header;
 	}
 
 	// ---------------------------------------------------------------------
@@ -251,17 +290,7 @@ public final class LocalServiceForwarder {
 	 * Closing the returned handle ends both.
 	 */
 	public static AutoCloseable register(ClusterTransport transport) {
-		List<AutoCloseable> handlers = new ArrayList<>();
-		handlers.add(transport.setRequestHandler(BEGIN, (from, payload) -> begin(payload)));
-		handlers.add(transport.setRequestHandler(WRITE, (from, payload) -> exchange(payload).write(payload)));
-		handlers.add(transport.setRequestHandler(READ, (from, payload) -> exchange(payload).read()));
-		handlers.add(transport.setRequestHandler(END, (from, payload) -> {
-			Exchange exchange = EXCHANGES.get(string(payload.get("id")));
-			if (exchange != null) {
-				exchange.close();
-			}
-			return Map.of();
-		}));
+		AutoCloseable handler = transport.setDataHandler(DATA_TYPE, LocalServiceForwarder::answer);
 
 		ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(r -> {
 			Thread thread = new Thread(r, "local-service-sessions");
@@ -287,18 +316,48 @@ public final class LocalServiceForwarder {
 
 		return () -> {
 			timer.shutdownNow();
-			for (AutoCloseable handler : handlers) {
-				try {
-					handler.close();
-				} catch (Throwable ignore) {}
-			}
+			try {
+				handler.close();
+			} catch (Throwable ignore) {}
 			for (Exchange exchange : EXCHANGES.values()) {
 				exchange.close();
 			}
 		};
 	}
 
-	private static Map<String, Object> begin(Map<String, Object> payload) {
+	/** Answers a message of a request another node passed on; runs on the data connection's thread. */
+	private static Data answer(String from, Data message) throws IOException {
+		Map<String, Object> h = message.getHeader();
+		String op = string(h.get("op"));
+		String id = string(h.get("id"));
+		if (id == null) {
+			throw new IOException("The message names no request.");
+		}
+		if ("begin".equals(op)) {
+			return new Data(begin(from, id, h), null);
+		}
+		Exchange exchange = EXCHANGES.get(id);
+		if ("end".equals(op)) {
+			if (exchange != null && exchange.fFrom.equals(from)) {
+				exchange.close();
+			}
+			return new Data(Map.of(), null);
+		}
+		if (exchange == null || !exchange.fFrom.equals(from)) {
+			throw new IOException("The request is not known here (any more).");
+		}
+		exchange.fTouched = System.currentTimeMillis();
+		if ("write".equals(op)) {
+			exchange.write(intOf(h.get("seq"), -1), Boolean.TRUE.equals(h.get("last")), message.getBody());
+			return new Data(Map.of(), null);
+		}
+		if ("read".equals(op)) {
+			return exchange.read(intOf(h.get("seq"), -1));
+		}
+		throw new IOException("Unknown operation: " + op);
+	}
+
+	private static Map<String, Object> begin(String from, String id, Map<String, Object> payload) {
 		String sessionKey = string(payload.get("session"));
 		if (sessionKey == null || !LocalServiceSessions.holds(sessionKey)) {
 			return Map.of("gone", true);
@@ -307,9 +366,6 @@ public final class LocalServiceForwarder {
 				string(payload.get("query")));
 		if (target.error != 0) {
 			return failure(target.error, target.message);
-		}
-		if (EXCHANGES.size() >= MAX_EXCHANGES) {
-			return failure(HttpServletResponse.SC_SERVICE_UNAVAILABLE, "The node that holds this session is busy.");
 		}
 
 		List<List<String>> headers = new ArrayList<>();
@@ -321,29 +377,34 @@ public final class LocalServiceForwarder {
 			}
 		}
 		String method = String.valueOf(payload.get("method")).toUpperCase(Locale.ROOT);
-		Body body = Boolean.TRUE.equals(payload.get("body")) ? new Body() : null;
-		HttpRequest.Builder builder = LocalServiceProxyServlet.newRequest(target, headers);
-		if (body == null) {
-			builder.method(method, HttpRequest.BodyPublishers.noBody());
-		} else {
-			HttpRequest.BodyPublisher publisher = HttpRequest.BodyPublishers.ofInputStream(() -> body);
-			long length = longOf(payload.get("length"), -1L);
-			builder.method(method, (length > 0) ? HttpRequest.BodyPublishers.fromPublisher(publisher, length) : publisher);
-		}
 
-		Exchange exchange = new Exchange(UUID.randomUUID().toString(), target.service, method, body,
-				LocalServiceProxyServlet.CLIENT.sendAsync(builder.build(), HttpResponse.BodyHandlers.ofInputStream()));
-		EXCHANGES.put(exchange.fId, exchange);
-		return Map.of("id", exchange.fId);
-	}
+		synchronized (BEGIN_LOCK) {
+			Exchange known = EXCHANGES.get(id);
+			if (known != null) {
+				// Sent again: the request was begun already.
+				return known.fFrom.equals(from) ? Map.of("ok", true)
+						: failure(HttpServletResponse.SC_BAD_GATEWAY, "The request is not this node's.");
+			}
+			long serving = EXCHANGES.values().stream().filter(exchange -> !exchange.fDone).count();
+			if (serving >= MAX_EXCHANGES) {
+				return failure(HttpServletResponse.SC_SERVICE_UNAVAILABLE, "The node that holds this session is busy.");
+			}
 
-	private static Exchange exchange(Map<String, Object> payload) throws IOException {
-		Exchange exchange = EXCHANGES.get(string(payload.get("id")));
-		if (exchange == null) {
-			throw new IOException("The request is not known here (any more).");
+			Body body = Boolean.TRUE.equals(payload.get("body")) ? new Body() : null;
+			HttpRequest.Builder builder = LocalServiceProxyServlet.newRequest(target, headers);
+			if (body == null) {
+				builder.method(method, HttpRequest.BodyPublishers.noBody());
+			} else {
+				HttpRequest.BodyPublisher publisher = HttpRequest.BodyPublishers.ofInputStream(() -> body);
+				long length = longOf(payload.get("length"), -1L);
+				builder.method(method, (length > 0) ? HttpRequest.BodyPublishers.fromPublisher(publisher, length) : publisher);
+			}
+
+			Exchange exchange = new Exchange(id, from, target.service, method, body,
+					LocalServiceProxyServlet.CLIENT.sendAsync(builder.build(), HttpResponse.BodyHandlers.ofInputStream()));
+			EXCHANGES.put(id, exchange);
 		}
-		exchange.fTouched = System.currentTimeMillis();
-		return exchange;
+		return Map.of("ok", true);
 	}
 
 	private static Map<String, Object> failure(int status, String message) {
@@ -354,62 +415,97 @@ public final class LocalServiceForwarder {
 		return answer;
 	}
 
-	/** One request served for another node: the call to the service, and how far its answer was read. */
+	/**
+	 * One request served for another node: the call to the service, and how
+	 * far its body was taken and its answer given. Done once the answer has
+	 * been given whole (or failed); it is kept, with its last piece, until the
+	 * other node ends it, so that a piece asked for again is given again.
+	 */
 	private static final class Exchange {
 		private final String fId;
+		private final String fFrom;
 		private final LocalServices.Service fService;
 		private final String fMethod;
 		private final Body fBody;
 		private final CompletableFuture<HttpResponse<InputStream>> fResponse;
 		private volatile long fTouched = System.currentTimeMillis();
+		private volatile boolean fDone;
+		// Guarded by this.
 		private InputStream fIn;
 		private boolean fHead;
+		private int fWritten;
+		private int fGiven;
+		private Data fLastGiven;
 
-		Exchange(String id, LocalServices.Service service, String method, Body body,
+		Exchange(String id, String from, LocalServices.Service service, String method, Body body,
 				CompletableFuture<HttpResponse<InputStream>> response) {
 			fId = id;
+			fFrom = from;
 			fService = service;
 			fMethod = method;
 			fBody = body;
 			fResponse = response;
 		}
 
-		Map<String, Object> write(Map<String, Object> payload) throws IOException {
+		synchronized void write(int seq, boolean last, byte[] data) throws IOException {
 			if (fBody == null) {
 				throw new IOException("The request has no body.");
 			}
-			fBody.put(decode(payload.get("data")), Boolean.TRUE.equals(payload.get("last")));
-			return Map.of();
+			if (seq == fWritten - 1) {
+				// Sent again after its answer was lost: taken already.
+				return;
+			}
+			if (seq != fWritten) {
+				throw new IOException("A piece of the request's body is missing.");
+			}
+			fBody.put(data, last);
+			fWritten++;
 		}
 
-		synchronized Map<String, Object> read() throws IOException {
-			Map<String, Object> piece = new LinkedHashMap<>();
+		synchronized Data read(int seq) throws IOException {
+			if (seq == fGiven - 1 && fLastGiven != null) {
+				// Asked for again after the answer was lost.
+				return fLastGiven;
+			}
+			if (seq != fGiven || fDone) {
+				throw new IOException("A piece of the answer is missing.");
+			}
+			Data piece = next();
+			if (!Boolean.TRUE.equals(piece.getHeader().get("pending"))) {
+				fGiven++;
+				fLastGiven = piece;
+			}
+			return piece;
+		}
+
+		/** The next piece of the answer: its head first. */
+		private Data next() throws IOException {
+			Map<String, Object> header = new LinkedHashMap<>();
 			if (!fHead) {
 				HttpResponse<InputStream> response;
 				try {
 					response = fResponse.get(PENDING_MILLIS, TimeUnit.MILLISECONDS);
 				} catch (TimeoutException ex) {
-					return Map.of("pending", true);
+					return new Data(Map.of("pending", true), null);
 				} catch (InterruptedException ex) {
 					Thread.currentThread().interrupt();
 					close();
 					throw new IOException("Interrupted.");
 				} catch (ExecutionException | RuntimeException ex) {
-					close();
+					finish();
 					LocalServiceProxyServlet.Failure failure = LocalServiceProxyServlet.Failure.of(fService,
 							(ex.getCause() == null) ? ex : ex.getCause());
-					return failure(failure.status, failure.message);
+					return new Data(failure(failure.status, failure.message), null);
 				}
 				fHead = true;
 				fIn = response.body();
-				piece.put("status", response.statusCode());
-				piece.put("headers", LocalServiceProxyServlet.responseHeaders(response));
-				piece.put("length", response.headers().firstValueAsLong("Content-Length").orElse(-1L));
+				header.put("status", response.statusCode());
+				header.put("headers", LocalServiceProxyServlet.responseHeaders(response));
+				header.put("length", response.headers().firstValueAsLong("Content-Length").orElse(-1L));
 				if ("HEAD".equals(fMethod)) {
-					piece.put("data", "");
-					piece.put("last", true);
-					close();
-					return piece;
+					header.put("last", true);
+					finish();
+					return new Data(header, null);
 				}
 			}
 
@@ -431,16 +527,16 @@ public final class LocalServiceForwarder {
 				close();
 				throw ex;
 			}
-			piece.put("data", encode(data, n));
-			piece.put("last", last);
+			header.put("last", last);
 			if (last) {
-				close();
+				finish();
 			}
-			return piece;
+			return new Data(header, (n == data.length) ? data : Arrays.copyOf(data, n));
 		}
 
-		void close() {
-			EXCHANGES.remove(fId, this);
+		/** Lets go of the service's request and answer; the exchange stays known. */
+		void finish() {
+			fDone = true;
 			fResponse.cancel(true);
 			if (fBody != null) {
 				fBody.close();
@@ -451,6 +547,11 @@ public final class LocalServiceForwarder {
 					response.body().close();
 				} catch (IOException ignore) {}
 			});
+		}
+
+		void close() {
+			EXCHANGES.remove(fId, this);
+			finish();
 		}
 	}
 
@@ -535,21 +636,6 @@ public final class LocalServiceForwarder {
 	// ---------------------------------------------------------------------
 	// Values of a message
 	// ---------------------------------------------------------------------
-
-	private static String encode(byte[] data, int length) {
-		return Base64.getEncoder().encodeToString((length == data.length) ? data : Arrays.copyOf(data, length));
-	}
-
-	private static byte[] decode(Object data) throws IOException {
-		if (data == null) {
-			return new byte[0];
-		}
-		try {
-			return Base64.getDecoder().decode(String.valueOf(data));
-		} catch (IllegalArgumentException ex) {
-			throw new IOException("A piece of a body could not be read.");
-		}
-	}
 
 	private static String string(Object value) {
 		return (value == null) ? null : String.valueOf(value);

@@ -141,17 +141,64 @@ attachment opens in a new tab, where the browser shows what it can (an image, a
 PDF, a text) and downloads the rest; an attached HTML file is never run on this
 origin.
 
-An attachment can also be **dragged into a Content Browser window**, onto the
-file list or onto a folder row, of the repository or of a drive. The Content
-Browser reads the file from the Mail app's attachment URL and uploads it the
-way it uploads a file from the PC, so an existing file of the same name asks
-before it is replaced, and a versioned file is checked out and in as usual.
+An attachment can also be **dragged out to be saved**: onto a Content Browser
+window (the file list or a folder row, of the repository or of a drive) or
+onto the Desktop (its background or a folder icon). The drag is a save drag
+(see `webtop-save-as.md`, *Save drags*), and the server makes the copy: it
+reads the attachment out of the stored message and writes it, so its bytes
+never pass through the browser.
 
-Either way the copy is made by the browser with the caller's own session: the
-attachment is read from the message through the app's attachment script, so the
-repository's access control decides where it can be saved. Nothing changes in
-the mail itself. The original message (`.eml`) is a download link beside the
+| Dropped on | What the server does |
+| --- | --- |
+| A folder of the repository, or the Desktop | `saveMailAttachment` writes the file into that folder, streamed from the message. |
+| A folder of a drive | `exportMailAttachment` starts a background job that sends the file to the drive (see `webtop-cloud-storage.md`, *Uploads to a drive as jobs*); the progress shows the bytes sent, and stopping it stops the job. |
+
+The place it is dropped on asks about a name it already has, as for any save
+drag: overwriting a file of the repository replaces its content and keeps the
+file (version history, lock, access control), a checked-in file is checked
+out first, and a file locked by someone else refuses it; on a drive,
+overwriting replaces the drive's file. A receiver that does not take the
+server's way (an older Content Browser) gets the attachment from the app's
+attachment script instead.
+
+Every copy is made with the caller's own session and linked account: the
+message must be one of the caller's, and the repository's access control (or
+the drive's) decides where it can be saved. Nothing changes in the mail
+itself. The original message (`.eml`) is a download link beside the
 attachments.
+
+### Saving an attachment from a script or a form
+
+The two mutations of the Mail schema (`/etc/graphql/webtop/mail`) can be
+called by anything that has a message id and an attachment's `index` (as
+`mailMessage(id).attachments` gives them), a Tasks form for instance, with
+`host.graphql`:
+
+```graphql
+mutation {
+  saveMailAttachment(id: "/home/users/…/mail/messages/…/INBOX/….eml", index: 0,
+    path: "/content/inbox", name: "invoice.pdf", overwrite: false)    # the file's path
+  exportMailAttachment(id: "…", index: 0, provider: "google", driveId: "me",
+    folderId: null, conflict: "rename")                               # a job id
+}
+```
+
+| Argument | Meaning |
+| --- | --- |
+| `id`, `index` | The message and the attachment. A message that is not the caller's is refused. |
+| `path` | `saveMailAttachment`: the folder, which must exist. |
+| `name` | The file name; the attachment's own name when left out. |
+| `overwrite` | `saveMailAttachment`: replace the content of a file of that name (it keeps its node). Without it, a name the folder has is refused. A checked-in file, or one locked by someone else, is refused either way. |
+| `provider`, `driveId`, `folderId` | `exportMailAttachment`: the drive and its folder (`folderId` null: the drive's root). |
+| `convert`, `conflict` | `exportMailAttachment`: as for the platform's cloud exports. `conflict` is `fail`, `replace` or `rename` (the default). |
+
+`exportMailAttachment` answers once the attachment is read out of the
+message into a temporary file of the node; follow the job with
+`jobProgress(jobId)`, whose final event carries the drive's entry as
+`resultDetail`. A drive the user has not granted is refused with
+`consent_required…` before the attachment is copied. In a Tasks form, hand the
+attachment to the user with `host.startSaveDrag` and a `saveTo` that calls
+these (see `bpm-task-forms.md`, *Drag to save*).
 
 ## Messages that are broken
 
@@ -303,3 +350,7 @@ saving anything.
 - The Webtop build copies `attachment.groovy` next to the app
   (`webtop/rollup.config.js`); `scripts/build-bundled-packages.mjs` puts the
   app into the `jp.mintjams.mail` package, which every workspace installs.
+- `jp.mintjams.mail` 1.1.0 and later drag attachments out as save drags, which
+  only platforms from 0.7.0 on take (the Content Browser's and the Desktop's
+  drops, the scripts' `Connections.startUpload`), so the package requires
+  that platform.

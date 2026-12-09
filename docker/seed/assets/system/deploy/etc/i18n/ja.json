@@ -42,6 +42,7 @@
 	"webtop.progress.preparing": "準備しています…",
 	"webtop.progress.stopping": "停止しています…",
 	"webtop.progress.stop": "停止",
+	"webtop.desktop.dragReadFailed": "{name} をドラッグ元から読み取れませんでした。{error}",
 	"webtop.delete.itemsProgress": "{processed} / {total} 項目",
 	"webtop.delete.itemsDeleted": "（{count} 項目を削除）",
 	"webtop.delete.confirmTitle": "削除の確認",

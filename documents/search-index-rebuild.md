@@ -109,8 +109,9 @@ dispatch makes it durable:
   anyway, so no action is needed.
 
 Progress, abort and re-run work from any node: state lives in content,
-and aborting a job running elsewhere marks it ABORTING for that node's
-worker to observe (about every 5 seconds).
+and aborting a job running elsewhere marks it ABORTING and passes the
+abort to that node; when it cannot be passed, the node's worker sees the
+status within about 5 seconds.
 
 ## Authorization
 

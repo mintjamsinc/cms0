@@ -7,7 +7,7 @@
 format: cms-package
 formatVersion: 1
 id: jp.mintjams.games.minesweeper
-version: 1.0.0
+version: 1.0.1
 title: Minesweeper
 description: Minesweeper, played alone, against the computer, or with another user of the Webtop, clearing one board together or against each other. Invitations are sent as chat messages.
 vendor:

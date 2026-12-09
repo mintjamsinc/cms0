@@ -76,7 +76,7 @@ import org.snakeyaml.engine.v2.api.LoadSettings;
  *     - /admin
  *     - /metrics
  *   callbackUrl: http://127.0.0.1:8080   # optional: how the service reaches the CMS
- *   sessionParameter: WOPISrc      # optional: the query parameter that names a session
+ *   sessionParameter: doc          # optional: the query parameter that names a session
  *   process:                       # optional: the CMS runs the service itself
  *     files: /usr/lib/editor       # a folder of the system workspace, copied to each node
  *     prepare: [bash, launch.sh, prepare]   # run once in the copy, after copying
@@ -606,9 +606,8 @@ public final class LocalServices {
 
 		/**
 		 * How the service reaches the CMS (scheme://host[:port], no trailing
-		 * slash), for a service that calls back (a WOPI client fetching and
-		 * saving documents); null when not configured, in which case the CMS's
-		 * own loopback address is used.
+		 * slash), for a service that calls back; null when not configured, in
+		 * which case the CMS's own loopback address is used.
 		 */
 		public String getCallbackUrl() {
 			return fCallbackUrl;

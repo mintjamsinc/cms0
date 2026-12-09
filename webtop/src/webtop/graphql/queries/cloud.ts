@@ -171,6 +171,39 @@ export const CLOUD_MUTATIONS = {
       }
     }
   `,
+  START_EXPORT_FILE: `
+    mutation StartExportCloudFile($provider: String!, $path: String!, $driveId: String, $folderId: String, $name: String, $convert: Boolean, $conflict: CloudConflict) {
+      startExportCloudFile(provider: $provider, path: $path, driveId: $driveId, folderId: $folderId, name: $name, convert: $convert, conflict: $conflict) {
+        jobId
+        status
+        itemsTotal
+      }
+    }
+  `,
+  START_EXPORT_UPLOAD: `
+    mutation StartExportCloudUpload($provider: String!, $uploadId: String!, $driveId: String, $folderId: String, $name: String!, $mimeType: String!, $convert: Boolean, $conflict: CloudConflict) {
+      startExportCloudUpload(provider: $provider, uploadId: $uploadId, driveId: $driveId, folderId: $folderId, name: $name, mimeType: $mimeType, convert: $convert, conflict: $conflict) {
+        jobId
+        status
+        itemsTotal
+      }
+    }
+  `,
+  WRITE_UPLOAD: `
+    mutation WriteCloudUpload($provider: String!, $driveId: String, $id: String!, $uploadId: String!, $mimeType: String, $ifMatch: String!) {
+      writeCloudUpload(provider: $provider, driveId: $driveId, id: $id, uploadId: $uploadId, mimeType: $mimeType, ifMatch: $ifMatch) {
+        ${CLOUD_ENTRY_FIELDS}
+      }
+    }
+  `,
+  ABORT_UPLOAD: `
+    mutation AbortCloudUpload($jobId: String!) {
+      abortCloudUpload(jobId: $jobId) {
+        jobId
+        status
+      }
+    }
+  `,
   CREATE_LINK: `
     mutation CreateCloudLink($provider: String!, $driveId: String, $id: String!, $folder: String!, $name: String, $conflict: CloudConflict) {
       createCloudLink(provider: $provider, driveId: $driveId, id: $id, folder: $folder, name: $name, conflict: $conflict) {

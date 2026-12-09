@@ -696,7 +696,16 @@ HTTP port, and nothing on these connections goes through a servlet.
 - **One connection per direction.** A node writes only to the connections it
   opened and reads only from the ones it accepted (an answer to a request goes
   back on the connection the request came in on). A broken connection is
-  reopened with exponential back-off.
+  reopened with exponential back-off (1 to 30 seconds), and the replicated
+  table is sent whole again on the new one.
+- **A silent connection is taken for broken.** A connection that carries
+  nothing for 15 seconds carries a hello, so it is never quiet for long. One
+  that a node receives nothing on for 60 seconds is closed, and so is that
+  node's own connection the other way, which is then reopened: when the
+  network between two nodes breaks without closing anything, TCP itself
+  notices only after many minutes, and until then requests to the other node
+  would wait their full time and frames would vanish. The log says it once
+  per connection ("sent nothing for 60 seconds").
 - **Signed, not encrypted.** Every frame carries an HMAC-SHA256 made with a
   key derived from `cluster-secret.key` (see *Identity files*), over the
   frame's kind, id and body; the body names the sender and the time it was
@@ -717,7 +726,57 @@ Four things travel on the connections:
 | wake-up | After a commit that wrote a journal marker: "read this workspace's journal now" (see *Lag* above). Wake-ups for the same workspace that pile up while one is being sent go out as one. |
 | signal | A notification that is not a repository write (below). |
 | table write | A change of the replicated table (below). |
-| request / answer | A synchronous call to one node, used to forward subscription changes (below) and to pass a request of a local service's session to the node that holds it ([local-services.md](local-services.md#sessions-in-a-cluster)). A node answers up to 16 requests at a time. |
+| request / answer | A synchronous call to one node, used to forward subscription changes (below), to pass the abort of a job to the node that runs it, and to read another node's logs. A node answers up to 16 requests at a time. |
+
+#### Data connections
+
+A frame carries at most 64 KB of JSON, and everything shares one connection
+that drops what it cannot send in time — right for the frames above, wrong
+for a file's bytes. Those go over separate **data connections** to the same
+cluster port. They carry the chunks of an upload that reached another node
+than the one staging it (see [uploads.md](uploads.md)), and the requests of
+a local service's session passed to the node that holds it
+([local-services.md](local-services.md#sessions-in-a-cluster)).
+
+- **Same port, same key.** A data connection says what it is with its first
+  four bytes, where a control connection starts with a frame's length. Its
+  messages are signed with a key derived from the same `cluster-secret.key`:
+  every message (header and body) carries an HMAC-SHA256, the receiver reads
+  the whole message before checking it and drops the connection when it does
+  not match (logged once per sender). The header names the sender and the
+  time, held to the same 30 seconds; an answer echoes its request's nonce.
+  Not encrypted, like the rest of the port.
+- **One message at a time.** The node that needs something opens the
+  connection, sends one message — a header and up to 1 MiB of bytes — and
+  reads the answer on the same connection. Nothing waits behind someone
+  else's large body, and nothing is queued or dropped: a write waits for the
+  network.
+- **Four per node.** A node keeps up to four data connections open to each
+  other node and uses them again. A caller that finds all four in use waits
+  up to 5 seconds and is then told to try again (an upload's browser sends
+  that chunk again), which is also what bounds the traffic between two nodes.
+  A connection unused for 60 seconds is closed; TCP keepalive is on. A node
+  accepts at most 64 data connections from the others together.
+- **A failed connection is replaced once.** A connection used again may have
+  been closed by the other side while it was idle; the message is then sent
+  once more on a new connection. When that fails too, the call fails. A
+  connection can also fail after the other node took the message and before
+  its answer arrived, so a message may be handled twice; what is sent this
+  way is made so that the second time changes nothing (an upload's chunk goes
+  to its offset, an append without one and the pieces of a passed-on request
+  carry names). A call that has waited its full time for an answer is not
+  sent again.
+- **Opened when needed.** There is nothing to reconnect: every call takes an
+  open connection or opens one, so a connection lost — to an idle close, a
+  restart of the other node, a broken network — is simply not used again.
+- **A stopped node is told apart.** The heartbeat decides who runs. A call to
+  a node gone from it is refused at once, and the connections to a node that
+  leaves it are closed, failing the calls that wait on them. A node that has
+  started again since its connections were opened (another start time in the
+  heartbeat) is treated the same way: what it held in memory or on its local
+  disk is gone. A node that cannot be reached while the control connection
+  to it is down too is taken to be stopped before the heartbeat notices,
+  which takes up to a few minutes.
 
 #### Signals
 
@@ -979,7 +1038,13 @@ them default to, off the shared storage.
   and the MIME index. The framework property
   `org.mintjams.jcr.repository.tmpdir` can redirect it (e.g. to a tmpfs).
   The CMS layer obtains the directory from the repository descriptor
-  `repository.tmp.path`, so everything follows automatically.
+  `repository.tmp.path`, so everything follows automatically. A browser's
+  upload in progress is staged here (`tmp/uploads`) by the node that opened
+  it, which the upload id names; a request for it that reaches another node
+  is passed to that one over the data connections, and the uploads a node
+  holds are lost when it stops — the browser is told and sends the file
+  again (see [uploads.md](uploads.md#in-a-cluster)). Its limits are counted
+  per node, so this disk needs room for them.
 - **`node.lock`** — held while the node runs; a second process given the
   same node-local directory (two nodes pointed at one directory, or the
   directory on shared storage) is refused at start.
@@ -1307,11 +1372,13 @@ state lives in content (`/var/jobs/...`), so progress is visible from
 every node. The lifecycle is cluster-safe:
 
 - **Abort works from any node.** When the abort request lands on a node
-  that is not executing the job, the job is marked ABORTING in content;
-  the executing worker polls the persisted status (about every 5
-  seconds) and stops, and a job still queued elsewhere is finalised at
-  pickup. A job is never marked aborted while the work actually
-  continues.
+  that is not executing the job, the job is marked ABORTING in content,
+  and the abort is passed to the executing node over the cluster
+  connections, which stops the worker at its next safe point. When it
+  cannot be passed (the node does not answer within 5 seconds), the
+  worker still sees the persisted status, which it reads about every 5
+  seconds. A job still queued elsewhere is finalised at pickup. A job is
+  never marked aborted while the work actually continues.
 - **A restarted node finalises its own dead jobs.** Queues and workers
   are in-memory, so jobs that were QUEUED or RUNNING when a node went
   down can never resume; at startup the node finalises exactly the jobs

@@ -25,6 +25,7 @@ package org.mintjams.rt.cms.internal.job;
 import java.io.Closeable;
 import java.io.IOException;
 import java.util.Calendar;
+import java.util.Collections;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.PriorityBlockingQueue;
@@ -37,6 +38,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import javax.jcr.Node;
 import javax.jcr.Session;
 
+import org.mintjams.jcr.cluster.ClusterTransport;
 import org.mintjams.rt.cms.internal.CmsService;
 
 /**
@@ -49,6 +51,14 @@ import org.mintjams.rt.cms.internal.CmsService;
  * the executor and the in-memory abort flag.
  */
 public class JobManager implements Closeable {
+
+	/** The request another cluster node sends to stop a job running here. */
+	static final String ABORT_REQUEST = "cms.jobs.abort";
+	/**
+	 * How long a forwarded abort is waited for: no longer than the running
+	 * job takes to read its persisted status on its own.
+	 */
+	private static final long ABORT_FORWARD_TIMEOUT_MILLIS = DefaultJobContext.STATUS_CHECK_INTERVAL_MILLIS;
 
 	private final ThreadPoolExecutor fExecutor;
 	private final Map<String, AtomicBoolean> fAbortFlags = new ConcurrentHashMap<>();
@@ -111,6 +121,43 @@ public class JobManager implements Closeable {
 
 	public boolean isRunning(String jobId) {
 		return fAbortFlags.containsKey(jobId);
+	}
+
+	/**
+	 * Lets the other nodes of the cluster stop a job running on this node at
+	 * once, rather than when the job next reads its persisted status. Closing
+	 * the returned handle removes the handler.
+	 */
+	public static AutoCloseable registerClusterHandler(ClusterTransport transport) {
+		return transport.setRequestHandler(ABORT_REQUEST, (fromNodeId, payload) -> {
+			Object jobId = payload.get("jobId");
+			CmsService service = CmsService.getDefault();
+			JobManager manager = (service == null) ? null : CmsService.getJobManager();
+			boolean signalled = (jobId instanceof String && manager != null) && manager.abort((String) jobId);
+			return Collections.singletonMap("signalled", signalled);
+		});
+	}
+
+	/**
+	 * Passes an abort to the cluster node the job runs on. The caller has
+	 * already marked the job ABORTING, which that node sees in time anyway:
+	 * this only saves the wait. {@code false} when the abort could not be
+	 * passed, or the job no longer runs there.
+	 */
+	public static boolean forwardAbort(String nodeId, String jobId) {
+		ClusterTransport transport = CmsService.getClusterTransport();
+		if (transport == null || nodeId == null || nodeId.equals(transport.getNodeId())) {
+			return false;
+		}
+		try {
+			Map<String, Object> answer = transport.request(nodeId, ABORT_REQUEST,
+					Collections.singletonMap("jobId", jobId), ABORT_FORWARD_TIMEOUT_MILLIS);
+			return Boolean.TRUE.equals(answer.get("signalled"));
+		} catch (IOException | RuntimeException ex) {
+			CmsService.getLogger(JobManager.class).info("The abort of job " + jobId + " could not be passed to"
+					+ " cluster node '" + nodeId + "'; it stops when it reads its status: " + ex.getMessage());
+			return false;
+		}
 	}
 
 	@Override

@@ -40,6 +40,7 @@ import javax.script.ScriptException;
 import org.mintjams.rt.cms.internal.CmsService;
 import org.mintjams.rt.cms.internal.connections.cloud.CloudProvider;
 import org.mintjams.rt.cms.internal.graphql.resolver.AppResolverException;
+import org.mintjams.rt.cms.internal.upload.UploadException;
 import org.mintjams.script.ConsentRequiredException;
 
 import graphql.GraphQLError;
@@ -112,6 +113,9 @@ final class GraphQLExceptionHandler implements DataFetcherExceptionHandler {
 		Map<String, Object> extensions = new LinkedHashMap<>();
 		extensions.put("code", code);
 		extensions.put("reason", reason);
+		if (exception instanceof UploadException) {
+			extensions.putAll(((UploadException) exception).getExtensions());
+		}
 		if (DEV_ERRORS) {
 			extensions.put("exceptionType", exception.getClass().getName());
 			extensions.put("stackTrace", stackTraceOf(exception));
@@ -151,6 +155,11 @@ final class GraphQLExceptionHandler implements DataFetcherExceptionHandler {
 	}
 
 	private static String classify(Throwable exception) {
+		// An upload refused for a reason the browser acts on (send again, wait,
+		// start over): its own code.
+		if (exception instanceof UploadException) {
+			return ((UploadException) exception).getCode();
+		}
 		if (exception instanceof IllegalArgumentException) {
 			return "BAD_REQUEST";
 		}

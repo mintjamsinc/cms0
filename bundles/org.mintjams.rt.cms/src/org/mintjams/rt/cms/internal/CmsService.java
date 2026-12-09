@@ -88,6 +88,7 @@ import org.mintjams.rt.cms.internal.security.ServiceUserAuthenticator;
 import org.mintjams.rt.cms.internal.security.auth.saml2.Saml2Authenticator;
 import org.mintjams.rt.cms.internal.security.auth.saml2.Saml2PrincipalProvider;
 import org.mintjams.rt.cms.internal.security.auth.saml2.Saml2ServiceProvider;
+import org.mintjams.rt.cms.internal.upload.Uploads;
 import org.mintjams.rt.cms.internal.web.ClusterSessionStore;
 import org.mintjams.rt.cms.internal.web.GraphQLStreamHandler;
 import org.mintjams.rt.cms.internal.web.RepositoryServletsProvider;
@@ -288,7 +289,11 @@ public class CmsService {
 			fCloser.add(GraphQLStreamHandler.registerClusterHandler(fClusterTransport));
 			fCloser.add(LogTools.registerClusterHandler(fClusterTransport));
 			fCloser.add(LocalServiceForwarder.register(fClusterTransport));
+			fCloser.add(JobManager.registerClusterHandler(fClusterTransport));
 		}
+		// The upload staging of this node; in a cluster it answers the other
+		// nodes for the uploads it owns.
+		fCloser.register(Uploads.open(fClusterTransport));
 
 		fConfig = new CmsConfiguration();
 		fJobManager = fCloser.register(new JobManager(fConfig.getJobManagerWorkers()));

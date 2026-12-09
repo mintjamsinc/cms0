@@ -18,7 +18,7 @@
  * ({@link isRateLimited}): try again a little later.
  */
 
-import { GraphQLClient, GraphQLError } from '../graphql/client.js';
+import { GraphQLClient, isGraphQLError } from '../graphql/client.js';
 import { CLOUD_QUERIES, CLOUD_MUTATIONS } from '../graphql/queries/cloud.js';
 import type {
   CloudConflict,
@@ -30,6 +30,8 @@ import type {
   CloudOrder,
   CloudQuery,
   CloudStorage,
+  JobProgressEvent,
+  JobRef,
 } from '../graphql/types.js';
 
 export const CLOUD_FILES_BUNDLE = 'files';
@@ -244,6 +246,98 @@ export class CloudServiceGraphQL {
     return data.exportCloudContent;
   }
 
+  /**
+   * `exportFile` as a background job: returns the job at once. Follow it with
+   * `waitForJob` (`job-watch.ts`); on `completed`, `cloudEntryOfJob` gives the
+   * written entry; on `failed`, `errorMessage` says why (`isConsentRequired`
+   * tells an account that has to be linked). `conflict` applies to a file; a
+   * folder is always written as a new folder.
+   */
+  async startExportFile(
+    provider: string,
+    path: string,
+    options: {
+      driveId?: string | null;
+      folderId?: string | null;
+      name?: string | null;
+      convert?: boolean;
+      conflict?: CloudConflict;
+    } = {}
+  ): Promise<JobRef> {
+    const data = await this.#client.mutation<{ startExportCloudFile: JobRef }>(CLOUD_MUTATIONS.START_EXPORT_FILE, {
+      provider,
+      path,
+      driveId: options.driveId ?? MY_DRIVE,
+      folderId: options.folderId ?? null,
+      name: options.name ?? null,
+      convert: options.convert ?? false,
+      conflict: options.conflict ?? 'RENAME',
+    });
+    return data.startExportCloudFile;
+  }
+
+  /**
+   * Sends bytes staged with `initiateMultipartUpload` / `appendMultipartUploadChunk`
+   * to a drive as a file of the name and type, as a background job reported
+   * like `startExportFile`'s. The staged bytes are discarded when the job ends.
+   */
+  async startExportUpload(
+    provider: string,
+    uploadId: string,
+    name: string,
+    mimeType: string,
+    options: {
+      driveId?: string | null;
+      folderId?: string | null;
+      convert?: boolean;
+      conflict?: CloudConflict;
+    } = {}
+  ): Promise<JobRef> {
+    const data = await this.#client.mutation<{ startExportCloudUpload: JobRef }>(CLOUD_MUTATIONS.START_EXPORT_UPLOAD, {
+      provider,
+      uploadId,
+      driveId: options.driveId ?? MY_DRIVE,
+      folderId: options.folderId ?? null,
+      name,
+      mimeType,
+      convert: options.convert ?? false,
+      conflict: options.conflict ?? 'RENAME',
+    });
+    return data.startExportCloudUpload;
+  }
+
+  /**
+   * Replaces the content of a drive's file with bytes staged with
+   * `initiateMultipartUpload` / `appendMultipartUploadData`, if the file's
+   * etag is still `ifMatch` (`'*'`: whatever it is). A file changed elsewhere
+   * is refused with the error code `CONFLICT` and nothing is written. The
+   * staged bytes are discarded however it ends.
+   */
+  async writeUpload(
+    provider: string,
+    driveId: string,
+    id: string,
+    uploadId: string,
+    ifMatch: string,
+    mimeType?: string | null
+  ): Promise<CloudEntry> {
+    const data = await this.#client.mutation<{ writeCloudUpload: CloudEntry }>(CLOUD_MUTATIONS.WRITE_UPLOAD, {
+      provider,
+      driveId,
+      id,
+      uploadId,
+      mimeType: mimeType || null,
+      ifMatch,
+    });
+    return data.writeCloudUpload;
+  }
+
+  /** Stops a job of `startExportFile` or `startExportUpload`; returns its status. */
+  async abortExport(jobId: string): Promise<JobRef> {
+    const data = await this.#client.mutation<{ abortCloudUpload: JobRef }>(CLOUD_MUTATIONS.ABORT_UPLOAD, { jobId });
+    return data.abortCloudUpload;
+  }
+
   /** Writes a reference to a cloud file into a folder of the workspace. */
   async createLink(
     provider: string,
@@ -263,9 +357,19 @@ export class CloudServiceGraphQL {
   }
 }
 
+/** The entry a completed cloud upload job wrote (its `resultDetail`), or null. */
+export function cloudEntryOfJob(event: JobProgressEvent): CloudEntry | null {
+  if (event.status !== 'completed' || !event.resultDetail) return null;
+  try {
+    return JSON.parse(event.resultDetail) as CloudEntry;
+  } catch {
+    return null;
+  }
+}
+
 /** Whether an error says the user has to link the account or grant the files bundle first. */
 export function isConsentRequired(error: unknown): boolean {
-  if (error instanceof GraphQLError) {
+  if (isGraphQLError(error)) {
     return error.code === 'CONSENT_REQUIRED';
   }
   const message = error instanceof Error ? error.message : String(error ?? '');
@@ -274,5 +378,5 @@ export function isConsentRequired(error: unknown): boolean {
 
 /** Whether an error says the provider is throttling: try again a little later. */
 export function isRateLimited(error: unknown): boolean {
-  return error instanceof GraphQLError && error.code === 'RATE_LIMITED';
+  return isGraphQLError(error) && error.code === 'RATE_LIMITED';
 }

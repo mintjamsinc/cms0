@@ -1049,8 +1049,8 @@ await (await fetch('/bin/mcp.cgi/web', {
 
 Every credential of the flow travels in the encrypted envelope of
 `org.mintjams.rt.cms.internal.security.auth.SealedTokens`. The envelope is
-shared with the other values the server seals (a document session's access
-token, the state of an account link, a paging cursor) and has no lifetime of
+shared with the other values the server seals (the state of an
+account link, a paging cursor) and has no lifetime of
 its own: the lifetimes above are the MCP server's alone.
 
 Preferences reads and changes the connection through the workspace's GraphQL

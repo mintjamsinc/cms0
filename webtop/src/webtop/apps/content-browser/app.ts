@@ -1,11 +1,12 @@
 import { ApplicationInstance } from "../../services/webtop-service.js";
-import { type Node, type JobStatus, type ContentLengthEvent, type CloudEntry, type CloudLink, type CloudStorage, type CloudOrder, type CloudQuery, type CloudKind, type CloudFacet, CLOUD_LINK_MIME_TYPE } from "../../graphql/types.js";
+import { type Node, type JobStatus, type ContentLengthEvent, type CloudEntry, type CloudLink, type CloudStorage, type CloudOrder, type CloudQuery, type CloudKind, type CloudFacet, CLOUD_LINK_MIME_TYPE, isFolderNode } from "../../graphql/types.js";
 import { isCloudPath, parseCloudPath, cloudPath, cloudProviderPath, CLOUD_MY_DRIVE, type CloudLocation } from "../../lib/cloud-location.js";
 import { opensAtProvider, type FileRef } from "../../lib/file-handle.js";
 import { CloudSource, cloudLocationText, type CloudContentItem, type CloudCrumbs, type CloudItemInfo, type CloudLabels } from "./sources/cloud-source.js";
 import { RepositorySource } from "./sources/repository-source.js";
 import { isConsentRequired } from "../../services/cloud-service-graphql.js";
-import { GraphQLError } from "../../graphql/client.js";
+import { readSaveDrag, isSaveDrag, clearSaveDrag, saveDropAllowedAt, writeSaveDrop, uploadBlobToCloud, SaveSourceError, type SaveDrag, type SaveTarget } from "../../lib/save-drop.js";
+import { isGraphQLError } from "../../graphql/client.js";
 import { deleteContentItems, type DeleteJobHandle, type DeleteJobProgress } from "../../services/content-delete.js";
 import { downloadContentAsZip, importContentArchive, type ArchiveJobHandle, type ArchiveJobProgress, type ImportArchiveProgress } from "../../services/content-archive.js";
 import { IdpServiceGraphQL } from "../../services/idp-service-graphql.js";
@@ -138,6 +139,21 @@ const cloudSearchFolderCache = new Map<string, Promise<CloudCrumbs>>();
  * server could not determine it).
  */
 type FolderSizeState = null | 'pending' | { size: number | null; fileCount: number | null };
+
+/**
+ * The progress overlay of an upload, a paste or a copy running in this
+ * window. Abort sets `isCanceled`, which the flow checks between steps and
+ * hands to what it waits on (the chunk sender, a cloud job); an error stays
+ * shown on the overlay until Close.
+ */
+interface UploadMonitor {
+	id: number;
+	isCanceled: boolean;
+	errorMessage: string;
+	target: { currentFile: string; progressPercent: number };
+	cancel(): void;
+}
+let uploadMonitorSeq = 0;
 
 interface ContentItem extends InspectorTarget {
 	exists: boolean;
@@ -505,20 +521,6 @@ function compileFullTextSearch(input: string): { predicate: string | null; error
 // within a few frames.
 const NAV_SPINNER_DELAY_MS = 300;
 
-/**
- * Drag type of an attachment dragged out of the Mail app: a list of
- * `{ url, name, mimeType }`. The file is read from its URL (the Mail app's
- * attachment script in the system workspace, this origin) and uploaded like a
- * file from the PC, so conflicts and versioned files are handled the same way.
- */
-const MAIL_ATTACHMENT_DRAG_TYPE = 'application/x-webtop-mail-attachment';
-
-interface MailAttachmentDrag {
-	url: string;
-	name: string;
-	mimeType?: string;
-}
-
 export const App = {
 	data() {
 		return {
@@ -548,7 +550,7 @@ export const App = {
 			_navSpinnerTimer: null as number | null,
 			sortColumn: 'name' as string,
 			sortDirection: 'asc' as 'asc' | 'desc',
-			uploadMonitor: null as any,
+			uploadMonitor: null as UploadMonitor | null,
 			messageListener: null,
 			// Reactive Localization snapshot (effective locale + IANA time
 			// zone). Date displays read this and repaint on
@@ -1739,7 +1741,9 @@ export const App = {
 		 */
 		async load(path: string, skipStack: boolean = false, options: { crumbs?: CloudCrumbs | null } = {}) {
 			const vm = this;
-			vm.errorMessage = '';
+			// The note above the list belongs to the folder it was given in: it
+			// goes with another folder, and stays while this one is listed again.
+			if (path !== vm.currentPath) vm.errorMessage = '';
 			vm.loadError = '';
 			vm.currentFolderDeleted = false;
 			vm.cloudCursor = null;
@@ -1848,7 +1852,6 @@ export const App = {
 				}
 			} catch (error: any) {
 				const message = error?.message || String(error) || vm.t('app.content-browser.error.fetchFailed', undefined, 'Failed to fetch data');
-				vm.errorMessage = message;
 				// Surface the failure inline in the (now empty) list area; the
 				// old overlay that used to show it is gone.
 				vm.loadError = message;
@@ -1867,7 +1870,10 @@ export const App = {
 			}
 
 			if (redirect && vm._navSeq === seq) {
+				// The note that says why stays on the folder shown instead.
+				const note = vm.errorMessage;
 				await vm.load(redirect, true);
+				if (note && !vm.errorMessage) vm.errorMessage = note;
 				return;
 			}
 
@@ -2445,7 +2451,7 @@ export const App = {
 					vm.errorMessage = vm.t('app.content-browser.cloud.consentDeclined', undefined, 'The account was not allowed, so the repository is shown instead.');
 					return '/content';
 				}
-				if (error instanceof GraphQLError && error.code === 'NOT_FOUND') {
+				if (isGraphQLError(error) && error.code === 'NOT_FOUND') {
 					// Gone (deleted, or the user is no longer a member): the listing above.
 					vm.errorMessage = vm.t('app.content-browser.cloud.gone', { name: vm.cloudProviderLabel(location.provider) }, 'This folder is no longer available on {name}.');
 					return source.parentPathOf(location, crumbs) || '/content';
@@ -2721,21 +2727,17 @@ export const App = {
 			const vm = this;
 			const cloud = vm.instance?.api.cloud;
 			if (!cloud) return;
-			vm.errorMessage = '';
-			vm.uploadMonitor = {
-				isCanceled: false,
-				target: { currentFile: '', progressPercent: 0 },
-				cancel() { this.isCanceled = true; },
-			};
+			const monitor = vm._beginUploadMonitor();
+			if (!monitor) return;
 			const errors: string[] = [];
 			let copied = 0;
 			try {
 				let done = 0;
 				for (const item of items) {
 					const info = item.cloud;
-					if (vm.uploadMonitor?.isCanceled || !info || !info.id) break;
-					vm.uploadMonitor.target.currentFile = item.name;
-					vm.uploadMonitor.target.progressPercent = Math.round((done / items.length) * 100);
+					if (monitor.isCanceled || !info || !info.id) break;
+					monitor.target.currentFile = item.name;
+					monitor.target.progressPercent = Math.round((done / items.length) * 100);
 					try {
 						if (asLink) {
 							await cloud.createLink(info.provider, info.id, folder, { driveId: info.driveId });
@@ -2748,12 +2750,13 @@ export const App = {
 					}
 					done++;
 				}
-				if (vm.uploadMonitor) vm.uploadMonitor.target.progressPercent = 100;
+				monitor.target.progressPercent = 100;
 				if (folder === vm.currentPath) {
 					await vm.load(vm.currentPath, true);
 				}
 			} finally {
-				vm.uploadMonitor = null;
+				// What failed is told in the cloud message below.
+				vm._endUploadMonitor(monitor);
 			}
 			if (errors.length) {
 				vm.showCloudMessage(vm.t('app.content-browser.cloud.copyToRepositoryTitle', undefined, 'Copy to repository'),
@@ -2767,19 +2770,15 @@ export const App = {
 			const vm = this;
 			const cloud = vm.instance?.api.cloud;
 			if (!cloud || !items.length) return;
-			vm.errorMessage = '';
-			vm.uploadMonitor = {
-				isCanceled: false,
-				target: { currentFile: '', progressPercent: 0 },
-				cancel() { this.isCanceled = true; },
-			};
+			const monitor = vm._beginUploadMonitor();
+			if (!monitor) return;
 			const errors: string[] = [];
 			try {
 				let done = 0;
 				for (const item of items) {
-					if (vm.uploadMonitor?.isCanceled) break;
-					vm.uploadMonitor.target.currentFile = item.name;
-					vm.uploadMonitor.target.progressPercent = Math.round((done / items.length) * 100);
+					if (monitor.isCanceled) break;
+					monitor.target.currentFile = item.name;
+					monitor.target.progressPercent = Math.round((done / items.length) * 100);
 					try {
 						const entry = await cloud.exportFile(provider, item.path, { driveId: folder.driveId || CLOUD_MY_DRIVE, folderId: folder.id });
 						(vm._cloudSource as CloudSource | null)?.notePut(entry, { provider, driveId: folder.driveId, id: folder.id });
@@ -2789,7 +2788,7 @@ export const App = {
 					done++;
 				}
 			} finally {
-				vm.uploadMonitor = null;
+				vm._endUploadMonitor(monitor);
 			}
 			// Done quietly, like an upload; only what failed is told.
 			if (errors.length) {
@@ -3063,22 +3062,24 @@ export const App = {
 		onForbiddenDragOver(event: DragEvent) {
 			if (event.dataTransfer) event.dataTransfer.dropEffect = 'none';
 		},
-		// Center pane: accept internal drags, mail attachments, save-as chips, and
-		// OS file uploads.
+		// Center pane: accept internal drags, save drags (save-as chips, mail
+		// attachments, any app's files), and OS file uploads.
 		onDragOver(event: DragEvent) {
 			if (!event.dataTransfer) return;
 			event.dataTransfer.dropEffect = this._dropEffectFor(event, this.currentPath);
 		},
 		/**
 		 * The cursor for a drag over a location (the folder being browsed, or a
-		 * folder row): an attachment, a save chip and files from the PC copy in
-		 * anywhere but the listings above the drives; the browser's own items
+		 * folder row): a save drag copies in where its sender allows, files from
+		 * the PC anywhere but the listings above the drives; the browser's own items
 		 * follow the drop plan.
 		 */
 		_dropEffectFor(event: DragEvent, destPath: string): 'none' | 'copy' | 'move' {
 			const virtual = !!parseCloudPath(destPath)?.virtual;
-			if (this._hasMailAttachmentDrag(event)) {
-				return virtual ? 'none' : 'copy';
+			const save = readSaveDrag(event);
+			if (save) {
+				const target = this._saveTargetOf(destPath);
+				return target && saveDropAllowedAt(save, target) ? 'copy' : 'none';
 			}
 			if (this._hasInternalDragData(event)) {
 				const parentData = (() => { try { return (window.parent as any).__webtopDragData; } catch (_) { return null; } })();
@@ -3088,10 +3089,6 @@ export const App = {
 					return virtual ? 'none' : (event.ctrlKey ? 'copy' : 'move');
 				}
 				return this._dropEffectOf(this._dropPlan(items, destPath, event.ctrlKey, parentData.sourceFolderPath), event.ctrlKey);
-			}
-			const types = event.dataTransfer ? Array.from(event.dataTransfer.types) : [];
-			if (types.includes('application/x-webtop-save')) {
-				return this._saveChipAllowedAt(destPath) ? 'copy' : 'none';
 			}
 			// OS file upload
 			return virtual ? 'none' : 'copy';
@@ -3131,23 +3128,16 @@ export const App = {
 		async _performUpload(files: { file: File; path: string }[]) {
 			const vm = this;
 			if (!files || files.length === 0) return;
-			vm.errorMessage = '';
-			vm.uploadMonitor = {
-				isCanceled: false,
-				target: { currentFile: '', progressPercent: 0 },
-				cancel() { this.isCanceled = true; },
-			};
+			const monitor = vm._beginUploadMonitor();
+			if (!monitor) return;
+			let failure = '';
 			try {
-				await vm.uploadFiles(files);
+				await vm.uploadFiles(files, monitor);
 				await vm.load(vm.currentPath);
 			} catch (error: any) {
-				if (!vm.uploadMonitor?.isCanceled) {
-					vm.errorMessage = error?.message || String(error) || vm.t('app.content-browser.error.uploadFailed', undefined, 'Upload failed');
-				}
+				failure = error?.message || String(error) || vm.t('app.content-browser.error.uploadFailed', undefined, 'Upload failed');
 			} finally {
-				if (!vm.errorMessage) {
-					vm.uploadMonitor = null;
-				}
+				vm._endUploadMonitor(monitor, failure);
 			}
 		},
 		async onDrop(event: DragEvent) {
@@ -3155,19 +3145,21 @@ export const App = {
 		},
 		/**
 		 * A drop on a location: the folder being browsed (the background) or a
-		 * folder row. Mail attachments, the browser's own items, a save chip and
-		 * files from the PC, in that order of recognition; each goes to the
-		 * repository or to cloud storage as the location says.
+		 * folder row. A save drag (an editor's chip, a mail attachment, any
+		 * app's files), the browser's own items and files from the PC, in that
+		 * order of recognition; each goes to the repository or to cloud storage
+		 * as the location says.
 		 */
 		async _dropAt(event: DragEvent, destPath: string) {
 			const vm = this;
 			vm.errorMessage = '';
 			if (parseCloudPath(destPath)?.virtual) return;
 
-			// Attachments dragged out of the Mail app → copied into the folder
-			const mailAttachments = vm._getMailAttachmentDrag(event);
-			if (mailAttachments) {
-				await vm.saveMailAttachments(mailAttachments, destPath);
+			// A file to save: a save chip, a form's file, a mail attachment.
+			// Read and started at once, while the drag data is still there.
+			const save = readSaveDrag(event);
+			if (save) {
+				await vm._saveDropAt(save, destPath);
 				return;
 			}
 
@@ -3179,26 +3171,6 @@ export const App = {
 				return;
 			}
 
-			// A save chip from an editor
-			const saveData = event.dataTransfer?.getData('application/x-webtop-save');
-			if (saveData) {
-				if (!vm._saveChipAllowedAt(destPath)) return;
-				try {
-					const { name, mimeType, content, saveAsToken, convert } = JSON.parse(saveData);
-					await vm.saveDroppedContent(name, mimeType, content, saveAsToken, destPath, convert);
-					if (destPath === vm.currentPath) {
-						await vm.load(vm.currentPath, true, { crumbs: vm.cloudCrumbs });
-					}
-				} catch (error: any) {
-					vm.errorMessage = error?.message || vm.t('app.content-browser.error.saveFailed', undefined, 'Save failed');
-				} finally {
-					// The chip's drag data is the source's to clear on dragend; a
-					// source gone by then (its dialog closed) leaves it, so it goes here too.
-					try { if ((window.parent as any).__webtopDragData?.save) (window.parent as any).__webtopDragData = null; } catch (_) { /* cross-origin safety */ }
-				}
-				return;
-			}
-
 			// Files from the PC: the entries keep folders; a browser without
 			// them (or a synthetic drop) hands over flat files.
 			const itemList = event.dataTransfer?.items;
@@ -3206,42 +3178,36 @@ export const App = {
 			const flat = Array.from(event.dataTransfer?.files || []);
 			if (entries.length === 0 && flat.length === 0) return;
 
-			vm.uploadMonitor = {
-				isCanceled: false,
-				target: { currentFile: '', progressPercent: 0 },
-				cancel() { this.isCanceled = true; },
-			};
+			const monitor = vm._beginUploadMonitor();
+			if (!monitor) return;
+			let failure = '';
 			try {
 				const files: { file: File; path: string }[] = [];
 				if (entries.length) {
 					for (const entry of entries) {
-						await vm.collectEntry(entry, '', files);
+						await vm.collectEntry(entry, '', files, monitor);
 					}
 				} else {
 					for (const f of flat) files.push({ file: f, path: f.name });
 				}
 				if (isCloudPath(destPath)) {
-					await vm.uploadToCloud(files, destPath);
+					await vm.uploadToCloud(files, destPath, monitor);
 				} else {
 					// The repository upload writes below the folder being browsed; a
 					// folder row is a sub-folder of it.
 					const dir = destPath === vm.currentPath ? '' : destPath.substring(vm.currentPath.length).replace(/^\/+/, '');
-					await vm.uploadFiles(dir ? files.map(f => ({ file: f.file, path: `${dir}/${f.path}` })) : files);
+					await vm.uploadFiles(dir ? files.map(f => ({ file: f.file, path: `${dir}/${f.path}` })) : files, monitor);
 				}
 				await vm.load(vm.currentPath, true, { crumbs: vm.cloudCrumbs });
 			} catch (error: any) {
-				if (!vm.uploadMonitor?.isCanceled) {
-					vm.errorMessage = error?.message || String(error) || vm.t('app.content-browser.error.uploadFailed', undefined, 'Upload failed');
-				}
+				failure = error?.message || String(error) || vm.t('app.content-browser.error.uploadFailed', undefined, 'Upload failed');
 			} finally {
-				if (!vm.errorMessage) {
-					vm.uploadMonitor = null;
-				}
+				vm._endUploadMonitor(monitor, failure);
 			}
 		},
-		async collectEntry(entry: any, prefix: string, out: { file: File; path: string }[]) {
+		async collectEntry(entry: any, prefix: string, out: { file: File; path: string }[], monitor: UploadMonitor) {
 			const vm = this;
-			if (vm.uploadMonitor?.isCanceled) return;
+			if (monitor.isCanceled) return;
 
 			const full = prefix ? `${prefix}/${entry.name}` : entry.name;
 			if (entry.isFile) {
@@ -3254,7 +3220,7 @@ export const App = {
 					const read = () => reader.readEntries(async (ents: any[]) => {
 						if (!ents.length) { resolve(); return; }
 						for (const e of ents) {
-							await vm.collectEntry(e, full, out);
+							await vm.collectEntry(e, full, out, monitor);
 						}
 						read();
 					}, reject);
@@ -3262,20 +3228,19 @@ export const App = {
 				});
 			}
 		},
-		async uploadFiles(files: { file: File; path: string }[]) {
+		async uploadFiles(files: { file: File; path: string }[], monitor: UploadMonitor) {
 			const vm = this;
 			const contentService = vm.instance.api.content;
 			let overwriteAll = false;
 			let skipAll = false;
 			vm.skipAllCheckout = false;
-			const chunkSize = 524288; // 512KB chunks (Base64 encoded ~700KB)
 
 			for (const info of files) {
-				if (vm.uploadMonitor?.isCanceled) break;
+				if (monitor.isCanceled) break;
 
 				// Update current file display
-				vm.uploadMonitor.target.currentFile = info.path;
-				vm.uploadMonitor.target.progressPercent = 0;
+				monitor.target.currentFile = info.path;
+				monitor.target.progressPercent = 0;
 
 				const parts = info.path.split('/');
 				const filename = parts.pop() as string;
@@ -3293,7 +3258,7 @@ export const App = {
 					let action = overwriteAll ? 'overwrite' : skipAll ? 'skip' : await vm.askConflict();
 					if (action === 'overwriteAll') { overwriteAll = true; action = 'overwrite'; }
 					if (action === 'skipAll') { skipAll = true; action = 'skip'; }
-					if (action === 'cancel') { vm.uploadMonitor.cancel(); break; }
+					if (action === 'cancel') { monitor.cancel(); break; }
 					if (action === 'skip') { continue; }
 				}
 
@@ -3327,28 +3292,14 @@ export const App = {
 
 				try {
 					const file = info.file;
-					const totalSize = file.size;
-					let offset = 0;
+					const appended = await contentService.appendMultipartUploadData(uploadId, file, {
+						onProgress: (sent, total) => {
+							monitor.target.progressPercent = total > 0 ? Math.min(100, Math.floor((sent / total) * 100)) : 100;
+						},
+						isCanceled: () => monitor.isCanceled,
+					});
 
-					while (offset < totalSize && !vm.uploadMonitor?.isCanceled) {
-						const blob = file.slice(offset, offset + chunkSize);
-						const encoded = await new Promise<string>((resolve) => {
-							const reader = new FileReader();
-							reader.onloadend = (e) => {
-								const result = (e.target as FileReader).result as string;
-								resolve(result.substring(result.indexOf(';base64,') + 8));
-							};
-							reader.readAsDataURL(blob);
-						});
-
-						await contentService.appendMultipartUploadChunk(uploadId, encoded);
-						offset += chunkSize;
-
-						// Update progress
-						vm.uploadMonitor.target.progressPercent = Math.min(100, Math.floor((offset / totalSize) * 100));
-					}
-
-					if (vm.uploadMonitor?.isCanceled) {
+					if (!appended || monitor.isCanceled) {
 						await contentService.abortMultipartUpload(uploadId);
 						break;
 					}
@@ -3377,75 +3328,67 @@ export const App = {
 			}
 		},
 		/**
-		 * Writes a save chip's content as a new file of a folder: the folder
-		 * being browsed, or the folder row it was dropped on. In cloud storage
-		 * the content goes to the drive (with `convert`, Google turns it into a
-		 * native document), and the source app is told the cloud location.
+		 * Saves what a save drag carries into a folder: the folder being
+		 * browsed, a folder row, or a drive's folder. `save` is read in the
+		 * drop event and this starts writing before anything is awaited
+		 * (a sender may make its file only when it is dropped).
 		 */
-		async saveDroppedContent(name: string, mimeType: string, content: string, saveAsToken?: string, folderPath?: string, convert?: string | null) {
+		async _saveDropAt(save: SaveDrag, destPath: string) {
 			const vm = this;
-			const contentService = vm.instance.api.content;
-			const folder = folderPath || vm.currentPath;
-
-			if (isCloudPath(folder)) {
-				const location = parseCloudPath(folder) as CloudLocation;
-				const cloud = vm.instance.api.cloud;
-				const entry = await cloud.exportContent(location.provider, name, mimeType, content, {
-					driveId: location.driveId, folderId: location.id, convert: !!convert,
-				});
-				(vm._cloudSource as CloudSource | null)?.notePut(entry, location);
-				if (saveAsToken) {
-					const channel = new BroadcastChannel('webtop-save-as');
-					channel.postMessage({
-						type: 'save-as-complete',
-						path: cloudPath(entry.provider, entry.driveId, entry.id),
-						name: entry.name,
-						mimeType: entry.mimeType || mimeType,
-						saveAsToken,
-						cloud: { provider: entry.provider, driveId: entry.driveId, id: entry.id, etag: entry.etag, webUrl: entry.webUrl, contentUrl: entry.contentUrl },
-					});
-					channel.close();
-				}
+			const target = vm._saveTargetOf(destPath) as SaveTarget | null;
+			if (!target || !saveDropAllowedAt(save, target) || vm.currentFolderDeleted || !save.items.length) {
+				clearSaveDrag();
 				return;
 			}
-
-			// Check if file already exists
-			const destPath = childPath(folder, name);
-			const existingNode = await contentService.getNode(destPath);
-			if (existingNode) {
-				// Set temporary uploadMonitor so conflict dialog can render
-				vm.uploadMonitor = { isCanceled: false, target: { currentFile: name, progressPercent: 0 }, cancel() { this.isCanceled = true; } };
-				const action = await vm.askConflict();
-				vm.uploadMonitor = null;
-				if (action === 'skip' || action === 'skipAll' || action === 'cancel') return;
+			const monitor = vm._beginUploadMonitor(save.items[0].name);
+			if (!monitor) {
+				clearSaveDrag();
+				return;
 			}
-
-			// Multipart upload. The payload (e.g. a memo with embedded images)
-			// can run to megabytes, so it goes up in chunks.
-			const uploadInfo = await contentService.initiateMultipartUpload();
-			const uploadId = uploadInfo.uploadId;
+			const writing = writeSaveDrop(save, target, {
+				content: vm.instance.api.content,
+				cloud: vm.instance.api.cloud,
+				eventHub: vm.instance.api.eventHub,
+				monitor,
+				askConflict: () => vm.askConflict(),
+				askCheckout: (name: string, baseVersionName: string) => vm.askCheckout(name, baseVersionName),
+			});
+			// Taken: the sender's drag data is not needed any more (a sender gone by dragend leaves it).
+			clearSaveDrag();
+			let failure = '';
 			try {
-				await contentService.appendMultipartUploadData(uploadId, content);
-				await contentService.completeMultipartUpload(
-					uploadId, folder, name, mimeType, existingNode ? true : false
-				);
-
-				// Notify source app of saved path via BroadcastChannel
-				if (saveAsToken) {
-					const channel = new BroadcastChannel('webtop-save-as');
-					channel.postMessage({
-						type: 'save-as-complete',
-						path: destPath,
-						name: name,
-						mimeType: mimeType,
-						saveAsToken: saveAsToken,
-					});
-					channel.close();
+				const saved = await writing;
+				if (target.kind === 'cloud') {
+					const location = parseCloudPath(destPath) as CloudLocation;
+					for (const entry of saved) {
+						if (entry.cloud) (vm._cloudSource as CloudSource | null)?.notePut(entry.cloud, location);
+					}
 				}
-			} catch (error) {
-				try { await contentService.abortMultipartUpload(uploadId); } catch { /* ignore */ }
-				throw error;
+				if (destPath === vm.currentPath) {
+					await vm.load(vm.currentPath, true, { crumbs: vm.cloudCrumbs });
+				}
+			} catch (error: any) {
+				failure = (error instanceof SaveSourceError) ?
+					vm.t('app.content-browser.error.dragReadFailed', { name: error.itemName, error: error.detail }, '{name} could not be read from where it was dragged. {error}') :
+					error?.message || String(error) || vm.t('app.content-browser.error.saveFailed', undefined, 'Save failed');
+			} finally {
+				vm._endUploadMonitor(monitor, failure);
 			}
+		},
+		/** Where a save drag lands for a location; null for the listings above the drives. */
+		_saveTargetOf(destPath: string): SaveTarget | null {
+			const location = parseCloudPath(destPath);
+			if (!location) return { kind: 'repository', path: destPath };
+			if (location.virtual || !location.driveId) return null;
+			// The folder being browsed is listed: a taken name is asked about first.
+			const listed = destPath === this.currentPath ? (this.items as ContentItem[]) : null;
+			return {
+				kind: 'cloud',
+				provider: location.provider,
+				driveId: location.driveId,
+				folderId: location.id,
+				hasName: listed ? (name: string) => listed.some(i => !i.isCollection && i.name === name) : undefined,
+			};
 		},
 		async ensureFolder(path: string) {
 			const vm = this;
@@ -3470,10 +3413,43 @@ export const App = {
 				vm.conflictDialog.resolve = resolve;
 			});
 		},
+		/**
+		 * Opens the upload overlay for a flow and answers its monitor, or null
+		 * while another flow's is shown (the overlay covers the window, so
+		 * only a shortcut or a drop from elsewhere gets here then). The flow
+		 * keeps this monitor and ends with {@link _endUploadMonitor}: it never
+		 * reads `uploadMonitor`, which Close or a later flow may change.
+		 */
+		_beginUploadMonitor(currentFile = ''): UploadMonitor | null {
+			if (this.uploadMonitor) return null;
+			this.uploadMonitor = {
+				id: ++uploadMonitorSeq,
+				isCanceled: false,
+				errorMessage: '',
+				target: { currentFile, progressPercent: 0 },
+				cancel() { this.isCanceled = true; },
+			};
+			// The reactive one, so what the flow changes is shown.
+			return this.uploadMonitor;
+		},
+		/**
+		 * Ends a flow's overlay. An error (not one of an aborted flow) keeps it
+		 * up, saying so, until Close; otherwise it goes — only if it is still
+		 * this flow's.
+		 */
+		_endUploadMonitor(monitor: UploadMonitor, error?: string) {
+			if (error && !monitor.isCanceled && !monitor.errorMessage) monitor.errorMessage = error;
+			if (monitor.errorMessage) return;
+			if (this.uploadMonitor?.id === monitor.id) this.uploadMonitor = null;
+		},
+		/** The overlay's Abort: the flow stops at its next step, and so does what it is waiting on. */
+		abortUpload() {
+			this.uploadMonitor?.cancel();
+		},
+		/** The overlay's Close, after an error. */
 		async closeUpload() {
-			const hadError = !!this.errorMessage;
+			const hadError = !!this.uploadMonitor?.errorMessage;
 			this.uploadMonitor = null;
-			this.errorMessage = '';
 			// Reload to clear stale items after an error
 			if (hadError) {
 				await this.load(this.currentPath);
@@ -3527,6 +3503,28 @@ export const App = {
 				frame.src = url;
 			}
 		},
+		/**
+		 * Copies a file onto the file of the same name in `destPath`: the
+		 * existing file keeps its node (versions, lock, ACL, properties) and
+		 * takes the new content. A checked-in file is asked about first, as an
+		 * upload asks.
+		 */
+		async _copyOntoFile(sourcePath: string, destPath: string, existing: Node) {
+			const vm = this;
+			const contentService = vm.instance.api.content;
+			let checkinAfter = false;
+			if (existing.isVersionable && !existing.isCheckedOut) {
+				if (vm.skipAllCheckout) return;
+				const action = await vm.askCheckout(existing.name, existing.baseVersionName || '');
+				if (action === 'skip') return;
+				if (action === 'skipAll') { vm.skipAllCheckout = true; return; }
+				checkinAfter = action === 'checkoutCheckin';
+				await contentService.checkout(existing.path);
+			}
+			await contentService.copyNode(sourcePath, destPath, undefined, { overwrite: true });
+			if (checkinAfter) await contentService.checkin(existing.path);
+		},
+
 		// Checkout dialog for versioned file uploads
 		async askCheckout(fileName: string, baseVersionName: string): Promise<string> {
 			const vm = this;
@@ -4210,42 +4208,45 @@ export const App = {
 					break;
 			}
 		},
+		/**
+		 * Runs one step on each item in turn, up to the first that fails, and
+		 * lists the folder again either way, so the items done before a failure
+		 * show their new state. The failure is shown above the list, named
+		 * after its item when there were several.
+		 */
+		async _applyToItems(items: ContentItem[], step: (item: ContentItem) => Promise<unknown>, failed: string) {
+			const vm = this;
+			if (items.length === 0) return;
+			vm.errorMessage = '';
+			let failure = '';
+			for (const item of items) {
+				try {
+					await step(item);
+				} catch (error: any) {
+					const message = error?.message || failed;
+					failure = items.length > 1 ? `${item.name}: ${message}` : message;
+					break;
+				}
+			}
+			await vm.load(vm.currentPath);
+			if (failure) vm.errorMessage = failure;
+		},
+		/** Takes the note above the list away. */
+		dismissError() {
+			this.errorMessage = '';
+		},
 		// Locks the items: a file always deep (its content is in jcr:content,
 		// which a shallow lock would leave writable), a folder deep only when
 		// `folderDeep` asks for its contents to be locked as well.
 		async lockItems(items: ContentItem[], folderDeep: boolean) {
-			const vm = this;
-			if (items.length === 0) return;
-
-			vm.errorMessage = '';
-
-			try {
-				const contentService = vm.instance.api.content;
-				for (const item of items) {
-					await contentService.lockNode(item.path, { isDeep: item.isCollection ? folderDeep : true });
-				}
-				// Reload the current directory to reflect the changes
-				await vm.load(vm.currentPath);
-			} catch (error: any) {
-				vm.errorMessage = error?.message || vm.t('app.content-browser.error.lockFailed', undefined, 'Failed to lock');
-			}
+			const contentService = this.instance.api.content;
+			await this._applyToItems(items, item => contentService.lockNode(item.path, { isDeep: item.isCollection ? folderDeep : true }),
+				this.t('app.content-browser.error.lockFailed', undefined, 'Failed to lock'));
 		},
 		async unlockItems(items: ContentItem[]) {
-			const vm = this;
-			if (items.length === 0) return;
-
-			vm.errorMessage = '';
-
-			try {
-				const contentService = vm.instance.api.content;
-				for (const item of items) {
-					await contentService.unlockNode(item.path);
-				}
-				// Reload the current directory to reflect the changes
-				await vm.load(vm.currentPath);
-			} catch (error: any) {
-				vm.errorMessage = error?.message || vm.t('app.content-browser.error.unlockFailed', undefined, 'Failed to unlock');
-			}
+			const contentService = this.instance.api.content;
+			await this._applyToItems(items, item => contentService.unlockNode(item.path),
+				this.t('app.content-browser.error.unlockFailed', undefined, 'Failed to unlock'));
 		},
 		// =====================================================================
 		// Clipboard operations (copy / cut / paste)
@@ -4316,7 +4317,9 @@ export const App = {
 			if (crossing) {
 				const plan = vm._dropPlan(items, vm.currentPath, mode === 'copy', (cb as any).sourceFolderPath ?? null);
 				if (!plan || (mode === 'cut' && plan !== 'cloud-move')) {
-					vm.errorMessage = vm.t('app.content-browser.cloud.pasteUnavailable', undefined, 'These items cannot be pasted here.');
+					// Said on the overlay: nothing else in this window shows a message.
+					const refused = vm._beginUploadMonitor();
+					if (refused) vm._endUploadMonitor(refused, vm.t('app.content-browser.cloud.pasteUnavailable', undefined, 'These items cannot be pasted here.'));
 					return;
 				}
 				try { (window.parent as any).__webtopDragData = { items, sourceFolderPath: (cb as any).sourceFolderPath ?? null }; } catch (_) { /* cross-origin safety */ }
@@ -4325,21 +4328,20 @@ export const App = {
 				return;
 			}
 
-			// Set up uploadMonitor so the conflict dialog can be shown
-			vm.uploadMonitor = {
-				isCanceled: false,
-				target: { currentFile: '', progressPercent: 0 },
-				cancel() { this.isCanceled = true; },
-			};
+			// The overlay, which the conflict dialog is shown over
+			const monitor = vm._beginUploadMonitor();
+			if (!monitor) return;
 
 			let overwriteAll = false;
 			let skipAll = false;
+			vm.skipAllCheckout = false;
+			let failure = '';
 
 			try {
 				for (const item of items) {
-					if (vm.uploadMonitor.isCanceled) break;
-					vm.uploadMonitor.target.currentFile = item.name;
-					vm.uploadMonitor.target.progressPercent = 0;
+					if (monitor.isCanceled) break;
+					monitor.target.currentFile = item.name;
+					monitor.target.progressPercent = 0;
 
 					const destPath = vm.currentPath;
 					const sourceParent = parentPathOf(item.path);
@@ -4347,7 +4349,7 @@ export const App = {
 					// Prevent pasting into itself or a descendant (for move)
 					if (mode === 'cut') {
 						if (destPath === item.path || destPath.startsWith(item.path + '/')) {
-							vm.errorMessage = `Cannot move "${item.name}" into itself`;
+							failure = `Cannot move "${item.name}" into itself`;
 							continue;
 						}
 						// Skip if source parent is the same as dest (no-op move)
@@ -4369,9 +4371,15 @@ export const App = {
 						let action = overwriteAll ? 'overwrite' : skipAll ? 'skip' : await vm.askConflict();
 						if (action === 'overwriteAll') { overwriteAll = true; action = 'overwrite'; }
 						if (action === 'skipAll') { skipAll = true; action = 'skip'; }
-						if (action === 'cancel') { vm.uploadMonitor.cancel(); break; }
+						if (action === 'cancel') { monitor.cancel(); break; }
 						if (action === 'skip') continue;
-						// Overwrite: delete existing first
+						// Overwrite: a file copied onto a file keeps the existing
+						// node (versions, lock, ACL) and takes the new content;
+						// anything else replaces the existing item.
+						if (mode === 'copy' && !item.isCollection && !isFolderNode(existing)) {
+							await vm._copyOntoFile(item.path, destPath, existing);
+							continue;
+						}
 						await contentService.deleteNode(targetNodePath);
 					}
 
@@ -4389,13 +4397,9 @@ export const App = {
 
 				await vm.load(vm.currentPath);
 			} catch (error: any) {
-				if (!vm.uploadMonitor?.isCanceled) {
-					vm.errorMessage = error?.message || String(error) || vm.t('app.content-browser.error.pasteFailed', undefined, 'Paste failed');
-				}
+				failure = error?.message || String(error) || vm.t('app.content-browser.error.pasteFailed', undefined, 'Paste failed');
 			} finally {
-				if (!vm.errorMessage) {
-					vm.uploadMonitor = null;
-				}
+				vm._endUploadMonitor(monitor, failure);
 			}
 		},
 		// =====================================================================
@@ -4519,81 +4523,11 @@ export const App = {
 		_hasInternalDragData(event: DragEvent): boolean {
 			if (event.dataTransfer?.types.includes('application/x-webtop-files')) return true;
 			// Cross-iframe: check parent window drag data. Other apps park their
-			// own payloads there too (mailAttachments), so only `items` counts.
+			// own payloads there too (save), so only `items` counts.
 			try {
 				if (Array.isArray((window.parent as any).__webtopDragData?.items)) return true;
 			} catch (_) { /* cross-origin safety */ }
 			return false;
-		},
-		// ── Attachments dragged out of the Mail app ──────────────────────────
-		_hasMailAttachmentDrag(event: DragEvent): boolean {
-			if (event.dataTransfer?.types.includes(MAIL_ATTACHMENT_DRAG_TYPE)) return true;
-			try {
-				if (Array.isArray((window.parent as any).__webtopDragData?.mailAttachments)) return true;
-			} catch (_) { /* cross-origin safety */ }
-			return false;
-		},
-		_getMailAttachmentDrag(event: DragEvent): MailAttachmentDrag[] | null {
-			const raw = event.dataTransfer?.getData(MAIL_ATTACHMENT_DRAG_TYPE);
-			if (raw) {
-				try {
-					const list = JSON.parse(raw);
-					if (Array.isArray(list) && list.length) return list;
-				} catch (_) { /* not ours */ }
-			}
-			try {
-				const list = (window.parent as any).__webtopDragData?.mailAttachments;
-				if (Array.isArray(list) && list.length) return list;
-			} catch (_) { /* cross-origin safety */ }
-			return null;
-		},
-		/**
-		 * Reads each attachment from its URL and uploads it into `destPath` (the
-		 * folder being browsed, a folder row below it, or a cloud folder),
-		 * through the same path as files from the PC.
-		 */
-		async saveMailAttachments(list: MailAttachmentDrag[], destPath: string) {
-			const vm = this;
-			if (vm.currentFolderDeleted) return;
-			const cloudDest = isCloudPath(destPath);
-			const dir = cloudDest || destPath === vm.currentPath ? '' : destPath.substring(vm.currentPath.length).replace(/^\/+/, '');
-			vm.errorMessage = '';
-			vm.uploadMonitor = {
-				isCanceled: false,
-				target: { currentFile: '', progressPercent: 0 },
-				cancel() { this.isCanceled = true; },
-			};
-			const files: { file: File; path: string }[] = [];
-			try {
-				for (const a of list) {
-					const name = (a.name || '').replace(/[\\/\u0000-\u001F\u007F]/g, '_').trim() || 'attachment';
-					vm.uploadMonitor.target.currentFile = name;
-					const response = await fetch(a.url, { credentials: 'same-origin' });
-					if (!response.ok) throw new Error(`HTTP ${response.status}`);
-					const blob = await response.blob();
-					files.push({
-						file: new File([blob], name, { type: a.mimeType || blob.type || 'application/octet-stream' }),
-						path: dir ? `${dir}/${name}` : name,
-					});
-				}
-			} catch (error: any) {
-				vm.errorMessage = vm.t('app.content-browser.error.attachmentReadFailed', { error: error?.message || String(error) }, 'The attachment could not be read: {error}');
-				return;
-			}
-			if (cloudDest) {
-				try {
-					await vm.uploadToCloud(files, destPath);
-					await vm.load(vm.currentPath, true, { crumbs: vm.cloudCrumbs });
-				} catch (error: any) {
-					if (!vm.uploadMonitor?.isCanceled) {
-						vm.errorMessage = error?.message || String(error) || vm.t('app.content-browser.error.uploadFailed', undefined, 'Upload failed');
-					}
-				} finally {
-					if (!vm.errorMessage) vm.uploadMonitor = null;
-				}
-				return;
-			}
-			await vm._performUpload(files);
 		},
 		/**
 		 * Check if the current drag should be forbidden for the given destination.
@@ -4682,19 +4616,6 @@ export const App = {
 			if (plan === 'repository' || plan === 'cloud-move') return isCopy ? 'copy' : 'move';
 			return 'copy';
 		},
-		/** Whether a save chip ('application/x-webtop-save') may land on a location: its formats name where they may go. */
-		_saveChipAllowedAt(destPath: string): boolean {
-			const location = parseCloudPath(destPath);
-			if (location?.virtual) return false;
-			try {
-				const save = (window.parent as any).__webtopDragData?.save;
-				if (save && Array.isArray(save.targets)) {
-					const target = location ? `cloud:${location.provider}` : 'repository';
-					return save.targets.includes(target);
-				}
-			} catch (_) { /* cross-origin safety */ }
-			return true;
-		},
 		_isDragForbidden(event: DragEvent, destPath?: string): boolean {
 			try {
 				const parentData = (window.parent as any).__webtopDragData;
@@ -4728,8 +4649,7 @@ export const App = {
 			// the current folder and overwrite the cursor. OS files are the
 			// exception: they still go into the folder being browsed.
 			const dest = this._dropDestOf(item);
-			const types = event.dataTransfer ? Array.from(event.dataTransfer.types) : [];
-			const isOsFiles = !this._hasMailAttachmentDrag(event) && !this._hasInternalDragData(event) && !types.includes('application/x-webtop-save');
+			const isOsFiles = !isSaveDrag(event) && !this._hasInternalDragData(event);
 			if (isOsFiles && !item.cloud) return;
 			event.stopPropagation();
 			// Files from the PC go into a cloud folder row (the repository's rows
@@ -4755,8 +4675,7 @@ export const App = {
 			if (!dest) return;
 			// Files from the PC dropped on a repository folder row go into the
 			// folder being browsed (the parent's drop), as before.
-			const types = event.dataTransfer ? Array.from(event.dataTransfer.types) : [];
-			const isOsFiles = !vm._hasMailAttachmentDrag(event) && !vm._hasInternalDragData(event) && !types.includes('application/x-webtop-save');
+			const isOsFiles = !isSaveDrag(event) && !vm._hasInternalDragData(event);
 			if (isOsFiles && !item.cloud) return;
 			// The folder row owns this drop: the parent's handler must not run it again.
 			event.stopPropagation();
@@ -4821,21 +4740,17 @@ export const App = {
 			const source = vm._cloudSource as CloudSource | null;
 			const location = parseCloudPath(destPath);
 			if (!cloud || !location) return;
-			vm.errorMessage = '';
-			vm.uploadMonitor = {
-				isCanceled: false,
-				target: { currentFile: '', progressPercent: 0 },
-				cancel() { this.isCanceled = true; },
-			};
+			const monitor = vm._beginUploadMonitor();
+			if (!monitor) return;
 			const errors: string[] = [];
 			try {
 				let done = 0;
 				for (const d of dragItems) {
-					if (vm.uploadMonitor?.isCanceled) break;
+					if (monitor.isCanceled) break;
 					const info = d.cloud || parseCloudPath(d.path);
 					if (!info || !info.id) continue;
-					vm.uploadMonitor.target.currentFile = d.name;
-					vm.uploadMonitor.target.progressPercent = Math.round((done / dragItems.length) * 100);
+					monitor.target.currentFile = d.name;
+					monitor.target.progressPercent = Math.round((done / dragItems.length) * 100);
 					try {
 						if (isCopy) {
 							source?.notePut(await cloud.copy(info.provider, info.driveId || CLOUD_MY_DRIVE, info.id, location.driveId as string, location.id), location);
@@ -4851,29 +4766,25 @@ export const App = {
 				}
 				await vm.load(vm.currentPath, true, { crumbs: vm.cloudCrumbs });
 			} finally {
-				vm.uploadMonitor = null;
+				// Items that failed before an abort are still told.
+				if (errors.length) monitor.errorMessage = vm.t('app.content-browser.cloud.copyFailed', { n: errors.length, error: errors[0] }, '{n} item(s) could not be copied: {error}');
+				vm._endUploadMonitor(monitor);
 			}
-			if (errors.length) {
-				vm.errorMessage = vm.t('app.content-browser.cloud.copyFailed', { n: errors.length, error: errors[0] }, '{n} item(s) could not be copied: {error}');
-			}
-		},
-		/** The servlet URL that takes new files for a cloud folder. */
-		_cloudChildrenUrl(location: CloudLocation): string {
-			return `/bin/cloud.cgi/${encodeURIComponent(location.provider)}/${encodeURIComponent(location.driveId as string)}/${encodeURIComponent(location.id || 'root')}/children`;
 		},
 		/**
 		 * Uploads files from the PC (or mail attachments) into a cloud folder,
-		 * one request per file, folders made first. A name the folder being
+		 * one after another, each staged and then sent on by a job; folders
+		 * are made first. A name the folder being
 		 * browsed already has is asked about with the usual conflict dialog
 		 * (overwrite replaces the file's content); elsewhere the provider's
 		 * folder is not read first and a taken name gets a number.
 		 */
-		async uploadToCloud(files: { file: File; path: string }[], destPath: string) {
+		async uploadToCloud(files: { file: File; path: string }[], destPath: string, monitor: UploadMonitor) {
 			const vm = this;
 			const cloud = vm.instance?.api.cloud;
 			const source = vm._cloudSource as CloudSource | null;
 			const location = parseCloudPath(destPath);
-			if (!cloud || !location || !vm.uploadMonitor) return;
+			if (!cloud || !location) return;
 			const known = destPath === vm.currentPath ? (vm.items as ContentItem[]) : [];
 			// Folders by their relative path; the top level reuses one the listing shows.
 			const folders = new Map<string, string | null>();
@@ -4901,9 +4812,9 @@ export const App = {
 			let skipAll = false;
 			let done = 0;
 			for (const info of files) {
-				if (vm.uploadMonitor.isCanceled) break;
-				vm.uploadMonitor.target.currentFile = info.path;
-				vm.uploadMonitor.target.progressPercent = Math.round((done / files.length) * 100);
+				if (monitor.isCanceled) break;
+				monitor.target.currentFile = info.path;
+				monitor.target.progressPercent = Math.round((done / files.length) * 100);
 				const slash = info.path.lastIndexOf('/');
 				const dir = slash >= 0 ? info.path.substring(0, slash) : '';
 				const name = slash >= 0 ? info.path.substring(slash + 1) : info.path;
@@ -4912,27 +4823,31 @@ export const App = {
 					let action = overwriteAll ? 'overwrite' : skipAll ? 'skip' : await vm.askConflict();
 					if (action === 'overwriteAll') { overwriteAll = true; action = 'overwrite'; }
 					if (action === 'skipAll') { skipAll = true; action = 'skip'; }
-					if (action === 'cancel') { vm.uploadMonitor.cancel(); break; }
+					if (action === 'cancel') { monitor.cancel(); break; }
 					if (action === 'skip') { done++; continue; }
 					conflict = 'REPLACE';
 				}
 				const folderId = await folderIdFor(dir);
-				const form = new FormData();
-				form.append('conflict', conflict);
-				form.append('file', info.file, name);
-				const response = await fetch(vm._cloudChildrenUrl({ ...location, id: folderId }), { method: 'POST', credentials: 'same-origin', body: form });
-				if (!response.ok) {
-					let message = `HTTP ${response.status}`;
-					try { message = (await response.json()).message || message; } catch (_) { /* no JSON */ }
-					throw new Error(`${name}: ${message}`);
-				}
+				// Staged in chunks, then sent on by a job: no request carries
+				// the whole file, whatever the reverse proxy allows.
+				let entry: CloudEntry | null;
 				try {
-					for (const entry of await response.json() as CloudEntry[]) {
-						source?.notePut(entry, { ...location, id: folderId });
-					}
-				} catch (_) { /* uploaded; the listing shows it once the provider does */ }
+					entry = await uploadBlobToCloud(
+						info.file,
+						{ provider: location.provider, driveId: location.driveId as string, folderId },
+						name,
+						info.file.type || 'application/octet-stream',
+						conflict,
+						{ content: vm.instance.api.content, cloud, eventHub: vm.instance.api.eventHub, monitor },
+						(fraction) => { monitor.target.progressPercent = Math.round(((done + fraction) / files.length) * 100); },
+					);
+				} catch (error: any) {
+					throw new Error(`${name}: ${error?.message || error}`);
+				}
+				if (!entry) break;
+				source?.notePut(entry, { ...location, id: folderId });
 				done++;
-				vm.uploadMonitor.target.progressPercent = Math.round((done / files.length) * 100);
+				monitor.target.progressPercent = Math.round((done / files.length) * 100);
 			}
 		},
 		/**
@@ -4946,22 +4861,20 @@ export const App = {
 		) {
 			const vm = this;
 			const contentService = vm.instance.api.content;
-			vm.errorMessage = '';
 
-			// Set up uploadMonitor for conflict dialog
-			vm.uploadMonitor = {
-				isCanceled: false,
-				target: { currentFile: '', progressPercent: 0 },
-				cancel() { this.isCanceled = true; },
-			};
+			// The overlay, which the conflict dialog is shown over
+			const monitor = vm._beginUploadMonitor();
+			if (!monitor) return;
 
 			let overwriteAll = false;
 			let skipAll = false;
+			vm.skipAllCheckout = false;
+			let failure = '';
 
 			try {
 				for (const dragItem of dragItems) {
-					if (vm.uploadMonitor.isCanceled) break;
-					vm.uploadMonitor.target.currentFile = dragItem.name;
+					if (monitor.isCanceled) break;
+					monitor.target.currentFile = dragItem.name;
 
 					const sourceParent = parentPathOf(dragItem.path);
 
@@ -4986,8 +4899,15 @@ export const App = {
 						let action = overwriteAll ? 'overwrite' : skipAll ? 'skip' : await vm.askConflict();
 						if (action === 'overwriteAll') { overwriteAll = true; action = 'overwrite'; }
 						if (action === 'skipAll') { skipAll = true; action = 'skip'; }
-						if (action === 'cancel') { vm.uploadMonitor.cancel(); break; }
+						if (action === 'cancel') { monitor.cancel(); break; }
 						if (action === 'skip') continue;
+						// Overwrite: a file copied onto a file keeps the existing
+						// node (versions, lock, ACL) and takes the new content;
+						// anything else replaces the existing item.
+						if (isCopy && !dragItem.isCollection && !isFolderNode(existing)) {
+							await vm._copyOntoFile(dragItem.path, destPath, existing);
+							continue;
+						}
 						await contentService.deleteNode(targetNodePath);
 					}
 
@@ -5000,13 +4920,9 @@ export const App = {
 
 				await vm.load(vm.currentPath);
 			} catch (error: any) {
-				if (!vm.uploadMonitor?.isCanceled) {
-					vm.errorMessage = error?.message || String(error) || vm.t('app.content-browser.error.operationFailed', undefined, 'Operation failed');
-				}
+				failure = error?.message || String(error) || vm.t('app.content-browser.error.operationFailed', undefined, 'Operation failed');
 			} finally {
-				if (!vm.errorMessage) {
-					vm.uploadMonitor = null;
-				}
+				vm._endUploadMonitor(monitor, failure);
 			}
 
 			// Clear parent drag data after drop completes
@@ -5015,121 +4931,39 @@ export const App = {
 			} catch (_) { /* cross-origin safety */ }
 		},
 		async enableReferenceable(items: ContentItem[]) {
-			const vm = this;
-			if (items.length === 0) return;
-
-			vm.errorMessage = '';
-
-			try {
-				const contentService = vm.instance.api.content;
-				for (const item of items) {
-					await contentService.addMixin(item.path, 'mix:referenceable');
-				}
-				// Reload the current directory to reflect the changes
-				await vm.load(vm.currentPath);
-			} catch (error: any) {
-				vm.errorMessage = error?.message || vm.t('app.content-browser.error.enableReferenceableFailed', undefined, 'Failed to enable referenceable');
-			}
+			const contentService = this.instance.api.content;
+			await this._applyToItems(items, item => contentService.addMixin(item.path, 'mix:referenceable'),
+				this.t('app.content-browser.error.enableReferenceableFailed', undefined, 'Failed to enable referenceable'));
 		},
 		async disableReferenceable(items: ContentItem[]) {
-			const vm = this;
-			if (items.length === 0) return;
-
-			vm.errorMessage = '';
-
-			try {
-				const contentService = vm.instance.api.content;
-				for (const item of items) {
-					await contentService.deleteMixin(item.path, 'mix:referenceable');
-				}
-				// Reload the current directory to reflect the changes
-				await vm.load(vm.currentPath);
-			} catch (error: any) {
-				vm.errorMessage = error?.message || vm.t('app.content-browser.error.disableReferenceableFailed', undefined, 'Failed to disable referenceable');
-			}
+			const contentService = this.instance.api.content;
+			await this._applyToItems(items, item => contentService.deleteMixin(item.path, 'mix:referenceable'),
+				this.t('app.content-browser.error.disableReferenceableFailed', undefined, 'Failed to disable referenceable'));
 		},
 		async enableVersionControl(items: ContentItem[]) {
-			const vm = this;
-			if (items.length === 0) return;
-
-			vm.errorMessage = '';
-
-			try {
-				const contentService = vm.instance.api.content;
-				for (const item of items) {
-					await contentService.addVersionControl(item.path);
-				}
-				// Reload the current directory to reflect the changes
-				await vm.load(vm.currentPath);
-			} catch (error: any) {
-				vm.errorMessage = error?.message || vm.t('app.content-browser.error.enableVersionControlFailed', undefined, 'Failed to enable version control');
-			}
+			const contentService = this.instance.api.content;
+			await this._applyToItems(items, item => contentService.addVersionControl(item.path),
+				this.t('app.content-browser.error.enableVersionControlFailed', undefined, 'Failed to enable version control'));
 		},
 		async checkoutItems(items: ContentItem[]) {
-			const vm = this;
-			if (items.length === 0) return;
-
-			vm.errorMessage = '';
-
-			try {
-				const contentService = vm.instance.api.content;
-				for (const item of items) {
-					await contentService.checkout(item.path);
-				}
-				// Reload the current directory to reflect the changes
-				await vm.load(vm.currentPath);
-			} catch (error: any) {
-				vm.errorMessage = error?.message || vm.t('app.content-browser.error.checkoutFailed', undefined, 'Failed to checkout');
-			}
+			const contentService = this.instance.api.content;
+			await this._applyToItems(items, item => contentService.checkout(item.path),
+				this.t('app.content-browser.error.checkoutFailed', undefined, 'Failed to checkout'));
 		},
 		async checkinItems(items: ContentItem[]) {
-			const vm = this;
-			if (items.length === 0) return;
-
-			vm.errorMessage = '';
-
-			try {
-				const contentService = vm.instance.api.content;
-				for (const item of items) {
-					await contentService.checkin(item.path);
-				}
-				await vm.load(vm.currentPath);
-			} catch (error: any) {
-				vm.errorMessage = error?.message || vm.t('app.content-browser.error.checkinFailed', undefined, 'Failed to checkin');
-			}
+			const contentService = this.instance.api.content;
+			await this._applyToItems(items, item => contentService.checkin(item.path),
+				this.t('app.content-browser.error.checkinFailed', undefined, 'Failed to checkin'));
 		},
 		async checkpointItems(items: ContentItem[]) {
-			const vm = this;
-			if (items.length === 0) return;
-
-			vm.errorMessage = '';
-
-			try {
-				const contentService = vm.instance.api.content;
-				for (const item of items) {
-					await contentService.checkpoint(item.path);
-				}
-				await vm.load(vm.currentPath);
-			} catch (error: any) {
-				vm.errorMessage = error?.message || vm.t('app.content-browser.error.createCheckpointFailed', undefined, 'Failed to create checkpoint');
-			}
+			const contentService = this.instance.api.content;
+			await this._applyToItems(items, item => contentService.checkpoint(item.path),
+				this.t('app.content-browser.error.createCheckpointFailed', undefined, 'Failed to create checkpoint'));
 		},
 		async uncheckoutItems(items: ContentItem[]) {
-			const vm = this;
-			if (items.length === 0) return;
-
-			vm.errorMessage = '';
-
-			try {
-				const contentService = vm.instance.api.content;
-				for (const item of items) {
-					await contentService.uncheckout(item.path);
-				}
-				// Reload the current directory to reflect the changes
-				await vm.load(vm.currentPath);
-			} catch (error: any) {
-				vm.errorMessage = error?.message || vm.t('app.content-browser.error.cancelCheckoutFailed', undefined, 'Failed to cancel checkout');
-			}
+			const contentService = this.instance.api.content;
+			await this._applyToItems(items, item => contentService.uncheckout(item.path),
+				this.t('app.content-browser.error.cancelCheckoutFailed', undefined, 'Failed to cancel checkout'));
 		},
 		// Rename dialog methods
 		showRenameDialog(item: ContentItem) {
@@ -5710,30 +5544,10 @@ export const App = {
 		async uploadArchiveFile(file: File, parentPath: string, name: string): Promise<string> {
 			const vm = this;
 			const contentService = vm.instance.api.content;
-			// Match the PC-upload chunk size (see uploadFiles). 512KB raw becomes
-			// ~700KB once Base64-encoded and wrapped in the GraphQL mutation body,
-			// staying under NGINX's default client_max_body_size of 1MB. A larger
-			// chunk (e.g. 1MB -> ~1.37MB encoded) overflows that limit and the
-			// append request is rejected with HTTP 413.
-			const chunkSize = 524288; // 512KB chunks (Base64 encoded ~700KB)
 			const uploadInfo = await contentService.initiateMultipartUpload();
 			const uploadId = uploadInfo.uploadId;
 			try {
-				const totalSize = file.size;
-				let offset = 0;
-				while (offset < totalSize) {
-					const blob = file.slice(offset, offset + chunkSize);
-					const encoded = await new Promise<string>((resolve) => {
-						const reader = new FileReader();
-						reader.onloadend = (e) => {
-							const result = (e.target as FileReader).result as string;
-							resolve(result.substring(result.indexOf(';base64,') + 8));
-						};
-						reader.readAsDataURL(blob);
-					});
-					await contentService.appendMultipartUploadChunk(uploadId, encoded);
-					offset += chunkSize;
-				}
+				await contentService.appendMultipartUploadData(uploadId, file);
 				await contentService.completeMultipartUpload(uploadId, parentPath, name, 'application/zip', true);
 			} catch (error) {
 				try { await contentService.abortMultipartUpload(uploadId); } catch { /* ignore */ }
@@ -7070,7 +6884,7 @@ export const App = {
 		},
 		/** What the search bar says went wrong: a throttling provider, or the error itself. */
 		_cloudSearchErrorText(error: any): string {
-			if (error instanceof GraphQLError && error.code === 'RATE_LIMITED') {
+			if (isGraphQLError(error) && error.code === 'RATE_LIMITED') {
 				return this.t('app.content-browser.cloud.rateLimited', undefined, 'The provider is busy; try again in a moment.');
 			}
 			return error?.message || String(error);

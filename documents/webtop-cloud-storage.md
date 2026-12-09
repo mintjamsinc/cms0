@@ -94,9 +94,9 @@ repository, and the cursor says what a drop would do:
 | Between providers | Nothing. |
 | Cloud → repository (a folder of the list, or the Desktop) | A copy; a folder with everything in it. |
 | Repository → cloud (a folder of the list, a drive's row, or a provider in the sidebar) | A copy; a folder with everything in it. |
-| Files from the PC → cloud | Uploaded, folders made first. A name the folder already has is asked about: overwrite replaces the file's content, skip leaves it. |
-| A mail attachment → cloud | Uploaded like a file from the PC. |
-| A save chip (an editor's *Save As*, see `webtop-save-as.md`) → cloud | Written to the drive. The editor switches to the file in the drive and keeps editing it there. A chip whose format is a Google document is accepted on Google Drive only; the editor keeps the file it has open and says the copy was saved, with a link to it at the provider. |
+| Files from the PC → cloud | Uploaded, folders made first: each file is staged on the server in chunks ([uploads.md](uploads.md)), then sent to the drive by a background job (*Uploads to a drive as jobs*, below). A name the folder already has is asked about: overwrite replaces the file's content, skip leaves it. Closing the progress only hides it; the uploads go on. |
+| A mail attachment → cloud | A save drag whose job the Mail package starts on the server (`exportMailAttachment`, see `webtop-mail.md`): the attachment goes from the stored message to the drive without passing through the browser. |
+| A save drag (an editor's *Save As* chip, see `webtop-save-as.md`) → cloud | Each file is sent to the drive by a background job (*Uploads to a drive as jobs*, below); the progress shows the bytes sent, and stopping it stops the job. A file of the repository goes from the server to the drive without passing through the browser. For an editor's chip, the editor switches to the file in the drive and keeps editing it there. A chip whose format is a Google document is accepted on Google Drive only; the editor keeps the file it has open and says the copy was saved, with a link to it at the provider. |
 
 The listings above the drives (the drives, the shared drives) take nothing.
 Copy and paste do the same as a drop; a cut is a move, so it can only be
@@ -106,6 +106,44 @@ A cloud item dropped on a chat conversation (the Chat app, a memo's
 conversation) is not linked like a repository file: its name and the
 provider's own link go into the message as text, since that link is what
 another person can open.
+
+## Uploads to a drive as jobs
+
+An upload can take longer than a request should stay open, so two mutations
+write to a drive as a background job, the same kind of job as a delete or an
+archive download, and return at once with it (`JobRef`):
+
+| Mutation | What it sends |
+| --- | --- |
+| `startExportCloudFile` | A repository file or folder, as `exportCloudFile` does. |
+| `startExportCloudUpload` | Bytes the browser staged with `initiateMultipartUpload` / `appendMultipartUploadChunk` (`uploadId`), as a file of the given name and type. The staged bytes are discarded when the job ends, however it ends. |
+
+Both take `conflict` for a name the drive folder already has (`RENAME`, the
+default, `REPLACE` or `FAIL`); it applies to a file, and a folder is always
+written as a new folder whose name gets a number when taken. What can be
+checked at once is checked before the job is queued and refused with the
+usual errors: the file or the staged bytes, the provider, and the account
+(`CONSENT_REQUIRED` when it has to be linked or the files bundle allowed).
+
+| | |
+| --- | --- |
+| Progress | `jobProgress(jobId)`, subscription and query. `itemsTotal` and `itemsProcessed` count bytes for a file and files for a folder. |
+| Result | On `completed`, `resultDetail` is the written entry as the JSON of `CloudEntry`. |
+| Failure | On `failed`, `errorMessage` says why: the provider's words, or a text starting with `consent_required` when the account has to be linked again or the bundle allowed. |
+| Stop | `abortCloudUpload(jobId)`. What the provider received of an unfinished upload is dropped by the provider. In a cluster the abort reaches the job on its node at once, whichever node takes it. A small file the job has already sent stays in the drive. |
+| A node restart | The job fails ("The node restarted before the job finished.") and is not run again, since the file could be written twice; the user saves again. |
+| Cluster | The job runs on the node that accepted the mutation; its record is in the repository, so progress can be read on any node. `startExportCloudUpload` may reach another node than the one holding the staged bytes: the job then copies them to its own node first ([uploads.md](uploads.md#in-a-cluster)). |
+
+In the Webtop, the cloud service has `startExportFile`, `startExportUpload`
+and `abortExport`; `waitForJob` (`services/job-watch.ts`) follows the job with
+the subscription and a poll of the record every 1.5 s, and resolves with the
+terminal event; `cloudEntryOfJob` reads the written entry out of it, and
+`isConsentRequired(event.errorMessage)` tells an account that has to be
+linked. Files dropped from the PC and save drags dropped on a drive folder
+of the Content Browser (an editor's chip, a mail attachment, any app's files)
+are written this way. The
+Content Browser's *Copy to cloud storage…* and its drops of its own items
+still use `exportCloudFile`, which waits for the upload in the request.
 
 ## The Inspector
 
@@ -198,6 +236,14 @@ When it has, the save is refused, nothing is overwritten, and the editor says
 There is no notice before that moment, and the editors do not reload a cloud
 file that changed while it was open.
 
+A save stages the bytes on the server first, as an upload does
+([uploads.md](uploads.md)), and `writeCloudUpload` writes them over the file
+with the ETag the editor read as `ifMatch`: a stale one is refused with the
+code `CONFLICT`, and `"*"` writes whatever version the file is at. Once the
+write is tried, the staged bytes are discarded, whatever the outcome. So a
+file the editors save may be larger than one request through a reverse proxy
+may carry.
+
 Autosave is not offered for cloud files (every write is a request to the
 provider, and the providers limit their rate); the editors save on the
 button, on Ctrl+S and when a window with changes is closed, as they do in the
@@ -220,5 +266,5 @@ cloud file, and the Content Browser opens the file at the provider instead.
 
 - `webtop/src/webtop/lib/cloud-location.ts`: the `cloud://<provider>/<driveId>/<folderId>` paths the Content Browser, the favourites and the sessions keep.
 - `webtop/src/webtop/apps/content-browser/sources/cloud-source.ts`: the cloud listings (the two listings above the drives are made here), the crumbs, the location text.
-- `webtop/src/webtop/lib/file-handle.ts`: how the editors open and write a repository file, a cloud file (PUT with `If-Match`) and a URL file (read-only) through one handle.
-- `/bin/cloud.cgi/<provider>/<driveId>/<id>/<name>`: the bytes of a cloud file, with `?thumbnail=` for the grid and the Inspector, and the PUT the editors save with (see `linked-accounts.md`).
+- `webtop/src/webtop/lib/file-handle.ts`: how the editors open and write a repository file, a cloud file (staged, then `writeCloudUpload`) and a URL file (read-only) through one handle.
+- `/bin/cloud.cgi/<provider>/<driveId>/<id>/<name>`: the bytes of a cloud file, with `?thumbnail=` for the grid and the Inspector (see `linked-accounts.md`).

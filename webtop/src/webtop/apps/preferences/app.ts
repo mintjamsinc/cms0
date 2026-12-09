@@ -827,7 +827,7 @@ const App = {
 			try {
 				const systemContent = vm.instance.api.systemContent;
 				const uploadInfo = await systemContent.initiateMultipartUpload();
-				await vm.uploadFileInChunks(systemContent, uploadInfo, file);
+				await systemContent.appendMultipartUploadData(uploadInfo.uploadId, file);
 				await systemContent.completeMultipartUpload(
 					uploadInfo.uploadId, wallpaperPath, filename, file.type, true,
 				);
@@ -1200,7 +1200,7 @@ const App = {
 				const username = vm.instance.currentUser.id;
 
 				const uploadInfo = await systemContent.initiateMultipartUpload();
-				await vm.uploadFileInChunks(systemContent, uploadInfo, file);
+				await systemContent.appendMultipartUploadData(uploadInfo.uploadId, file);
 
 				const homePath = `/home/users/${username}`;
 				const avatarNode = await systemContent.completeMultipartUpload(
@@ -2088,33 +2088,6 @@ const App = {
 				locale: this.localization.locale || undefined,
 				timeZone: this.localization.timeZone || undefined,
 			}) ?? dateStr;
-		},
-
-		readSliceAsBase64(blob: Blob): Promise<string> {
-			return new Promise((resolve, reject) => {
-				const reader = new FileReader();
-				reader.onload = () => {
-					const result = (reader.result as string).split(',')[1];
-					resolve(result);
-				};
-				reader.onerror = () => reject(reader.error);
-				reader.readAsDataURL(blob);
-			});
-		},
-
-		async uploadFileInChunks(
-			contentService: any,
-			uploadInfo: any,
-			file: File,
-			chunkSize = 512 * 1024,
-		): Promise<void> {
-			let offset = 0;
-			while (offset < file.size) {
-				const slice = file.slice(offset, offset + chunkSize);
-				const base64 = await (this as any).readSliceAsBase64(slice);
-				await contentService.appendMultipartUploadChunk(uploadInfo.uploadId, base64);
-				offset += chunkSize;
-			}
 		},
 	},
 };

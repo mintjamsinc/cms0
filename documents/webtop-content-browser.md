@@ -284,12 +284,24 @@ list reads while the drag is still over it to choose the cursor.
 
 | Drag type | From | What happens |
 | --- | --- | --- |
-| `application/x-webtop-save` | Memo, Sheet, text editor, BPMN and EIP modelers (the shared `<wt-save-as>` dialog, see `webtop-save-as.md`) | The payload holds the content itself; it is uploaded as a new file of the folder being browsed or of the folder row it was dropped on, and the source app is told the path over the `webtop-save-as` channel. Dropped into cloud storage, the content goes to the drive (`convert` in the payload turns it into a Google document) and the message carries `cloud` with the entry; `__webtopDragData.save.targets` names where the chip may land (`repository`, `cloud:google`, `cloud:microsoft`), and elsewhere — here as on the Desktop — the cursor says no. |
-| `application/x-webtop-mail-attachment` | Mail (an attachment of a message) | The payload holds the attachment's URL, name and type. The file is read from that URL (the Mail app's attachment script in the workspace the Webtop runs in, same origin) and uploaded through the same path as a file from the PC: same conflict dialog, same handling of versioned files. Dropped on a folder row, it goes into that folder; into cloud storage, it goes to the drive. |
+| `application/x-webtop-save` | A save drag: the editors' *Save As* chip (the shared `<wt-save-as>` dialog), or any app or form that hands over files to save (see `webtop-save-as.md`, *Save drags*) | Each file of the drag is written as a new file of the folder being browsed or of the folder row it was dropped on. Bytes made in the browser go up in chunks like a file from the PC; a file of the repository is copied on the server; a sender that writes the file itself is left to do it. Into cloud storage, each file is sent by a background job, and the progress shows the bytes sent. The sender is told where its files went over the `webtop-save-as` channel. `__webtopDragData.save.targets` names where a drag may land (`repository`, `cloud:google`, `cloud:microsoft`), and elsewhere — here as on the Desktop — the cursor says no. |
+
+A name the folder already has is asked about with the conflict dialog, item
+by item. Overwriting a file replaces its content and keeps the file: its
+version history, lock, access control and properties stay. A checked-in file
+is asked about first (check out, optionally check in again afterwards); a
+file locked by someone else refuses it. In cloud storage, a name the folder
+being browsed shows is asked about the same way and overwriting replaces the
+drive's file; a name the list does not show gets a number.
+
+The Desktop takes save drags the same way, on its background and on a folder
+icon, with its own progress and conflict dialog. It does not ask about
+checked-in files: one is refused with a message. Files from the PC dropped
+on the Desktop overwrite in place too.
 
 Only a payload with `items` on the parent window counts as an internal move
 or copy of the browser's own items; the other payloads are looked at by
-their own keys (`mailAttachments`, `save`).
+their own keys (`save`).
 
 ### Between the repository and cloud storage
 
@@ -299,7 +311,7 @@ they land:
 
 | From → to | What happens |
 | --- | --- |
-| Repository → repository | A move; Ctrl copies. As before. |
+| Repository → repository | A move; Ctrl copies. A name the folder already has is asked about with the conflict dialog. When a copy overwrites a file with a file, the existing file stays and only its content is replaced (`copyNode` with `overwrite`): its version history, lock, access control and properties are kept. A checked-in file is asked about first (check out, optionally check in again afterwards), as an upload asks; a file locked by someone else refuses it. A folder on either side, or a move, replaces the existing item. The Desktop overwrites the same way but does not ask: a checked-in file there is refused with a message. |
 | Cloud → the same drive | A move; Ctrl copies. A folder cannot go into itself or below, and a plain move into the folder the items are in does nothing. |
 | Cloud → another drive of the same provider | Always a copy (the providers do not move between drives). |
 | Cloud → another provider | Nothing; the cursor says no. |

@@ -79,6 +79,7 @@ import org.mintjams.rt.cms.internal.extensions.FolderExtensions;
 import org.mintjams.rt.cms.internal.graphql.AppRoles;
 import org.mintjams.rt.cms.internal.graphql.AppWidgets;
 import org.mintjams.rt.cms.internal.graphql.ClusterQueryExecutor;
+import org.mintjams.rt.cms.internal.graphql.FileContents;
 import org.mintjams.rt.cms.internal.graphql.GraphQLRequest;
 import org.mintjams.rt.cms.internal.graphql.MultipartUploadManager;
 import org.mintjams.rt.cms.internal.security.QueryAuthorizables;
@@ -88,6 +89,7 @@ import org.mintjams.rt.cms.internal.graphql.type.PropertyValue;
 import org.mintjams.rt.cms.internal.graphql.QueryExecutor;
 import org.mintjams.rt.cms.internal.graphql.ast.Field;
 import org.mintjams.rt.cms.internal.graphql.ast.SelectionSet;
+import org.mintjams.rt.cms.internal.job.JobManager;
 import org.mintjams.rt.cms.internal.job.JobNodes;
 import org.mintjams.rt.cms.internal.localservice.LocalServiceSupervisor;
 import org.mintjams.rt.cms.internal.localservice.LocalServices;
@@ -1289,7 +1291,7 @@ public final class PlatformWiringContributor implements WiringContributor {
 		if (data == null || data.trim().isEmpty()) {
 			throw new IllegalArgumentException("data is required");
 		}
-		return new MultipartUploadManager(session(environment)).append(uploadId, data);
+		return new MultipartUploadManager(session(environment)).append(uploadId, data, longArg(input.get("offset")));
 	}
 
 	/** {@code Mutation.completeMultipartUpload(input)} — writes the upload to a new nt:file node. */
@@ -1313,9 +1315,23 @@ public final class PlatformWiringContributor implements WiringContributor {
 		if (mimeType == null || mimeType.trim().isEmpty()) {
 			throw new IllegalArgumentException("mimeType is required");
 		}
-		Node created = new MultipartUploadManager(session).complete(uploadId, path, name, mimeType, overwrite);
+		Long totalSize = longArg(input.get("totalSize"));
+		Node created = new MultipartUploadManager(session).complete(uploadId, path, name, mimeType, overwrite,
+				(totalSize == null) ? -1L : totalSize.longValue());
 		return NodeMapper.toGraphQL(created, astSelection(environment.getSelectionSet()),
 				new PrincipalDisplayNameResolver(session));
+	}
+
+	/** A Long argument (a number of any width), or {@code null} when absent; never negative. */
+	private static Long longArg(Object value) {
+		if (value == null) {
+			return null;
+		}
+		long n = (value instanceof Number) ? ((Number) value).longValue() : Long.parseLong(value.toString());
+		if (n < 0) {
+			throw new IllegalArgumentException("A size or offset must not be negative: " + n);
+		}
+		return n;
 	}
 
 	/** {@code Mutation.abortMultipartUpload(input)} — discards an upload session. */
@@ -1335,13 +1351,20 @@ public final class PlatformWiringContributor implements WiringContributor {
 	// fields). The engine's per-request finally (refresh(false) + logout) rolls
 	// back transient changes when a resolver throws before committing.
 
-	/** {@code Mutation.copyNode(input)} — deep copy under destPath (a folder), optionally renaming. */
+	/**
+	 * {@code Mutation.copyNode(input)} — deep copy under destPath (a folder),
+	 * optionally renaming. With {@code overwrite}, a file already at the target
+	 * keeps its node and takes the source file's bytes ({@link FileContents}),
+	 * so its version history, lock, access control and properties stay; a
+	 * folder on either side is refused as before.
+	 */
 	private static Object copyNode(DataFetchingEnvironment environment) throws Exception {
 		Session session = session(environment);
 		Map<String, Object> input = inputArg(environment);
 		String sourcePath = (String) input.get("sourcePath");
 		String destPath = (String) input.get("destPath");
 		String newName = (String) input.get("name");
+		boolean overwrite = Boolean.TRUE.equals(input.get("overwrite"));
 		if (sourcePath == null || destPath == null) {
 			throw new IllegalArgumentException("sourcePath and destPath are required");
 		}
@@ -1359,7 +1382,19 @@ public final class PlatformWiringContributor implements WiringContributor {
 		String nodeName = (newName != null && !newName.trim().isEmpty()) ? newName : sourceNode.getName();
 		String targetPath = "/".equals(destPath) ? "/" + nodeName : destPath + "/" + nodeName;
 		if (session.nodeExists(targetPath)) {
-			throw new IllegalArgumentException("Node already exists at destination: " + targetPath);
+			Node targetNode = session.getNode(targetPath);
+			if (!overwrite || !JCRs.isFile(sourceNode) || !JCRs.isFile(targetNode)) {
+				throw new IllegalArgumentException("Node already exists at destination: " + targetPath);
+			}
+			if (targetNode.isSame(sourceNode)) {
+				throw new IllegalArgumentException("Cannot overwrite a file with itself: " + targetPath);
+			}
+			try (InputStream in = JCRs.getContentAsStream(sourceNode)) {
+				FileContents.replace(targetNode, in);
+			}
+			session.save();
+			return NodeMapper.toGraphQL(session.getNode(targetPath), astSelection(environment.getSelectionSet()),
+					new PrincipalDisplayNameResolver(session));
 		}
 		// Workspace.copy commits directly to the workspace (no session.save()).
 		session.getWorkspace().copy(sourcePath, targetPath);
@@ -1834,7 +1869,7 @@ public final class PlatformWiringContributor implements WiringContributor {
 	// (Phase 3). All return a JobRef map.
 
 	/** Opens a privileged management session carrying the caller's user id. */
-	private static Session managementSession(DataFetchingEnvironment environment) throws RepositoryException {
+	static Session managementSession(DataFetchingEnvironment environment) throws RepositoryException {
 		GraphQLExecutionContext context = GraphQLExecutionContext.from(environment);
 		return context.openServiceSession(context.getCallerSession().getUserID());
 	}
@@ -1862,7 +1897,7 @@ public final class PlatformWiringContributor implements WiringContributor {
 		return jobNode;
 	}
 
-	private static Map<String, Object> jobRef(String jobId, String status, Long itemsAccepted, Long itemsTotal) {
+	static Map<String, Object> jobRef(String jobId, String status, Long itemsAccepted, Long itemsTotal) {
 		Map<String, Object> data = new HashMap<>();
 		data.put("jobId", jobId);
 		data.put("status", status);
@@ -2804,7 +2839,7 @@ public final class PlatformWiringContributor implements WiringContributor {
 	 * (status → ABORTING); a job that never started executing is marked ABORTED.
 	 * Terminal jobs are left untouched.
 	 */
-	private static String abortJob(DataFetchingEnvironment environment, String jobId) throws Exception {
+	static String abortJob(DataFetchingEnvironment environment, String jobId) throws Exception {
 		Session mgmt = managementSession(environment);
 		try {
 			Node jobNode = ownedJobNode(environment, mgmt, jobId);
@@ -2826,6 +2861,11 @@ public final class PlatformWiringContributor implements WiringContributor {
 				// from here — the work is genuinely still in progress elsewhere.
 				JobNodes.setStatus(content, JobStatus.ABORTING);
 				mgmt.save();
+				// A running job is also told at once on its node, after the status
+				// is saved, so that the status it ends with is not overwritten.
+				if (current == JobStatus.RUNNING) {
+					JobManager.forwardAbort(JobNodes.getString(content, JobNodes.PROP_NODE_ID, null), jobId);
+				}
 				return JobStatus.ABORTING.toExternalString();
 			}
 			// Never submitted anywhere (still INIT). Finalise here.
@@ -2934,12 +2974,7 @@ public final class PlatformWiringContributor implements WiringContributor {
 							existingBinary.dispose();
 						}
 					} else if (item.get("uploadId") != null) {
-						String uploadId = item.get("uploadId").toString();
-						try (InputStream in = uploadManager.openInputStream(uploadId)) {
-							values[i] = vf.createValue(vf.createBinary(in));
-						} finally {
-							uploadManager.deleteUpload(uploadId);
-						}
+						values[i] = vf.createValue(uploadManager.createBinary(item.get("uploadId").toString()));
 					} else {
 						throw new IllegalArgumentException(
 								"BinaryArrayItemInput must specify either keepIndex or uploadId");
@@ -2951,12 +2986,7 @@ public final class PlatformWiringContributor implements WiringContributor {
 				Value[] values = new Value[list.size()];
 				MultipartUploadManager uploadManager = new MultipartUploadManager(session);
 				for (int i = 0; i < list.size(); i++) {
-					String uploadId = list.get(i).toString();
-					try (InputStream in = uploadManager.openInputStream(uploadId)) {
-						values[i] = vf.createValue(vf.createBinary(in));
-					} finally {
-						uploadManager.deleteUpload(uploadId);
-					}
+					values[i] = vf.createValue(uploadManager.createBinary(list.get(i).toString()));
 				}
 				node.setProperty(name, values);
 			} else {
@@ -3021,14 +3051,8 @@ public final class PlatformWiringContributor implements WiringContributor {
 				node.setProperty(name, vf.createValue(target, type == PropertyType.WEAKREFERENCE));
 			} else if (type == PropertyType.BINARY) {
 				if (propValue.isBinaryUpload()) {
-					// Binary via completed chunk upload: stream the temp file, then delete it.
-					String uploadId = value.toString();
-					MultipartUploadManager uploadManager = new MultipartUploadManager(session);
-					try (InputStream in = uploadManager.openInputStream(uploadId)) {
-						node.setProperty(name, vf.createBinary(in));
-					} finally {
-						uploadManager.deleteUpload(uploadId);
-					}
+					// Binary via a completed chunk upload, discarded once read.
+					node.setProperty(name, new MultipartUploadManager(session).createBinary(value.toString()));
 				} else {
 					byte[] data = Base64.getDecoder().decode(value.toString());
 					node.setProperty(name, vf.createBinary(new ByteArrayInputStream(data)));

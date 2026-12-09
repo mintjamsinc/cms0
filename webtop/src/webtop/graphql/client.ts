@@ -86,6 +86,17 @@ export class GraphQLError extends Error {
 }
 
 /**
+ * Whether an error came from a GraphQL client. Told by its name, not by
+ * instanceof: an app's calls go through the shell's client, whose
+ * GraphQLError is another class (and another window's Error) than the
+ * app's own copy.
+ */
+export function isGraphQLError(error: unknown): error is GraphQLError {
+  return error instanceof GraphQLError ||
+    (typeof error === 'object' && error !== null && (error as { name?: unknown }).name === 'GraphQLError');
+}
+
+/**
  * GraphQL Client for making queries and mutations
  */
 export class GraphQLClient {

@@ -17,11 +17,13 @@
  *
  * Writing a repository file is the multipart upload every editor used to do
  * by itself; the checkout / checkin around it stays with the app, which owns
- * the dialogs. Writing a cloud file is a PUT to the file's `/bin/cloud.cgi`
- * URL conditioned on the etag the file was read with: when the file changed
- * elsewhere meanwhile the server answers 412 and `write` throws
- * {@link FileConflictError}, and the app offers "Save As". A URL file is
- * read-only; `write` throws.
+ * the dialogs. Writing a cloud file stages the bytes the same way and then
+ * calls `writeCloudUpload`, conditioned on the etag the file was read with:
+ * when the file changed elsewhere meanwhile the server answers `CONFLICT` and
+ * `write` throws {@link FileConflictError}, and the app offers "Save As".
+ * Under a shell without `writeUpload` (a platform before 0.7.0, which an
+ * editor package may run on) a cloud file is written whole with `PUT` and
+ * `If-Match`, as it was there. A URL file is read-only; `write` throws.
  *
  * The handle holds services with private fields, so an app keeps it outside
  * its reactive data (a Map keyed by its tab id, say), as the editors keep
@@ -284,18 +286,32 @@ export function cloudFileHandle(api: FileHandleApi, entry: CloudEntry, readOnly 
 		},
 		async write(content, mimeType) {
 			if (readOnly) throw new Error('The file is read-only.');
-			const headers: Record<string, string> = { 'Content-Type': mimeType };
-			// The server requires the condition; a file the provider gave no
-			// etag for is written on the strength of the one it answers with.
-			headers['If-Match'] = entry.etag ? `"${entry.etag}"` : '*';
-			const response = await fetch(contentUrl, { method: 'PUT', headers, body: content, credentials: 'same-origin' });
-			if (response.status === 412) {
-				throw new FileConflictError();
+			// An editor package can run on a platform before 0.7.0, whose
+			// shell has no writeUpload: the file goes whole, as it did there.
+			if (typeof api.cloud?.writeUpload !== 'function') {
+				const whole = await putWhole(contentUrl, entry.etag, content, mimeType);
+				return cloudFileHandle(api, { ...entry, ...whole, contentUrl: whole.contentUrl || contentUrl }, readOnly);
 			}
-			if (!response.ok) {
-				throw new Error(await errorMessageOf(response));
+			// Staged in chunks like any upload, then written in one call that
+			// waits for the provider; the staged bytes go with it either way.
+			const upload = await api.content.initiateMultipartUpload();
+			try {
+				await api.content.appendMultipartUploadData(upload.uploadId, content);
+			} catch (e) {
+				try { await api.content.abortMultipartUpload(upload.uploadId); } catch { /* ignore */ }
+				throw e;
 			}
-			const updated = await response.json() as CloudEntry;
+			let updated: CloudEntry;
+			try {
+				// A file the provider gave no etag for has nothing to
+				// compare: "*" writes it whatever version it is at.
+				updated = await api.cloud.writeUpload(entry.provider, entry.driveId, entry.id, upload.uploadId, entry.etag || '*', mimeType);
+			} catch (e: any) {
+				// A refusal before the write leaves the staged bytes; a tried write has discarded them already.
+				try { await api.content.abortMultipartUpload(upload.uploadId); } catch { /* ignore */ }
+				if (e && e.code === 'CONFLICT') throw new FileConflictError();
+				throw e;
+			}
 			return cloudFileHandle(api, { ...entry, ...updated, contentUrl: updated.contentUrl || contentUrl }, readOnly);
 		},
 		inspectorTarget() {
@@ -303,6 +319,22 @@ export function cloudFileHandle(api: FileHandleApi, entry: CloudEntry, readOnly 
 		},
 	};
 	return handle;
+}
+
+/** Writes a cloud file whole with `PUT` and `If-Match`, the way of a platform before 0.7.0. */
+async function putWhole(contentUrl: string, etag: string | null | undefined, content: Blob | string, mimeType: string): Promise<CloudEntry> {
+	const headers: Record<string, string> = { 'Content-Type': mimeType, 'If-Match': etag ? `"${etag}"` : '*' };
+	const response = await fetch(contentUrl, { method: 'PUT', headers, body: content, credentials: 'same-origin' });
+	if (response.status === 412) throw new FileConflictError();
+	if (!response.ok) {
+		let message = `HTTP ${response.status}`;
+		try {
+			const body = await response.json();
+			if (body && typeof body.message === 'string') message = body.message;
+		} catch { /* not JSON */ }
+		throw new Error(message);
+	}
+	return await response.json() as CloudEntry;
 }
 
 /** The handle of a file served at a URL, such as a mail attachment: read-only, not an item of anything. */
@@ -423,12 +455,4 @@ export function fileRefOfDragItem(item: any): FileRef | null {
 		};
 	}
 	return { kind: 'repository', location: item.path, name: item.name || null, mimeType: item.mimeType || null };
-}
-
-async function errorMessageOf(response: Response): Promise<string> {
-	try {
-		const body = await response.json();
-		if (body && typeof body.message === 'string') return body.message;
-	} catch { /* not JSON */ }
-	return `HTTP ${response.status}`;
 }

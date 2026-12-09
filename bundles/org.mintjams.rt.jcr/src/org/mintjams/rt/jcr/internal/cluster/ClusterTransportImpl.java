@@ -33,6 +33,7 @@ import java.net.InetSocketAddress;
 import java.net.NetworkInterface;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -101,6 +102,15 @@ public final class ClusterTransportImpl implements ClusterTransport, Closeable {
 	private static final int BATCH_BODY_BYTES = 48 * 1024;
 	private static final int MAX_REQUEST_THREADS = 16;
 	private static final int MAX_QUEUED_REQUESTS = 256;
+	/** A connection this node opened that has carried nothing this long carries a HELLO, to say it is alive. */
+	private static final long KEEPALIVE_MILLIS = 15000L;
+	/**
+	 * A connection another node opened that carries nothing this long is
+	 * dead without having been closed (the network between the nodes broke,
+	 * a firewall dropped it): it is closed, and so is this node's own
+	 * connection to that node, which is then opened again.
+	 */
+	private static final int INBOUND_SILENCE_MILLIS = 60000;
 
 	/** Each node's report of its own connections, keyed by node id. */
 	static final String LINKS_TABLE = "cluster/links";
@@ -119,6 +129,7 @@ public final class ClusterTransportImpl implements ClusterTransport, Closeable {
 	private final Consumer<String> fWakeListener;
 
 	private byte[] fKey;
+	private ClusterDataChannel fData;
 	private String fAdvertisedAddress;
 	private ServerSocket fServerSocket;
 	private Thread fAcceptor;
@@ -178,6 +189,8 @@ public final class ClusterTransportImpl implements ClusterTransport, Closeable {
 
 		try {
 			fKey = ClusterSecretKey.derive(fConfiguration.getClusterSecretKeyPath(), "transport/v1");
+			fData = new ClusterDataChannel(fNodeId,
+					ClusterSecretKey.derive(fConfiguration.getClusterSecretKeyPath(), "data/v1"), new DataMembers());
 			listen();
 		} catch (IOException ex) {
 			closeServerSocket();
@@ -432,6 +445,57 @@ public final class ClusterTransportImpl implements ClusterTransport, Closeable {
 	}
 
 	@Override
+	public Data send(String nodeId, String type, Data message, long timeoutMillis) throws IOException {
+		ClusterDataChannel data = fData;
+		if (data == null) {
+			throw new IOException("The cluster connections are not open.");
+		}
+		return data.send(nodeId, type, message, timeoutMillis);
+	}
+
+	@Override
+	public AutoCloseable setDataHandler(String type, DataHandler handler) {
+		return fData.setHandler(type, handler);
+	}
+
+	/** What the data connections need to know of the heartbeat and of the control connections. */
+	private final class DataMembers implements ClusterDataChannel.Members {
+		@Override
+		public String addressOf(String nodeId) {
+			ClusterCoordinator.Member member = liveMember(nodeId);
+			if (member == null) {
+				// A node that has just joined may not be in the cached list yet.
+				try {
+					loadMembers();
+				} catch (Throwable ignore) {}
+				member = liveMember(nodeId);
+			}
+			return (member == null) ? null : member.getAddress();
+		}
+
+		@Override
+		public long startedOf(String nodeId) {
+			ClusterCoordinator.Member member = liveMember(nodeId);
+			return (member == null) ? 0L : member.getStarted();
+		}
+
+		@Override
+		public boolean isConnected(String nodeId) {
+			Peer peer = fPeers.get(nodeId);
+			return peer != null && peer.isConnected();
+		}
+
+		private ClusterCoordinator.Member liveMember(String nodeId) {
+			for (ClusterCoordinator.Member member : fMembers) {
+				if (nodeId.equals(member.getNodeId()) && member.isAlive() && !Strings.isEmpty(member.getAddress())) {
+					return member;
+				}
+			}
+			return null;
+		}
+	}
+
+	@Override
 	public ReplicatedTable getTable(String name) {
 		return fTables.computeIfAbsent(name, k -> new ReplicatedTable(this, k));
 	}
@@ -607,6 +671,7 @@ public final class ClusterTransportImpl implements ClusterTransport, Closeable {
 				for (ReplicatedTable table : fTables.values()) {
 					table.purge(now);
 				}
+				fData.sweep(now);
 				reportLinks(now);
 			} catch (Throwable ex) {
 				Activator.getDefault().getLogger(getClass()).warn("An error occurred while maintaining the cluster tables.", ex);
@@ -649,6 +714,7 @@ public final class ClusterTransportImpl implements ClusterTransport, Closeable {
 			if (!wanted.containsKey(peer.fNodeId)) {
 				fPeers.remove(peer.fNodeId, peer);
 				peer.stop();
+				fData.forget(peer.fNodeId, "is not running");
 				fLinksChanged = true;
 			}
 		}
@@ -878,6 +944,9 @@ public final class ClusterTransportImpl implements ClusterTransport, Closeable {
 			fMaintenanceLock.notifyAll();
 		}
 		closeServerSocket();
+		if (fData != null) {
+			fData.close();
+		}
 		for (Peer peer : fPeers.values()) {
 			peer.stop();
 		}
@@ -1133,11 +1202,18 @@ public final class ClusterTransportImpl implements ClusterTransport, Closeable {
 
 			List<String> wakes = new ArrayList<>();
 			List<ClusterFrame> frames = new ArrayList<>();
+			long lastSent = System.currentTimeMillis();
 			for (;;) {
+				boolean keepAlive = false;
 				synchronized (this) {
 					while (fPendingWakes.isEmpty() && fQueue.isEmpty() && !fStopped && !fClosed && !socket.isClosed()) {
+						long quiet = KEEPALIVE_MILLIS - (System.currentTimeMillis() - lastSent);
+						if (quiet <= 0) {
+							keepAlive = true;
+							break;
+						}
 						try {
-							wait(5000);
+							wait(Math.min(quiet, 5000L));
 						} catch (InterruptedException ignore) {}
 					}
 					if (fStopped || fClosed || socket.isClosed()) {
@@ -1149,6 +1225,12 @@ public final class ClusterTransportImpl implements ClusterTransport, Closeable {
 						frames.add(fQueue.poll());
 					}
 				}
+
+				if (keepAlive) {
+					// The other node closes a connection that stays silent.
+					codec.write(out, new ClusterFrame(ClusterFrame.HELLO, 0, encode(newBody())));
+				}
+				lastSent = System.currentTimeMillis();
 
 				for (String workspaceName : wakes) {
 					Map<String, Object> body = newBody();
@@ -1278,14 +1360,29 @@ public final class ClusterTransportImpl implements ClusterTransport, Closeable {
 
 		@Override
 		public void run() {
+			boolean silent = false;
 			try {
 				fSocket.setTcpNoDelay(true);
 				fSocket.setKeepAlive(true);
+				fSocket.setSoTimeout(INBOUND_SILENCE_MILLIS);
 				fOut = new DataOutputStream(new BufferedOutputStream(fSocket.getOutputStream()));
 				ClusterFrame.Codec codec = new ClusterFrame.Codec(fKey);
 				DataInputStream in = new DataInputStream(new BufferedInputStream(fSocket.getInputStream()));
-				for (;;) {
-					ClusterFrame frame = codec.read(in);
+				int first;
+				try {
+					first = in.readInt();
+				} catch (java.io.EOFException ex) {
+					return;
+				}
+				if (first == ClusterDataChannel.MAGIC) {
+					// A data connection: its messages are answered on this
+					// thread, and it is no control connection of the node.
+					fInbounds.remove(this);
+					fData.serve(fSocket, in);
+					return;
+				}
+				for (boolean firstFrame = true;; firstFrame = false) {
+					ClusterFrame frame = firstFrame ? codec.read(in, first) : codec.read(in);
 					if (frame == null) {
 						break;
 					}
@@ -1311,6 +1408,8 @@ public final class ClusterTransportImpl implements ClusterTransport, Closeable {
 				}
 			} catch (ClusterFrame.SignatureException ex) {
 				rejected(fFromNodeId, fSocket.getInetAddress(), ex);
+			} catch (SocketTimeoutException ex) {
+				silent = true;
 			} catch (Throwable ex) {
 				if (!fClosed) {
 					Activator.getDefault().getLogger(ClusterTransportImpl.class).debug("A cluster connection from "
@@ -1320,9 +1419,34 @@ public final class ClusterTransportImpl implements ClusterTransport, Closeable {
 				close();
 				fInbounds.remove(this);
 				if (fFromNodeId != null) {
-					stats(fFromNodeId).fInbound.decrementAndGet();
+					int left = stats(fFromNodeId).fInbound.decrementAndGet();
 					fLinksChanged = true;
+					if (silent && !fClosed) {
+						silenced(fFromNodeId, left);
+					}
 				}
+			}
+		}
+
+		/**
+		 * The node's connection to this one carried nothing for longer than
+		 * its keep-alive: the network between the two is likely broken, and
+		 * this node's connection to it with it, though nothing has failed
+		 * yet (TCP gives up on its own only after many minutes). That one is
+		 * dropped too, unless the node has another connection here that
+		 * works; the writer opens it again.
+		 */
+		private void silenced(String nodeId, int left) {
+			Activator.getDefault().getLogger(ClusterTransportImpl.class).warn("Cluster node '" + nodeId + "' sent"
+					+ " nothing for " + (INBOUND_SILENCE_MILLIS / 1000) + " seconds on its connection from "
+					+ fSocket.getInetAddress().getHostAddress() + "; closed it"
+					+ ((left > 0) ? "." : ", and this node's connection to that node is opened again."));
+			if (left > 0) {
+				return;
+			}
+			Peer peer = fPeers.get(nodeId);
+			if (peer != null) {
+				peer.disconnect();
 			}
 		}
 

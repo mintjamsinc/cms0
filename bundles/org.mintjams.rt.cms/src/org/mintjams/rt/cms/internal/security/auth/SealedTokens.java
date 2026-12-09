@@ -45,8 +45,7 @@ import com.google.gson.JsonParser;
  * what another node issued without shared state.
  *
  * <p>It is shared by everything that issues such values — the credentials of
- * the MCP authorization flow, the access token of a document session, the
- * state of an account link, a paging cursor — and belongs to none of them.
+ * the MCP authorization flow, the state of an account link, a paging cursor — and belongs to none of them.
  * Each kind has its own prefix and its own {@code "t"} tag, and is opened only
  * as the kind it claims to be: an authorization code presented as an access
  * token fails, and so does the reverse.

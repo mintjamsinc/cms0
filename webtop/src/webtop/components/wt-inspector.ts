@@ -4286,26 +4286,14 @@ defineComponent('wt-inspector', {
 		async _uploadFileToBinaryProp(this: any, file: File): Promise<{ uploadId: string; fileName: string; sizeFormatted: string; previewURL: string; mimeType: string }> {
 			const vm = this;
 			const contentService = vm.api.content;
-			const CHUNK = 524288;
 			const uploadInfo = await contentService.initiateMultipartUpload();
 			const uploadId = uploadInfo.uploadId;
 			try {
-				const totalSize = file.size;
-				let offset = 0;
-				while (offset < totalSize) {
-					const blob = file.slice(offset, offset + CHUNK);
-					const encoded = await new Promise<string>((resolve) => {
-						const reader = new FileReader();
-						reader.onloadend = (e) => {
-							const result = (e.target as FileReader).result as string;
-							resolve(result.split(',')[1] || '');
-						};
-						reader.readAsDataURL(blob);
-					});
-					await contentService.appendMultipartUploadChunk(uploadId, encoded);
-					offset += CHUNK;
-					vm.binaryEditProgress = Math.min(99, Math.floor((offset / totalSize) * 100));
-				}
+				await contentService.appendMultipartUploadData(uploadId, file, {
+					onProgress: (sent: number, total: number) => {
+						vm.binaryEditProgress = total > 0 ? Math.min(99, Math.floor((sent / total) * 100)) : 99;
+					},
+				});
 				vm.binaryEditProgress = 100;
 				const previewURL = URL.createObjectURL(file);
 				return { uploadId, fileName: file.name, sizeFormatted: vm._formatBytes(file.size), previewURL, mimeType: file.type };

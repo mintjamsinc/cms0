@@ -4,7 +4,7 @@
  * Provides content management operations using GraphQL API.
  */
 
-import { GraphQLClient } from '../graphql/client.js';
+import { GraphQLClient, isGraphQLError } from '../graphql/client.js';
 import { CONTENT_QUERIES, CONTENT_MUTATIONS, GET_NODE_BY_ID_QUERY } from '../graphql/queries/content.js';
 import { resolveLocale } from './webtop-i18n-service.js';
 import { isFolderNode } from '../graphql/types.js';
@@ -43,11 +43,43 @@ import type {
 const DELETE_APPEND_CHUNK = 100;
 
 /**
- * Bytes per multipart upload append. A chunk travels base64 encoded inside
- * the GraphQL request (512KB → ~700KB); 1MB (~1.37MB encoded) already
- * overflows the request limit and is rejected with HTTP 413.
+ * Bytes per multipart upload append when the server did not say (it answers
+ * `chunkSize` to `initiateMultipartUpload`). A chunk travels base64 encoded
+ * inside the GraphQL request (512 KiB → ~683 KiB), under a reverse proxy's
+ * default 1 MB body limit.
  */
 const UPLOAD_APPEND_CHUNK = 524288;
+
+/** Chunks of one upload sent at the same time. */
+const UPLOAD_PARALLEL = 3;
+
+/** Times a chunk is sent again after a network failure or `UPLOAD_BUSY`. */
+const UPLOAD_RETRIES = 3;
+
+/** The pause before the first resend; it doubles with each one. */
+const UPLOAD_RETRY_DELAY = 500;
+
+/**
+ * What the Webtop knows of an upload it opened: the chunk size the server
+ * answered, and where the bytes appended so far end. Kept until the upload
+ * is completed or aborted through this module.
+ */
+const openUploads = new Map<string, { chunkSize: number; end: number }>();
+
+/**
+ * Whether sending a chunk again may help: no answer came (a network failure,
+ * or a proxy that could not reach a server just then), or the server holding
+ * the upload could not be reached this time (`UPLOAD_BUSY`). Any other
+ * refusal stays a refusal.
+ */
+function isRetryableUploadError(error: unknown): boolean {
+  if (!(isGraphQLError(error))) return false;
+  if (error.code) return error.code === 'UPLOAD_BUSY';
+  const status = error.response?.status;
+  return status === undefined || status === 502 || status === 503 || status === 504;
+}
+
+const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /** Read a Blob as base64 (its data URL without the header). */
 function readBlobAsBase64(blob: Blob): Promise<string> {
@@ -656,12 +688,17 @@ export class ContentServiceGraphQL {
   }
 
   /**
-   * Copy a node to a different parent directory (deep copy)
+   * Copy a node to a different parent directory (deep copy). With
+   * `overwrite`, a file of the same name already there keeps its node (version
+   * history, lock, access control, properties) and takes the source file's
+   * content; only file onto file, the server refuses a folder on either side.
    */
-  async copyNode(sourcePath: string, destPath: string, name?: string): Promise<Node> {
+  async copyNode(sourcePath: string, destPath: string, name?: string, options?: { overwrite?: boolean }): Promise<Node> {
+    const input: Record<string, unknown> = { sourcePath, destPath, name };
+    if (options?.overwrite) input.overwrite = true;
     const data = await this.#client.mutation<{ copyNode: Node }>(
       CONTENT_MUTATIONS.COPY_NODE,
-      { input: { sourcePath, destPath, name } }
+      { input }
     );
     return data.copyNode;
   }
@@ -948,26 +985,57 @@ export class ContentServiceGraphQL {
       CONTENT_MUTATIONS.INITIATE_MULTIPART_UPLOAD,
       { input: input ?? {} }
     );
-    return data.initiateMultipartUpload;
+    const info = data.initiateMultipartUpload;
+    openUploads.set(info.uploadId, { chunkSize: info.chunkSize > 0 ? info.chunkSize : UPLOAD_APPEND_CHUNK, end: 0 });
+    return info;
   }
 
   /**
-   * Append a chunk to a multipart upload
+   * Append one chunk (at most `chunkSize` bytes, base64 encoded) to a
+   * multipart upload, at `offset`. Without `offset` the chunk goes after the
+   * last one; {@link appendMultipartUploadData} then no longer knows where
+   * the bytes end and sends the rest the same way.
    */
   async appendMultipartUploadChunk(
     uploadId: string,
-    chunkData: string // Base64 encoded
+    chunkData: string,
+    offset?: number
   ): Promise<MultipartUploadInfo> {
+    if (offset === undefined) {
+      const open = openUploads.get(uploadId);
+      if (open) open.end = -1;
+    }
     const data = await this.#client.mutation<{ appendMultipartUploadChunk: MultipartUploadInfo }>(
       CONTENT_MUTATIONS.APPEND_MULTIPART_UPLOAD_CHUNK,
-      { input: { uploadId, data: chunkData } }
+      { input: offset === undefined ? { uploadId, data: chunkData } : { uploadId, data: chunkData, offset } }
     );
     return data.appendMultipartUploadChunk;
   }
 
   /**
-   * Append data of any size to a multipart upload, in chunks of
-   * {@link UPLOAD_APPEND_CHUNK} bytes. A string is sent as UTF-8.
+   * Sends a chunk at its offset, again after a failure that sending again may
+   * cure. A chunk without an offset is sent once: sent again, it could be
+   * added twice.
+   */
+  async #sendChunk(uploadId: string, chunkData: string, offset: number | undefined): Promise<void> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await this.appendMultipartUploadChunk(uploadId, chunkData, offset);
+        return;
+      } catch (error) {
+        if (offset === undefined || attempt >= UPLOAD_RETRIES || !isRetryableUploadError(error)) throw error;
+        await pause(UPLOAD_RETRY_DELAY * 2 ** attempt);
+      }
+    }
+  }
+
+  /**
+   * Append data of any size to a multipart upload: after what was appended
+   * before, in chunks of the size the server answered to
+   * {@link initiateMultipartUpload}, up to three at a time. A string is sent
+   * as UTF-8. A chunk that failed for want of an answer, or with
+   * `UPLOAD_BUSY`, is sent again (three times at most); any other refusal
+   * rejects at once, with the server's error (its `code` says which).
    *
    * `onProgress` is called after each chunk with the bytes sent so far.
    * `isCanceled` is checked before each chunk; a cancel stops appending and
@@ -982,29 +1050,63 @@ export class ContentServiceGraphQL {
     } = {}
   ): Promise<boolean> {
     const blob = typeof data === 'string' ? new Blob([data]) : data;
-    for (let offset = 0; offset < blob.size; offset += UPLOAD_APPEND_CHUNK) {
-      if (options.isCanceled?.()) return false;
-      const chunk = blob.slice(offset, offset + UPLOAD_APPEND_CHUNK);
-      await this.appendMultipartUploadChunk(uploadId, await readBlobAsBase64(chunk));
-      options.onProgress?.(Math.min(offset + UPLOAD_APPEND_CHUNK, blob.size), blob.size);
-    }
+    const open = openUploads.get(uploadId);
+    const chunkSize = open?.chunkSize ?? UPLOAD_APPEND_CHUNK;
+    // Opened elsewhere, or appended to without offsets: the end is the
+    // server's to know, so the chunks go one after another, without offsets.
+    const start = open && open.end >= 0 ? open.end : undefined;
+    const count = Math.ceil(blob.size / chunkSize);
+    let next = 0;
+    let sent = 0;
+    let failure: { error: unknown } | null = null;
+    let canceled = false;
+    const work = async () => {
+      while (!failure && !canceled) {
+        if (options.isCanceled?.()) {
+          canceled = true;
+          return;
+        }
+        const index = next++;
+        if (index >= count) return;
+        const chunk = blob.slice(index * chunkSize, (index + 1) * chunkSize);
+        try {
+          await this.#sendChunk(uploadId, await readBlobAsBase64(chunk), start === undefined ? undefined : start + index * chunkSize);
+        } catch (error) {
+          failure ??= { error };
+          return;
+        }
+        sent += chunk.size;
+        options.onProgress?.(sent, blob.size);
+      }
+    };
+    const workers = start === undefined ? 1 : Math.min(UPLOAD_PARALLEL, Math.max(count, 1));
+    await Promise.all(Array.from({ length: workers }, work));
+    if (failure) throw (failure as { error: unknown }).error;
+    if (canceled) return false;
+    if (open && start !== undefined) open.end = start + blob.size;
     return true;
   }
 
   /**
-   * Complete a multipart upload and create the file
+   * Complete a multipart upload and create the file. The size of the whole
+   * is checked by the server when it is known: given as `totalSize`, or what
+   * {@link appendMultipartUploadData} sent.
    */
   async completeMultipartUpload(
     uploadId: string,
     path: string,
     name: string,
     mimeType: string,
-    overwrite?: boolean
+    overwrite?: boolean,
+    totalSize?: number
   ): Promise<Node> {
+    const open = openUploads.get(uploadId);
+    const size = totalSize ?? (open && open.end >= 0 ? open.end : undefined);
     const data = await this.#client.mutation<{ completeMultipartUpload: Node }>(
       CONTENT_MUTATIONS.COMPLETE_MULTIPART_UPLOAD,
-      { input: { uploadId, path, name, mimeType, overwrite } }
+      { input: size === undefined ? { uploadId, path, name, mimeType, overwrite } : { uploadId, path, name, mimeType, overwrite, totalSize: size } }
     );
+    openUploads.delete(uploadId);
     return data.completeMultipartUpload;
   }
 
@@ -1012,6 +1114,7 @@ export class ContentServiceGraphQL {
    * Abort a multipart upload
    */
   async abortMultipartUpload(uploadId: string): Promise<boolean> {
+    openUploads.delete(uploadId);
     const data = await this.#client.mutation<{ abortMultipartUpload: boolean }>(
       CONTENT_MUTATIONS.ABORT_MULTIPART_UPLOAD,
       { input: { uploadId } }

@@ -20,20 +20,16 @@
  * SOFTWARE.
  */
 
+
 package org.mintjams.rt.cms.internal.graphql;
 
 import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.util.Base64;
 import java.util.Calendar;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.UUID;
 
 import javax.jcr.Node;
 import javax.jcr.RepositoryException;
@@ -41,16 +37,15 @@ import javax.jcr.Session;
 
 import org.mintjams.jcr.JcrPath;
 import org.mintjams.jcr.util.JCRs;
-import org.mintjams.rt.cms.internal.CmsService;
-import org.mintjams.rt.cms.internal.script.resource.JcrAction;
+import org.mintjams.rt.cms.internal.upload.Uploads;
 
 /**
- * Manages multipart file uploads for GraphQL mutations.
- * Handles temporary file storage for chunked uploads.
+ * The chunked uploads of GraphQL ({@code initiateMultipartUpload} and what
+ * follows it) for the user of a session, in the session's workspace. The
+ * bytes are staged by {@link Uploads}, on the node that answered
+ * {@code initiate}; whatever reaches another node is passed to that one.
  */
 public class MultipartUploadManager {
-
-	private static final String UPLOAD_DIR_PREFIX = "graphql-upload-";
 
 	private final Session session;
 
@@ -58,238 +53,164 @@ public class MultipartUploadManager {
 		this.session = session;
 	}
 
-	/**
-	 * Initiate a new multipart upload.
-	 * Creates a temporary file for storing uploaded chunks.
-	 *
-	 * @return Map containing uploadId and totalSize (initially 0)
-	 */
-	public Map<String, Object> initiate() throws IOException {
-		// Generate unique upload ID
-		String uploadId = UUID.randomUUID().toString();
+	private String userId() {
+		return session.getUserID();
+	}
 
-		// Create upload directory if it doesn't exist
-		Path uploadDir = getUploadDirectory();
-		if (!Files.exists(uploadDir)) {
-			Files.createDirectories(uploadDir);
-		}
-
-		// Create empty temporary file
-		Path uploadFile = getUploadFilePath(uploadId);
-		Files.createFile(uploadFile);
-
-		Map<String, Object> result = new HashMap<>();
-		result.put("uploadId", uploadId);
-		result.put("totalSize", 0L);
-
-		return result;
+	private String workspace() {
+		return session.getWorkspace().getName();
 	}
 
 	/**
-	 * Append a chunk of data to an existing upload.
+	 * Initiate a new multipart upload.
 	 *
-	 * @param uploadId The upload identifier
-	 * @param base64Data Base64 encoded chunk data
-	 * @return Map containing uploadId and updated totalSize
+	 * @return Map containing uploadId, totalSize (0) and chunkSize
 	 */
-	public Map<String, Object> append(String uploadId, String base64Data) throws IOException {
+	public Map<String, Object> initiate() throws IOException {
+		String uploadId = Uploads.get().initiate(userId(), workspace());
+		return info(uploadId, 0L);
+	}
+
+	/**
+	 * Writes a Base64 chunk at the offset, or after the last chunk when the
+	 * offset is {@code null}.
+	 *
+	 * @return Map containing uploadId, totalSize (the bytes held from offset 0
+	 *         without a gap) and chunkSize
+	 */
+	public Map<String, Object> append(String uploadId, String base64Data, Long offset) throws IOException {
 		if (uploadId == null || uploadId.trim().isEmpty()) {
 			throw new IllegalArgumentException("uploadId is required");
 		}
-
 		if (base64Data == null || base64Data.trim().isEmpty()) {
 			throw new IllegalArgumentException("data is required");
 		}
-
-		Path uploadFile = getUploadFilePath(uploadId);
-		if (!Files.exists(uploadFile)) {
-			throw new IllegalArgumentException("Upload not found: " + uploadId);
-		}
-
-		// Decode Base64 data and append to file
 		byte[] data = Base64.getDecoder().decode(base64Data.trim());
-		try (OutputStream out = Files.newOutputStream(uploadFile, StandardOpenOption.APPEND)) {
-			out.write(data);
-		}
+		long size = Uploads.get().append(uploadId, userId(), workspace(), offset, data);
+		return info(uploadId, size);
+	}
 
-		// Get updated file size
-		long totalSize = Files.size(uploadFile);
-
+	private static Map<String, Object> info(String uploadId, long totalSize) {
 		Map<String, Object> result = new HashMap<>();
 		result.put("uploadId", uploadId);
 		result.put("totalSize", totalSize);
-
+		result.put("chunkSize", Uploads.getChunkSize());
 		return result;
 	}
 
 	/**
-	 * Complete a multipart upload by creating the JCR node.
+	 * Complete a multipart upload by writing it to a file node. The upload is
+	 * discarded once the file is saved; when anything fails it is kept, so
+	 * that missing chunks can be sent and the call made again.
 	 *
-	 * @param uploadId The upload identifier
-	 * @param parentPath Parent node path
-	 * @param name File name
-	 * @param mimeType MIME type
-	 * @param overwrite Whether to overwrite existing file
-	 * @return The created Node
+	 * @param totalSize the size of the whole file, or a negative value when
+	 *                  the whole is what the chunks cover
+	 * @return The created or overwritten Node
 	 */
-	public Node complete(String uploadId, String parentPath, String name, String mimeType, boolean overwrite) throws Exception {
+	public Node complete(String uploadId, String parentPath, String name, String mimeType, boolean overwrite,
+			long totalSize) throws Exception {
 		if (uploadId == null || uploadId.trim().isEmpty()) {
 			throw new IllegalArgumentException("uploadId is required");
 		}
-
 		if (parentPath == null || parentPath.trim().isEmpty()) {
 			throw new IllegalArgumentException("path is required");
 		}
-
 		if (name == null || name.trim().isEmpty()) {
 			throw new IllegalArgumentException("name is required");
 		}
-
 		if (mimeType == null || mimeType.trim().isEmpty()) {
 			throw new IllegalArgumentException("mimeType is required");
 		}
 
-		Path uploadFile = getUploadFilePath(uploadId);
-		if (!Files.exists(uploadFile)) {
-			throw new IllegalArgumentException("Upload not found: " + uploadId);
+		// Checked before anything is written: a missing chunk is told now.
+		Uploads.get().completeSize(uploadId, userId(), workspace(), totalSize);
+
+		Calendar now = Calendar.getInstance();
+		if (!session.nodeExists(parentPath)) {
+			JCRs.getOrCreateFolder(JcrPath.valueOf(parentPath), session);
+		}
+		Node parentNode = session.getNode(parentPath);
+		String targetPath = "/".equals(parentPath) ? "/" + name : parentPath + "/" + name;
+
+		Node fileNode;
+		if (session.nodeExists(targetPath)) {
+			if (!overwrite) {
+				throw new IllegalArgumentException("Node already exists: " + targetPath);
+			}
+			// Overwrite existing node — preserve existing MIME type
+			fileNode = session.getNode(targetPath);
+			FileContents.checkReplaceable(fileNode);
+			Node existingContent = JCRs.getContentNode(fileNode);
+			if (existingContent.hasProperty("jcr:mimeType")) {
+				mimeType = existingContent.getProperty("jcr:mimeType").getString();
+			}
+		} else {
+			fileNode = JCRs.createFile(parentNode, name);
 		}
 
-		try {
-			Calendar now = Calendar.getInstance();
-
-			// Check if parent exists
-			if (!session.nodeExists(parentPath)) {
-				JCRs.getOrCreateFolder(JcrPath.valueOf(parentPath), session);
-			}
-
-			Node parentNode = session.getNode(parentPath);
-
-			// Build target path
-			String targetPath;
-			if ("/".equals(parentPath)) {
-				targetPath = "/" + name;
-			} else {
-				targetPath = parentPath + "/" + name;
-			}
-
-			// Check for existing node
-			Node fileNode;
-			if (session.nodeExists(targetPath)) {
-				if (!overwrite) {
-					throw new IllegalArgumentException("Node already exists: " + targetPath);
-				}
-
-				// Overwrite existing node — preserve existing MIME type
-				fileNode = session.getNode(targetPath);
-				// The content is in jcr:content, which the JCR layer protects only
-				// under a deep lock; a file locked shallow before files were
-				// always locked deep is refused here.
-				JcrAction.create(fileNode).addLockToken().checkLock();
-				Node existingContent = JCRs.getContentNode(fileNode);
-				if (existingContent.hasProperty("jcr:mimeType")) {
-					mimeType = existingContent.getProperty("jcr:mimeType").getString();
-				}
-			} else {
-				// Create nt:file node
-				fileNode = JCRs.createFile(parentNode, name);
-			}
-
-			// Write file
-			writeFile(fileNode, uploadFile, mimeType, now);
-
-			session.save();
-
-			// Re-get node after save
-			Node savedNode = session.getNode(targetPath);
-
-			return savedNode;
-		} finally {
-			// Clean up temporary file
-			deleteUploadFile(uploadId);
+		try (InputStream in = new BufferedInputStream(openInputStream(uploadId, totalSize))) {
+			JCRs.write(fileNode, in);
 		}
+		Node contentNode = JCRs.getContentNode(fileNode);
+		contentNode.setProperty("jcr:mimeType", mimeType);
+		contentNode.setProperty("jcr:lastModified", now);
+		contentNode.setProperty("jcr:lastModifiedBy", session.getUserID());
+
+		session.save();
+		deleteQuietly(uploadId);
+		return session.getNode(targetPath);
 	}
 
 	/**
-	 * Abort a multipart upload and clean up temporary files.
+	 * Abort a multipart upload and discard what it staged.
 	 *
-	 * @param uploadId The upload identifier
-	 * @return true if successfully aborted
+	 * @return true if there was such an upload
 	 */
 	public boolean abort(String uploadId) throws IOException {
 		if (uploadId == null || uploadId.trim().isEmpty()) {
 			throw new IllegalArgumentException("uploadId is required");
 		}
-
-		return deleteUploadFile(uploadId);
+		return Uploads.get().discard(uploadId, userId(), workspace());
 	}
 
 	/**
-	 * Open an InputStream for reading a completed upload.
-	 * The caller is responsible for closing the stream and calling deleteUpload() afterward.
-	 *
-	 * @param uploadId The upload identifier
-	 * @return BufferedInputStream for reading the upload content
+	 * Opens the whole upload for reading. The caller closes the stream and
+	 * calls {@link #deleteUpload} once the bytes are where they belong.
 	 */
 	public InputStream openInputStream(String uploadId) throws IOException {
-		Path uploadFile = getUploadFilePath(uploadId);
-		if (!Files.exists(uploadFile)) {
-			throw new IllegalArgumentException("Upload not found: " + uploadId);
-		}
-		return new BufferedInputStream(Files.newInputStream(uploadFile));
+		return openInputStream(uploadId, -1L);
 	}
 
-	/**
-	 * Delete a temporary upload file without completing it.
-	 * Use after reading via openInputStream() or to cancel an upload.
-	 *
-	 * @param uploadId The upload identifier
-	 * @return true if the file was deleted
-	 */
+	public InputStream openInputStream(String uploadId, long totalSize) throws IOException {
+		return Uploads.get().open(uploadId, userId(), workspace(), totalSize);
+	}
+
+	/** The size of the whole upload, checked to have no gap. */
+	public long size(String uploadId) throws IOException {
+		return Uploads.get().completeSize(uploadId, userId(), workspace(), -1L);
+	}
+
+	/** Discards the upload. */
 	public boolean deleteUpload(String uploadId) throws IOException {
-		return deleteUploadFile(uploadId);
+		return Uploads.get().discard(uploadId, userId(), workspace());
+	}
+
+	/** Discards the upload; a failure is no failure of the caller's, the sweep removes it later. */
+	public void deleteQuietly(String uploadId) {
+		try {
+			deleteUpload(uploadId);
+		} catch (Throwable ignore) {}
 	}
 
 	/**
-	 * Get the upload directory path.
+	 * Writes the upload as the value of a binary property, then discards it.
 	 */
-	private Path getUploadDirectory() {
-		return CmsService.getTemporaryDirectoryPath().resolve("graphql-uploads");
-	}
-
-	/**
-	 * Get the file path for a specific upload.
-	 */
-	private Path getUploadFilePath(String uploadId) {
-		return getUploadDirectory().resolve(UPLOAD_DIR_PREFIX + uploadId);
-	}
-
-	/**
-	 * Delete the temporary upload file.
-	 */
-	private boolean deleteUploadFile(String uploadId) throws IOException {
-		Path uploadFile = getUploadFilePath(uploadId);
-		if (Files.exists(uploadFile)) {
-			Files.delete(uploadFile);
-			return true;
+	public javax.jcr.Binary createBinary(String uploadId) throws IOException, RepositoryException {
+		javax.jcr.Binary binary;
+		try (InputStream in = openInputStream(uploadId)) {
+			binary = session.getValueFactory().createBinary(in);
 		}
-		return false;
-	}
-
-	/**
-	 * Write the content of the upload file to the JCR node.
-	 */
-	private void writeFile(Node fileNode, Path uploadFile, String mimeType, Calendar modified) throws RepositoryException, IOException {
-		// Set content body
-		try (BufferedInputStream in = new BufferedInputStream(Files.newInputStream(uploadFile))) {
-			JCRs.write(fileNode, in);
-		}
-
-		// Create jcr:content node
-		Node contentNode = JCRs.getContentNode(fileNode);
-
-		// Set content properties
-		contentNode.setProperty("jcr:mimeType", mimeType);
-		contentNode.setProperty("jcr:lastModified", modified);
-		contentNode.setProperty("jcr:lastModifiedBy", session.getUserID());
+		deleteQuietly(uploadId);
+		return binary;
 	}
 }

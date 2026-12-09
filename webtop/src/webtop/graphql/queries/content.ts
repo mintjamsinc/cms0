@@ -598,6 +598,7 @@ ${LIST_NODE_FIELDS}
         phase
         targetWorkspace
         downloadUrl
+        resultDetail
         timestamp
       }
     }
@@ -1030,6 +1031,7 @@ export const CONTENT_MUTATIONS = {
       initiateMultipartUpload(input: $input) {
         uploadId
         totalSize
+        chunkSize
       }
     }
   `,
@@ -1040,6 +1042,7 @@ export const CONTENT_MUTATIONS = {
       appendMultipartUploadChunk(input: $input) {
         uploadId
         totalSize
+        chunkSize
       }
     }
   `,

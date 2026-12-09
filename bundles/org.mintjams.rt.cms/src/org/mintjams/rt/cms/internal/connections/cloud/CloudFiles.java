@@ -23,6 +23,7 @@
 package org.mintjams.rt.cms.internal.connections.cloud;
 
 import java.io.ByteArrayInputStream;
+import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -127,6 +128,81 @@ public final class CloudFiles {
 	/** A call against the provider with the user's token. */
 	public interface Call<T> {
 		T run(String token) throws IOException, RepositoryException;
+	}
+
+	/**
+	 * Watches an export to a drive while it runs (a job reports it as
+	 * progress): the bytes the provider has read, each file of a folder once
+	 * it is written, and whether to stop. Stopping fails the read under way
+	 * with {@link CancelledException}; what the provider had received of an
+	 * unfinished upload is left to the provider, which drops it.
+	 */
+	public interface Monitor {
+		Monitor NONE = new Monitor() {};
+
+		/** The provider has read {@code count} more bytes of the file being sent. */
+		default void sent(long count) {}
+
+		/** A file of a folder being exported has been written to the drive. */
+		default void fileDone(String path) {}
+
+		default boolean isCancelled() {
+			return false;
+		}
+	}
+
+	/** Opens the content to send; called again when the call is made once more with a fresh token. */
+	public interface Content {
+		InputStream open() throws IOException;
+	}
+
+	/** An export stopped because its {@link Monitor} asked to. */
+	public static final class CancelledException extends IOException {
+		private static final long serialVersionUID = 1L;
+
+		public CancelledException() {
+			super("The export was cancelled.");
+		}
+	}
+
+	/** Content as the provider reads it, told to the monitor; refuses to go on once the monitor says stop. */
+	private static final class MonitoredInputStream extends FilterInputStream {
+		private final Monitor fMonitor;
+
+		MonitoredInputStream(InputStream in, Monitor monitor) {
+			super(in);
+			fMonitor = monitor;
+		}
+
+		@Override
+		public int read() throws IOException {
+			checkCancelled();
+			int b = super.read();
+			if (b >= 0) {
+				fMonitor.sent(1);
+			}
+			return b;
+		}
+
+		@Override
+		public int read(byte[] b, int off, int len) throws IOException {
+			checkCancelled();
+			int n = super.read(b, off, len);
+			if (n > 0) {
+				fMonitor.sent(n);
+			}
+			return n;
+		}
+
+		private void checkCancelled() throws IOException {
+			if (fMonitor.isCancelled()) {
+				throw new CancelledException();
+			}
+		}
+	}
+
+	private static InputStream monitored(InputStream in, Monitor monitor) {
+		return (monitor == Monitor.NONE) ? in : new MonitoredInputStream(in, monitor);
 	}
 
 	private static final class Cached {
@@ -458,6 +534,18 @@ public final class CloudFiles {
 	 */
 	public static CloudEntry exportNode(Session session, String providerId, String path, String driveId,
 			String folderId, String name, boolean convert) throws IOException, RepositoryException {
+		return exportNode(session, providerId, path, driveId, folderId, name, convert, Conflict.RENAME, Monitor.NONE);
+	}
+
+	/**
+	 * {@link #exportNode(Session, String, String, String, String, String, boolean)}
+	 * with a choice for a name the drive folder already has, and a monitor. The
+	 * choice applies to a file; a folder is always written as a new folder,
+	 * which gets a number when the name is taken.
+	 */
+	public static CloudEntry exportNode(Session session, String providerId, String path, String driveId,
+			String folderId, String name, boolean convert, Conflict conflict, Monitor monitor)
+			throws IOException, RepositoryException {
 		CloudProvider provider = requireProvider(providerId);
 		if (path == null || !path.startsWith("/") || !session.nodeExists(path)) {
 			throw new IllegalArgumentException("The file " + path + " does not exist.");
@@ -470,25 +558,42 @@ public final class CloudFiles {
 			if (JCRs.isFolder(node)) {
 				String folderName = (name == null || name.isBlank()) ? node.getName() : name;
 				CloudEntry made = folderFor(token, provider, driveId, folderId, folderName);
-				exportChildren(token, provider, node, made, 0);
+				exportChildren(token, provider, node, made, 0, monitor);
 				return made;
 			}
-			return exportFile(token, provider, node, driveId, folderId, name, convert);
+			return exportFile(token, provider, node, driveId, folderId, name, convert, conflict, monitor);
 		});
 	}
 
+	/**
+	 * The files a folder export of {@code node} would send: 1 for a file, the
+	 * files below it for a folder. Counted the way the export walks, so it is
+	 * the total the export's progress runs to.
+	 */
+	public static long countFiles(Node node) throws RepositoryException {
+		if (!JCRs.isFolder(node)) {
+			return JCRs.isFile(node) ? 1 : 0;
+		}
+		long count = 0;
+		for (NodeIterator it = node.getNodes(); it.hasNext();) {
+			count += countFiles(it.nextNode());
+		}
+		return count;
+	}
+
 	private static CloudEntry exportFile(String token, CloudProvider provider, Node file, String driveId,
-			String folderId, String name, boolean convert) throws IOException, RepositoryException {
+			String folderId, String name, boolean convert, Conflict conflict, Monitor monitor)
+			throws IOException, RepositoryException {
 		String mimeType = JCRs.getMimeType(file);
 		String uploadName = (name == null || name.isBlank()) ? file.getName() : name;
-		try (InputStream in = JCRs.getContentAsStream(file)) {
+		try (InputStream in = monitored(JCRs.getContentAsStream(file), monitor)) {
 			return upload(token, provider, driveId, folderId, uploadName, mimeType, in, JCRs.getContentLength(file),
-					convert, Conflict.RENAME);
+					convert, conflict);
 		}
 	}
 
-	private static void exportChildren(String token, CloudProvider provider, Node from, CloudEntry to, int depth)
-			throws IOException, RepositoryException {
+	private static void exportChildren(String token, CloudProvider provider, Node from, CloudEntry to, int depth,
+			Monitor monitor) throws IOException, RepositoryException {
 		if (depth > 32) {
 			throw new IllegalArgumentException("The folder is nested too deeply to be exported.");
 		}
@@ -502,11 +607,23 @@ public final class CloudFiles {
 				throw new IllegalArgumentException("The folder " + from.getName() + " holds more than " + FOLDER_LIMIT
 						+ " entries; it is too large to export in one go.");
 			}
+			if (monitor.isCancelled()) {
+				throw new CancelledException();
+			}
 			if (JCRs.isFolder(child)) {
 				CloudEntry made = folderFor(token, provider, to.getDriveId(), to.getId(), child.getName());
-				exportChildren(token, provider, child, made, depth + 1);
+				exportChildren(token, provider, child, made, depth + 1, monitor);
 			} else {
-				exportFile(token, provider, child, to.getDriveId(), to.getId(), null, false);
+				// A folder's progress is counted in files; the bytes of each
+				// are only watched for a stop.
+				exportFile(token, provider, child, to.getDriveId(), to.getId(), null, false, Conflict.RENAME,
+						(monitor == Monitor.NONE) ? Monitor.NONE : new Monitor() {
+							@Override
+							public boolean isCancelled() {
+								return monitor.isCancelled();
+							}
+						});
+				monitor.fileDone(child.getPath());
 			}
 		}
 	}
@@ -520,6 +637,26 @@ public final class CloudFiles {
 		}
 		return call(session.getUserID(), providerId, token -> upload(token, provider, driveId, folderId, name,
 				mimeType, new ByteArrayInputStream(content), content.length, convert, Conflict.RENAME));
+	}
+
+	/**
+	 * Uploads content that is not in the repository — bytes staged by the
+	 * browser, say — as a file of a folder of a drive, {@code length} bytes
+	 * long, the name resolved as {@code conflict} says. {@code content} is
+	 * opened again when the call has to be made once more with a fresh token.
+	 */
+	public static CloudEntry exportContent(String userId, String providerId, String driveId, String folderId,
+			String name, String mimeType, Content content, long length, boolean convert, Conflict conflict,
+			Monitor monitor) throws IOException, RepositoryException {
+		CloudProvider provider = requireProvider(providerId);
+		if (name == null || name.isBlank()) {
+			throw new IllegalArgumentException("name is required.");
+		}
+		return call(userId, providerId, token -> {
+			try (InputStream in = monitored(content.open(), monitor)) {
+				return upload(token, provider, driveId, folderId, name, mimeType, in, length, convert, conflict);
+			}
+		});
 	}
 
 	/**

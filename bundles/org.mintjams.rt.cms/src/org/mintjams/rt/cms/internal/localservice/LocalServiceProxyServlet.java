@@ -70,8 +70,7 @@ import org.osgi.service.http.whiteboard.HttpWhiteboardConstants;
  * the CMS's own origin (an {@code Origin} that names another site is refused).
  *
  * <p>The CMS's cookies and an {@code Authorization} header are not passed on:
- * the service authorizes its own work (a WOPI editor, for one, with the access
- * token of the document) and never needs the user's CMS login.
+ * the service authorizes its own work and never needs the user's CMS login.
  *
  * <p>In a cluster, a request of a session whose WebSocket another node holds
  * is passed to that node and answered from there (see

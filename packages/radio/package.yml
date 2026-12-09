@@ -7,7 +7,7 @@
 format: cms-package
 formatVersion: 1
 id: jp.mintjams.radio
-version: 1.0.0
+version: 1.0.1
 title: Radio
 description: Plays internet radio stations, chosen from a public station directory or added by hand. Favourites and history are kept for each user.
 vendor:

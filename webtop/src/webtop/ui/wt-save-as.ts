@@ -5,10 +5,12 @@
 //         :formats="saveAsFormats" default-format="memo" :labels="saveAsLabels"
 //         @saved="onSaveAsSaved($event.detail)"></wt-save-as>
 //
-// The chip carries the content as `application/x-webtop-save`; the Content
-// Browser (a folder of the repository or of cloud storage) and the Desktop
-// write it and answer on the `webtop-save-as` channel with the token the chip
-// was given. The dialog closes once the chip has been dropped somewhere that
+// The chip is a save drag (`lib/drag-save.ts`) of one file, the content as a
+// Blob; the Content Browser (a folder of the repository or of cloud storage)
+// and the Desktop write it and answer on the `webtop-save-as` channel with the
+// token the chip was given. The drag data also keeps the chip's earlier form
+// (`{name, mimeType, content}`) for the receivers of earlier releases, since
+// an editor package can run on an older platform. The dialog closes once the chip has been dropped somewhere that
 // took it, stays open when the drop was refused, and `saved` fires when the
 // answer arrives:
 //
@@ -32,6 +34,7 @@
 
 import { defineComponent } from '@mintjamsinc/ichigojs';
 import type { WtToastMessage } from './wt-toast.js';
+import { startSaveDrag, endSaveDrag } from '../lib/drag-save.js';
 
 export type SaveAsTarget = 'repository' | 'cloud:google' | 'cloud:microsoft';
 
@@ -225,20 +228,21 @@ defineComponent('wt-save-as', {
 			this.error = '';
 			const mimeType = this.mimeTypeFor(format, name);
 			this.token = Date.now().toString(36) + Math.random().toString(36).slice(2);
-			const payload: Record<string, unknown> = { name, mimeType, content, saveAsToken: this.token };
-			if (format.convert) {
-				payload.convert = format.convert;
+			const convert = format.convert || null;
+			const legacy: Record<string, unknown> = { name, mimeType, content };
+			if (convert) {
+				legacy.convert = convert;
 			}
-			event.dataTransfer.effectAllowed = 'copy';
-			event.dataTransfer.setData('application/x-webtop-save', JSON.stringify(payload));
-			event.dataTransfer.setData('text/plain', name);
-			// What the receivers look at on dragover: the chip's type and where
-			// it may land. A drag leaves the frame, so it goes on the top window.
-			try {
-				(window.parent as any).__webtopDragData = {
-					save: { name, mimeType, convert: format.convert || null, targets: format.targets ? [...format.targets] : null },
-				};
-			} catch (_) { /* cross-origin safety */ }
+			startSaveDrag(event, [{
+				name,
+				mimeType,
+				source: { kind: 'blob', blob: new Blob([content], { type: mimeType }) },
+			}], {
+				saveAsToken: this.token,
+				convert,
+				targets: format.targets ? [...format.targets] : null,
+				legacy,
+			});
 		},
 		onDragEnd(this: any, event: DragEvent): void {
 			this.clearDragData();
@@ -249,12 +253,7 @@ defineComponent('wt-save-as', {
 			}
 		},
 		clearDragData(): void {
-			try {
-				const top = window.parent as any;
-				if (top.__webtopDragData && top.__webtopDragData.save) {
-					top.__webtopDragData = null;
-				}
-			} catch (_) { /* cross-origin safety */ }
+			endSaveDrag();
 		},
 		onSaveAsComplete(this: any, data: any): void {
 			if (!data || data.type !== 'save-as-complete' || !this.token || data.saveAsToken !== this.token) {

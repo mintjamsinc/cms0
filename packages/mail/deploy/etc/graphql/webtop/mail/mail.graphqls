@@ -310,4 +310,20 @@ extend type Mutation {
   """Removes an address from the suggestions: from the saved addresses and from
   those mail was sent to. Returns false when it was in neither."""
   forgetMailAddress(address: String!): Boolean!
+  """Saves attachment `index` of one of the caller's messages as a file in the
+  folder `path` of this workspace, read and written on the server. `name`
+  defaults to the attachment's name. With `overwrite`, an existing file of that
+  name keeps its node (version history, lock, access control) and gets the new
+  content, which a checked-in file or a lock held by someone else refuses;
+  without it, an existing name is refused. Returns the path of the saved file."""
+  saveMailAttachment(id: ID!, index: Int!, path: String!, name: String, overwrite: Boolean = false): String!
+  """Starts uploading attachment `index` of one of the caller's messages to a
+  folder of the caller's cloud drive (`folderId` null: the drive's root), read
+  on the server and sent from there. Returns the job id at once: follow
+  jobProgress(jobId), whose final event carries the cloud entry as
+  resultDetail. `conflict` is fail, replace or rename (the default), as for the
+  platform's cloud exports; `convert` turns the file into the provider's own
+  document."""
+  exportMailAttachment(id: ID!, index: Int!, provider: String!, driveId: String = "me", folderId: String,
+    name: String, convert: Boolean = false, conflict: String = "rename"): String!
 }
