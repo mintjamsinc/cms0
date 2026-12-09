@@ -7,7 +7,7 @@
 format: cms-package
 formatVersion: 1
 id: jp.mintjams.games.numberplace
-version: 1.0.1
+version: 1.0.2
 title: Number Place
 description: Number Place, played alone, against the computer, or with another user of the Webtop, solving one board together or against each other. Invitations are sent as chat messages.
 vendor:

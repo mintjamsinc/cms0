@@ -7,7 +7,7 @@
 format: cms-package
 formatVersion: 1
 id: jp.mintjams.games.reversi
-version: 1.0.1
+version: 1.0.2
 title: Reversi
 description: Reversi against the computer (four levels), between two people at one desktop, or against another user of the Webtop. Invitations are sent as chat messages.
 vendor:

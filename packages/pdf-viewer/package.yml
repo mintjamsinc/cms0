@@ -7,7 +7,7 @@
 format: cms-package
 formatVersion: 1
 id: jp.mintjams.pdf-viewer
-version: 1.0.1
+version: 1.0.2
 title: PDF Viewer
 description: Shows the PDF files of the repository in the Webtop.
 vendor:
