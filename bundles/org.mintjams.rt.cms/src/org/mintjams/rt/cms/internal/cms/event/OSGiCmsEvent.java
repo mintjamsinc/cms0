@@ -37,6 +37,7 @@ public class OSGiCmsEvent implements CmsEvent {
 	private final List<String> fPropertyNames;
 	private final String fSourcePath;
 	private final String fUserID;
+	private final String fNodeId;
 
 	public OSGiCmsEvent(Event event) {
 		fTopic = event.getTopic();
@@ -55,6 +56,7 @@ public class OSGiCmsEvent implements CmsEvent {
 			fSourcePath = null;
 		}
 		fUserID = (String) event.getProperty("user_id");
+		fNodeId = (String) event.getProperty("node_id");
 	}
 
 	@Override
@@ -95,6 +97,11 @@ public class OSGiCmsEvent implements CmsEvent {
 	@Override
 	public String getUserID() {
 		return fUserID;
+	}
+
+	@Override
+	public String getNodeId() {
+		return fNodeId;
 	}
 
 }

@@ -30,7 +30,7 @@ export type EventHandler<T = unknown> = (data: T) => void;
 // graphql/types.ts). Keep them in sync with the server schema's event types.
 // ---------------------------------------------------------------------------
 const SELECTIONS = {
-  node: 'eventType path identifier nodeType sourcePath userId timestamp',
+  node: 'eventType path identifier nodeType sourcePath userId nodeId timestamp',
   preference: 'category data userId timestamp',
   wallpaper: 'userId action filename timestamp',
   avatar: 'userId timestamp',

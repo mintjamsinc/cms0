@@ -42,4 +42,11 @@ public interface CmsEvent {
 
 	String getUserID();
 
+	/**
+	 * Returns the identifier of the cluster node that committed the change
+	 * ({@code org.mintjams.jcr.cluster.nodeId}), or {@code null} when the
+	 * event does not carry one.
+	 */
+	String getNodeId();
+
 }

@@ -681,7 +681,14 @@ public class JournalObserver implements Adaptable, Closeable {
 		}
 	}
 
-	private void postEvent(AdaptableMap<String, Object> event) throws RepositoryException {
+	/**
+	 * Posts an item-level event of a transaction to the OSGi event bus.
+	 *
+	 * @param nodeId the identifier of the cluster node that committed the
+	 *               transaction ({@code org.mintjams.jcr.cluster.nodeId}),
+	 *               posted as {@code node_id}
+	 */
+	private void postEvent(AdaptableMap<String, Object> event, String nodeId) throws RepositoryException {
 		String modifier;
 		switch (event.getInteger("event_type")) {
 		case Event.NODE_ADDED:
@@ -704,6 +711,9 @@ public class JournalObserver implements Adaptable, Closeable {
 				.put("workspace", fWorkspaceProvider.getWorkspaceName())
 				.put("user_id", event.getString("user_id"))
 				.build();
+		if (Strings.isNotEmpty(nodeId)) {
+			p.put("node_id", nodeId);
+		}
 		if (event.containsKey("properties")) {
 			@SuppressWarnings("unchecked")
 			List<String> properties = (List<String>) event.get("properties");
@@ -1408,18 +1418,20 @@ public class JournalObserver implements Adaptable, Closeable {
 	 * {@link IndexUpdateException}. Any other failure ends it where it
 	 * happened.
 	 *
+	 * @param nodeId     the identifier of the cluster node that committed the
+	 *                   transaction, posted with each event as {@code node_id}
 	 * @param postEvents {@code false} when the events of the transaction were
 	 *                   posted by an earlier attempt, and only the search index
 	 *                   is still to be brought up to it
 	 */
-	private void processTransaction(JcrWorkspace workspace, String transactionId, boolean postEvents)
+	private void processTransaction(JcrWorkspace workspace, String transactionId, String nodeId, boolean postEvents)
 			throws IOException, SQLException, RepositoryException {
 		// Read side of the pipeline lock: a staged rebuild's final catch-up and
 		// swap (the write side) wait for the transaction being applied here and
 		// briefly hold back the next one.
 		fPipelineLock.readLock().lock();
 		try {
-			processTransactionLocked(workspace, transactionId, postEvents);
+			processTransactionLocked(workspace, transactionId, nodeId, postEvents);
 		} finally {
 			fPipelineLock.readLock().unlock();
 		}
@@ -1459,7 +1471,7 @@ public class JournalObserver implements Adaptable, Closeable {
 		private boolean fEventsPosted;
 	}
 
-	private void processTransactionLocked(JcrWorkspace workspace, String transactionId, boolean postEvents)
+	private void processTransactionLocked(JcrWorkspace workspace, String transactionId, String nodeId, boolean postEvents)
 			throws IOException, SQLException, RepositoryException {
 		WorkspaceQuery workspaceQuery = Adaptables.getAdapter(workspace, WorkspaceQuery.class);
 		try (Query.Result result = workspaceQuery.journal().listJournal(transactionId)) {
@@ -1700,7 +1712,7 @@ public class JournalObserver implements Adaptable, Closeable {
 			// route or a script to load again) are not to miss it.
 			if (postEvents) {
 				for (AdaptableMap<String, Object> event : events.values()) {
-					postEvent(event);
+					postEvent(event, nodeId);
 				}
 			}
 
@@ -1761,12 +1773,13 @@ public class JournalObserver implements Adaptable, Closeable {
 		private void apply(String transactionId) {
 			int attempts = 0;
 			boolean postEvents = true;
+			String nodeId = adaptTo(JcrRepository.class).getConfiguration().getClusterNodeId();
 			while (!fCloseRequested) {
 				boolean begun = false;
 				boolean applied = false;
 				try (JcrWorkspace workspace = fWorkspaceProvider.createSession(new SystemPrincipal())) {
 					begun = true;
-					processTransaction(workspace, transactionId, postEvents);
+					processTransaction(workspace, transactionId, nodeId, postEvents);
 					applied = true;
 				} catch (Throwable ex) {
 					if (applied) {
@@ -1942,7 +1955,8 @@ public class JournalObserver implements Adaptable, Closeable {
 						if (!fProcessed.contains(transactionId)) {
 							FailedReplay failed = fFailed.get(transactionId);
 							try {
-								processTransaction(workspace, transactionId, failed == null || !failed.fEventsPosted);
+								processTransaction(workspace, transactionId, marker.getString("node_id"),
+										failed == null || !failed.fEventsPosted);
 								fFailed.remove(transactionId);
 								setProcessed(transactionId);
 							} catch (Throwable ex) {

@@ -445,6 +445,8 @@ type NodeChangeEvent {
   """Original path for moved nodes."""
   sourcePath: String
   userId: String
+  """The cluster node that committed the change (its `org.mintjams.jcr.cluster.nodeId`)."""
+  nodeId: String
   timestamp: DateTime
 }
 

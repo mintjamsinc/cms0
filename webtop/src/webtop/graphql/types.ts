@@ -1104,6 +1104,8 @@ export interface NodeChangeEvent {
   node?: Node;
   timestamp: string;
   userId: string;
+  // The cluster node that committed the change (its org.mintjams.jcr.cluster.nodeId).
+  nodeId?: string;
 }
 
 /** One folder's or file's total content size, as emitted by the `contentLengths` subscription. */

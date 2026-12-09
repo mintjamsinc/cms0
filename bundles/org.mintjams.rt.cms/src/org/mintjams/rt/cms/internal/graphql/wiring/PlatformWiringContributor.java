@@ -2399,6 +2399,7 @@ public final class PlatformWiringContributor implements WiringContributor {
 			data.put("path", path);
 			data.put("timestamp", ISO8601.now());
 			data.put("userId", event.getUserID());
+			data.put("nodeId", event.getNodeId());
 			if (identifier != null) {
 				data.put("identifier", identifier);
 			}
@@ -2431,6 +2432,7 @@ public final class PlatformWiringContributor implements WiringContributor {
 		}
 		data.put("timestamp", ISO8601.now());
 		data.put("userId", event.getUserID());
+		data.put("nodeId", event.getNodeId());
 		return data;
 	}
 

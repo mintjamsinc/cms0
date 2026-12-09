@@ -76,7 +76,7 @@ public final class ClusterJournal {
 	public static Query.Result listCommittedTransactions(Connection connection, long afterSeq, String excludeNodeId,
 			int limit) throws SQLException {
 		return Query.newBuilder(connection)
-				.setStatement("SELECT commit_seq, transaction_id, committed FROM jcr_journal_commits"
+				.setStatement("SELECT commit_seq, transaction_id, node_id, committed FROM jcr_journal_commits"
 						+ " WHERE commit_seq > {{seq}} AND node_id <> {{nodeId}}"
 						+ " ORDER BY commit_seq")
 				.setVariable("seq", afterSeq)
