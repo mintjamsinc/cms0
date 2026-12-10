@@ -17,9 +17,9 @@
  * A single, plain file does not need an archive — callers should download it
  * directly and not route it through here.
  */
-import type { ContentServiceGraphQL } from './content-service-graphql.js';
-import type { EventHub } from '../realtime/event-hub.js';
-import type { ImportArchiveOptions, JobProgressEvent, JobStatus } from '../graphql/types.js';
+import type { ContentServiceGraphQL } from '../../services/content-service-graphql.js';
+import type { EventHub } from '../../realtime/event-hub.js';
+import type { ImportArchiveOptions, JobProgressEvent, JobStatus } from '../../graphql/types.js';
 
 export interface ArchiveItem {
 	path: string;

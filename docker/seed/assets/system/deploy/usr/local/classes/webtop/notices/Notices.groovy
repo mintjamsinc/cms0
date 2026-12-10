@@ -33,6 +33,16 @@ import java.security.SecureRandom;
  *
  * At most MAX_KEPT notices are kept per user, the oldest going first; a new
  * notice with the key of an earlier one replaces it, read or not.
+ *
+ * A user's own app may publish to the user's own list ({@link #publishOwn}),
+ * now or at a later time. A notice for a later time is held: it is kept in
+ * the same folder with the time in notice:due, and is no part of the list
+ * until the release route (etc/eip/routes/webtop/notices.xml) finds it due
+ * and takes notice:due off ({@link #releaseDue}). Its id carries that time
+ * from the start, so the notice reads as published then, and the desktops,
+ * which watch the folder, take it as a new notice when it is released. At
+ * most MAX_HELD notices are held per user, besides the MAX_KEPT published,
+ * and none further ahead than a year. The key replaces held notices too.
  */
 class Notices {
 
@@ -44,9 +54,17 @@ class Notices {
 	static final String READ_PROPERTY = 'notice:read';
 	static final String KEY_PROPERTY = 'notice:key';
 	static final String APP_PROPERTY = 'notice:app';
+	/** When a held notice is to be published; there is none on a published notice. */
+	static final String DUE_PROPERTY = 'notice:due';
 	static final String ALL_PRIVILEGES = 'jcr:all';
 
 	static final int MAX_KEPT = 100;
+	/** How many notices may be held for a later time per user, besides the MAX_KEPT published. */
+	static final int MAX_HELD = 100;
+	/** How far ahead a notice may be held, in years. */
+	static final int MAX_AHEAD_YEARS = 1;
+	/** How many due notices one pass of the release route publishes; the rest wait for the next pass. */
+	static final int MAX_RELEASED = 50;
 	static final int MAX_TEXT = 500;
 	static final int MAX_SHORT = 255;
 	static final int MAX_JSON = 16 * 1024;
@@ -82,7 +100,7 @@ class Notices {
 			Throwable failed = null;
 			for (String user : users) {
 				try {
-					String id = record(scriptAPI, service, user, checked);
+					String id = record(scriptAPI, service, user, checked, null);
 					if (id != null) {
 						ids.add(id);
 					}
@@ -98,7 +116,7 @@ class Notices {
 		return ids;
 	}
 
-	/** Takes back the notices of the key from each recipient, e.g. when the task they are about is done. */
+	/** Takes back the notices of the key from each recipient, held or published, e.g. when the task they are about is done. */
 	static void withdraw(scriptAPI, String key, Collection<String> recipients) {
 		String checkedKey = shortText(key);
 		List<String> users = usersOf(recipients);
@@ -137,7 +155,39 @@ class Notices {
 
 	// --- the caller's own list (the resolvers) --------------------------------
 
-	/** The caller's notices, newest first, up to MAX_KEPT. */
+	/**
+	 * Keeps a notice for the caller, as an app of theirs asks: published now,
+	 * or held until notice.at when that is still to come (at most a year
+	 * ahead, at most MAX_HELD held). The notice is checked as any other is.
+	 * Returns it as the list answers it; a held one with `at` its due time.
+	 */
+	static Map publishOwn(context, Map notice) {
+		String user = callerOf(context);
+		Map checked = check(notice);
+		Date due = dueOf(notice.at);
+		def api = scriptAPI(context);
+		return withService(api) { service ->
+			String id = record(api, service, user, checked, due);
+			if (id == null) {
+				throw new IllegalStateException("No notices are kept for ${user}.".toString());
+			}
+			def root = service.session.getResource(userRoot(user));
+			return readRecord(service.getAttribute('JSON'), root.getResource(id));
+		} as Map;
+	}
+
+	/** Takes back the caller's notices of the key, held or published. Returns whether there was any. */
+	static boolean withdrawOwn(context, String key) {
+		String checkedKey = shortText(key);
+		if (!checkedKey) {
+			return false;
+		}
+		return update(context) { root ->
+			return removeByKey(root, checkedKey) > 0;
+		};
+	}
+
+	/** The caller's notices, newest first, up to MAX_KEPT; held ones are not yet in the list. */
 	static List<Map> list(context) {
 		String user = callerOf(context);
 		return withService(scriptAPI(context)) { service ->
@@ -151,7 +201,11 @@ class Notices {
 				if (notices.size() >= MAX_KEPT) {
 					break;
 				}
-				Map read = readRecord(service.getAttribute('JSON'), root.getResource(id));
+				def file = root.getResource(id);
+				if (isHeld(file)) {
+					continue;
+				}
+				Map read = readRecord(service.getAttribute('JSON'), file);
 				if (read != null) {
 					notices.add(read);
 				}
@@ -174,11 +228,11 @@ class Notices {
 		return userRoot(user);
 	}
 
-	/** Marks the caller's notice read. Returns whether there was one. */
+	/** Marks the caller's notice read. Returns whether there was one (a held notice is none yet). */
 	static boolean markRead(context, String id) {
 		return update(context) { root ->
 			def file = root.getResource(checkId(id));
-			if (!file.exists()) {
+			if (!file.exists() || isHeld(file)) {
 				return false;
 			}
 			if (!isRead(file)) {
@@ -194,7 +248,7 @@ class Notices {
 			boolean changed = false;
 			for (String id : names(root)) {
 				def file = root.getResource(id);
-				if (!isRead(file)) {
+				if (!isHeld(file) && !isRead(file)) {
 					file.setProperty(READ_PROPERTY, true);
 					changed = true;
 				}
@@ -203,11 +257,11 @@ class Notices {
 		};
 	}
 
-	/** Dismisses the caller's notice. Returns whether there was one. */
+	/** Dismisses the caller's notice. Returns whether there was one (a held notice is none yet). */
 	static boolean remove(context, String id) {
 		return update(context) { root ->
 			def file = root.getResource(checkId(id));
-			if (!file.exists()) {
+			if (!file.exists() || isHeld(file)) {
 				return false;
 			}
 			file.remove();
@@ -215,10 +269,14 @@ class Notices {
 		};
 	}
 
-	/** Dismisses every notice of the caller. Returns whether there was any. */
+	/**
+	 * Dismisses every notice of the caller. Returns whether there was any.
+	 * Held notices stay: the caller has not seen them yet, and the app that
+	 * holds them takes them back by key.
+	 */
 	static boolean clear(context) {
 		return update(context) { root ->
-			List<String> ids = names(root);
+			List<String> ids = publishedNames(root);
 			for (String id : ids) {
 				root.getResource(id).remove();
 			}
@@ -247,15 +305,89 @@ class Notices {
 		} as boolean;
 	}
 
+	// --- releasing held notices (the route) ----------------------------------
+
+	/**
+	 * Publishes the held notices that have come due, as the notice service
+	 * user: takes notice:due off, and the notice, whose id carries the due
+	 * time, is in the list from then on, read as published at that time. A
+	 * notice whose `until` has passed meanwhile is released all the same and
+	 * stays unread; the desktop does not raise a toast for it.
+	 *
+	 * The release route (etc/eip/routes/webtop/notices.xml) calls this every
+	 * minute on every node of a cluster. Releasing is the same wherever it
+	 * runs and the id does not change, so a notice two nodes release at once
+	 * is still one notice and one toast; a commit that loses to the other
+	 * node is rolled back and the notice found released on the next pass.
+	 *
+	 * A pass releases at most MAX_RELEASED, the earliest due first; the rest
+	 * wait for the next pass. The query finds the held notices the service
+	 * user may read; the search index lags a commit by moments, so what
+	 * decides is read from the files themselves. Returns what was done:
+	 * released, failed (counts), error (the first failure) and more (whether
+	 * due notices were left for the next pass).
+	 */
+	static Map releaseDue(scriptAPI) {
+		return withService(scriptAPI) { service ->
+			def session = service.session;
+			Date now = new Date();
+			def result = service.getAttribute('XPath').newBuilder().
+					append("${HOMES}/*/${FOLDER}/*[@${DUE_PROPERTY} <= \$now] order by xs:dateTime(@${DUE_PROPERTY})".toString()).
+					variable('now', now).
+					build().offset(0L).limit(MAX_RELEASED as long).execute();
+			List<String> paths = [];
+			for (Object r : result.resources) {
+				paths.add(r.path as String);
+			}
+			int released = 0;
+			int failed = 0;
+			String error = null;
+			for (String path : paths) {
+				try {
+					if (release(session, path, now)) {
+						released++;
+					}
+				} catch (Throwable ex) {
+					session.rollback();
+					failed++;
+					error = error ?: "${path}: ${ex.message}".toString();
+				}
+			}
+			return [released: released, failed: failed, error: error, more: result.hasMore()];
+		} as Map;
+	}
+
+	/** Releases the held notice at the path when it is due. Returns whether it did. */
+	private static boolean release(session, String path, Date now) {
+		// The user comes from the path, as the folder is the user's list.
+		def m = (path =~ /^\/home\/users\/([^\/]+)\/notices\/([0-9a-f]{20})$/);
+		if (!m.matches()) {
+			return false;
+		}
+		def file = session.getResource(path);
+		if (!file.exists() || !isHeld(file)) {
+			return false;
+		}
+		if (file.getProperty(DUE_PROPERTY).getDate().getTimeInMillis() > now.getTime()) {
+			return false;
+		}
+		file.removeProperty(DUE_PROPERTY);
+		trim(session.getResource(userRoot(m.group(1))), m.group(2));
+		session.commit();
+		return true;
+	}
+
 	// --- the records ----------------------------------------------------------
 
 	/**
 	 * Writes the notice for the user: replaces an earlier notice of the same
-	 * key, and lets the oldest go beyond MAX_KEPT. Returns the id, or null
-	 * when there is no such user. Two notices for one user may be written at
-	 * the same time, so a commit that fails is tried again.
+	 * key, held or published, and lets the oldest published go beyond
+	 * MAX_KEPT. With a due time the notice is held until then, and refused
+	 * when MAX_HELD are held already. Returns the id, or null when there is no
+	 * such user. Two notices for one user may be written at the same time, so
+	 * a commit that fails is tried again.
 	 */
-	private static String record(scriptAPI, service, String user, Map notice) {
+	private static String record(scriptAPI, service, String user, Map notice, Date due) {
 		def session = service.session;
 		String content = service.getAttribute('JSON').stringify(notice) as String;
 		if (content.getBytes('UTF-8').length > MAX_JSON) {
@@ -271,7 +403,12 @@ class Notices {
 				if (key) {
 					removeByKey(root, key);
 				}
-				String id = newId();
+				if (due != null && heldCount(root) >= MAX_HELD) {
+					throw new IllegalArgumentException("Too many notices are scheduled (at most ${MAX_HELD}).".toString());
+				}
+				// A held notice is named for the time it is due, so that it reads as
+				// published then and sorts among the others by that time.
+				String id = newId((due != null) ? due.getTime() : System.currentTimeMillis());
 				def file = root.getResource(id);
 				file.createFile();
 				file.write(content);
@@ -284,15 +421,16 @@ class Notices {
 				if (notice.app) {
 					file.setProperty(APP_PROPERTY, notice.app as String);
 				}
-				List<String> ids = names(root);
-				int over = ids.size() - MAX_KEPT;
-				for (int i = 0; i < over; i++) {
-					if (ids[i] != id) {
-						root.getResource(ids[i]).remove();
-					}
+				if (due != null) {
+					file.setProperty(DUE_PROPERTY, due);
+				} else {
+					trim(root, id);
 				}
 				session.commit();
 				return id;
+			} catch (IllegalArgumentException ex) {
+				session.rollback();
+				throw ex;
 			} catch (Throwable ex) {
 				session.rollback();
 				if (attempt >= 2) {
@@ -300,6 +438,30 @@ class Notices {
 				}
 			}
 		}
+	}
+
+	/** Lets the oldest published notices go beyond MAX_KEPT, all but the one of the id. Returns how many went. */
+	private static int trim(root, String keep) {
+		List<String> ids = publishedNames(root);
+		int over = ids.size() - MAX_KEPT;
+		int removed = 0;
+		for (int i = 0; i < ids.size() && removed < over; i++) {
+			if (ids[i] != keep) {
+				root.getResource(ids[i]).remove();
+				removed++;
+			}
+		}
+		return removed;
+	}
+
+	private static int heldCount(root) {
+		int held = 0;
+		for (String id : names(root)) {
+			if (isHeld(root.getResource(id))) {
+				held++;
+			}
+		}
+		return held;
 	}
 
 	/** Removes the records of the key under the root; returns how many. */
@@ -347,6 +509,11 @@ class Notices {
 
 	private static boolean isRead(file) {
 		return file.hasProperty(READ_PROPERTY) && file.getProperty(READ_PROPERTY).getBoolean();
+	}
+
+	/** Whether the record is held for a later time, and so no part of the list yet. */
+	private static boolean isHeld(file) {
+		return file.hasProperty(DUE_PROPERTY);
 	}
 
 	/**
@@ -405,6 +572,17 @@ class Notices {
 			}
 		}
 		return l.sort();
+	}
+
+	/** The names of the published records under the root, oldest first. */
+	private static List<String> publishedNames(root) {
+		List<String> l = [];
+		for (String id : names(root)) {
+			if (!isHeld(root.getResource(id))) {
+				l.add(id);
+			}
+		}
+		return l;
 	}
 
 	// --- the shape of a notice ------------------------------------------------
@@ -510,6 +688,30 @@ class Notices {
 		return null;
 	}
 
+	/**
+	 * The time a notice is to be held until (notice.at), or null to publish it
+	 * now: when there is none or it has come. Refused when it is no point in
+	 * time or further ahead than MAX_AHEAD_YEARS.
+	 */
+	private static Date dueOf(Object value) {
+		if (value == null || (value instanceof CharSequence && !value)) {
+			return null;
+		}
+		String at = instant(value);
+		if (at == null) {
+			throw new IllegalArgumentException("Invalid time: ${value}".toString());
+		}
+		java.time.Instant due = java.time.Instant.parse(at);
+		java.time.Instant now = java.time.Instant.now();
+		if (!due.isAfter(now)) {
+			return null;
+		}
+		if (due.isAfter(now.atOffset(java.time.ZoneOffset.UTC).plusYears(MAX_AHEAD_YEARS).toInstant())) {
+			throw new IllegalArgumentException("A notice can be scheduled at most ${MAX_AHEAD_YEARS} year ahead.".toString());
+		}
+		return Date.from(due);
+	}
+
 	/** A text of a notice: a string, or a message reference { id, params, fallback }; null for anything else. */
 	private static Object text(Object value) {
 		if (value instanceof CharSequence) {
@@ -561,7 +763,12 @@ class Notices {
 
 	/** The id of a notice written now: the time, then random digits, so ids sort in the order they were written. */
 	static String newId() {
-		StringBuilder buf = new StringBuilder(String.format('%012x', System.currentTimeMillis()));
+		return newId(System.currentTimeMillis());
+	}
+
+	/** The id of a notice published at the time (epoch milliseconds): the time, then random digits. */
+	static String newId(long time) {
+		StringBuilder buf = new StringBuilder(String.format('%012x', time));
 		while (buf.length() < 20) {
 			buf.append(Integer.toHexString(RANDOM.nextInt(16)));
 		}

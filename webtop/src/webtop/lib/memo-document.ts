@@ -1,8 +1,9 @@
 // The memo document: what a memo can hold and how it is stored.
 //
-// One definition for every editor of a memo, so that the Memo app and the
-// embeddable editor (ui/memo-editor.ts, wt-memo.esm.js) accept the same
-// documents and write the same file. The Memo app adds its own working
+// The embeddable editor (ui/memo-editor.ts, wt-memo.esm.js) is built from
+// this file; the Memo app carries a copy (apps/memo/memo-document.ts), as it
+// carries its own Tiptap. Keep the two the same, so that the Memo app and
+// the embeddable editor accept the same documents and write the same file. The Memo app adds its own working
 // blocks (the slash menu, dataset and conversation blocks, the drag handle,
 // find & replace) on top of these; the embeddable editor shows those blocks
 // as placeholders and keeps them as they are.

@@ -227,16 +227,13 @@ export const App = {
 			const vm = this;
 
 			vm.messageListener = (event: MessageEvent) => {
-				if (event.origin !== window.location.origin) return;
+				if (event.origin !== window.location.origin || event.source !== window.parent) return;
 				const { type, ...payload } = event.data || {};
 				if (type === 'theme-changed') {
 					document.documentElement.dataset.theme = payload.theme;
 				}
 				if (handleLocalizationMessage(type, vm.localization, vm.instance)) {
 					return;
-				}
-				if (type === 'context-menu-action') {
-					vm.handleContextMenuAction(payload.action);
 				}
 				// Drill-down re-target while already open (singleton re-launch).
 				if (type === 'app-reopen') {
@@ -661,14 +658,12 @@ export const App = {
 			menuItems.push({ type: 'separator', id: '', label: '' });
 			menuItems.push({ id: 'delete-deployment', label: this.t('app.bpm-console.action.deleteDeployment', undefined, 'Delete Deployment'), icon: 'bi-trash', danger: true });
 
-			// Request context menu from parent window
-			window.parent.postMessage({
-				type: 'show-context-menu',
-				x: event.clientX,
-				y: event.clientY,
+			this.instance?.popup.open({
+				anchor: { left: event.clientX, top: event.clientY },
 				items: menuItems,
-				sourceAppId: this.instance?.id,
-			}, window.location.origin);
+			}).result.then((id: string | number | null) => {
+				if (id != null) this.handleContextMenuAction(String(id));
+			});
 		},
 
 		handleContextMenuAction(action: string) {

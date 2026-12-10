@@ -102,13 +102,11 @@ const Widget = {
 			const vm = this;
 
 			vm.messageListener = (event: MessageEvent) => {
-				if (event.origin !== window.location.origin) return;
+				if (event.origin !== window.location.origin || event.source !== window.parent) return;
 				const { type, ...payload } = event.data || {};
 				if (handleLocalizationMessage(type, vm.localization, vm.widget)) return;
 				if (type === 'theme-changed') {
 					document.documentElement.dataset.theme = payload.theme;
-				} else if (type === 'context-menu-action' && typeof payload.action === 'string' && payload.action.startsWith(COLOR_ACTION)) {
-					vm.applyColor(payload.action.substring(COLOR_ACTION.length));
 				}
 			};
 			window.addEventListener('message', vm.messageListener);
@@ -260,16 +258,11 @@ const Widget = {
 				selected: c.key === vm.color,
 			}));
 			const btn = (event.currentTarget as HTMLElement) || (event.target as HTMLElement);
-			const r = btn.getBoundingClientRect();
-			window.parent.postMessage({
-				type: 'show-context-menu',
-				x: r.left,
-				y: r.bottom + 4,
-				variant: 'swatch-grid',
-				columns: 6,
-				items,
-				sourceAppId: vm.widget?.id,
-			}, window.location.origin);
+			vm.widget?.popup.open({ anchor: btn.getBoundingClientRect(), items, variant: 'swatch-grid', columns: 6 })
+				.result.then((id: string | number | null) => {
+					const action = id == null ? '' : String(id);
+					if (action.startsWith(COLOR_ACTION)) vm.applyColor(action.substring(COLOR_ACTION.length));
+				});
 		},
 		applyColor(key: string) {
 			if (!NOTE_COLORS.some((c) => c.key === key) || key === this.color) return;

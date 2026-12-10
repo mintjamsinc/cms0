@@ -78,8 +78,8 @@ import {
 	Tooltip,
 } from "chart.js";
 import type { ActiveElement, ChartConfiguration, ChartData, TooltipItem } from "chart.js";
-import { resolveChartTheme } from "../../lib/chart-theme.js";
-import type { ChartTheme } from "../../lib/chart-theme.js";
+import { resolveChartTheme } from "./chart-theme.js";
+import type { ChartTheme } from "./chart-theme.js";
 
 Chart.register(LineController, LineElement, PointElement, LinearScale, CategoryScale, Tooltip);
 
@@ -326,7 +326,7 @@ export const App = {
 			routeGroupExpand: {} as Record<string, boolean>,
 			managedRoute: null as Route | null,
 			// Route a right-click context menu was opened for (target of the
-			// shell's context-menu-action reply).
+			// chosen action).
 			routeContextRoute: null as Route | null,
 
 			// Routes (shared by both modes)
@@ -736,7 +736,7 @@ export const App = {
 			const vm = this as any;
 
 			vm.messageListener = (event: MessageEvent) => {
-				if (event.origin !== window.location.origin) return;
+				if (event.origin !== window.location.origin || event.source !== window.parent) return;
 				const { type, ...payload } = event.data || {};
 				if (type === 'theme-changed') {
 					document.documentElement.dataset.theme = payload.theme;
@@ -748,18 +748,6 @@ export const App = {
 					// Axis ticks and tooltip headings are formatted with the
 					// localization snapshot's locale / timeZone — repaint them.
 					vm.syncChart();
-					return;
-				}
-				// Shell context-menu selection. The same channel carries both the
-				// routes-tree actions and the Elapsed colour-picker choices, told
-				// apart by the action id's prefix.
-				if (type === 'context-menu-action') {
-					const action = payload.action as string;
-					if (action && action.indexOf('set-band-color:') === 0) {
-						vm.handleColorPickerAction(action.slice('set-band-color:'.length));
-					} else {
-						vm.handleRouteContextMenuAction(action);
-					}
 					return;
 				}
 				// Drill-down re-target while already open (singleton re-launch).
@@ -1704,11 +1692,10 @@ export const App = {
 			return ELAPSED_COLORS[used.length % ELAPSED_COLORS.length].key;
 		},
 
-		// Raise the band-colour picker as a shell-rendered floating popup so it
+		// Raise the band-colour picker as a shell-rendered swatch grid so it
 		// escapes the app iframe (anchored to the clicked chip, dismissed by an
-		// outside click) — the same mechanism as the routes-tree context menu.
-		// The chosen colour returns via the 'context-menu-action' message with an
-		// id of `set-band-color:<key>` (see onMounted / handleColorPickerAction).
+		// outside click) — the same popup as the routes-tree context menu.
+		// The chosen id is `set-band-color:<key>` (see handleColorPickerAction).
 		openColorPicker(bandIndex: number, e: MouseEvent) {
 			const vm = this as any;
 			vm.colorPickerBand = bandIndex;
@@ -1721,18 +1708,14 @@ export const App = {
 			}));
 			// Anchor the grid just below the chip.
 			const target = e.currentTarget as HTMLElement | null;
-			const rect = target ? target.getBoundingClientRect() : { left: e.clientX, bottom: e.clientY } as DOMRect;
-			try {
-				window.parent.postMessage({
-					type: 'show-context-menu',
-					x: rect.left,
-					y: rect.bottom + 4,
-					variant: 'swatch-grid',
-					columns: 6,
-					items,
-					sourceAppId: vm.instance?.id,
-				}, window.location.origin);
-			} catch { /* parent unavailable */ }
+			const anchor = target ? target.getBoundingClientRect() : { left: e.clientX, top: e.clientY };
+			vm.instance?.popup.open({ anchor, items, variant: 'swatch-grid', columns: 6 })
+				.result.then((id: string | number | null) => {
+					const action = id == null ? '' : String(id);
+					if (action.indexOf('set-band-color:') === 0) {
+						vm.handleColorPickerAction(action.slice('set-band-color:'.length));
+					}
+				});
 		},
 
 		setBandColor(bandIndex: number, key: string) {
@@ -1801,15 +1784,10 @@ export const App = {
 				items.push({ id: 'stopRoute', label: vm.t('app.eip-console.action.stop', undefined, 'Stop'), icon: 'bi-stop-fill', danger: true });
 			}
 			if (items.length === 0) return;
-			try {
-				window.parent.postMessage({
-					type: 'show-context-menu',
-					x: e.clientX,
-					y: e.clientY,
-					items,
-					sourceAppId: vm.instance?.id,
-				}, window.location.origin);
-			} catch { /* parent unavailable */ }
+			vm.instance?.popup.open({ anchor: { left: e.clientX, top: e.clientY }, items })
+				.result.then((id: string | number | null) => {
+					if (id != null) vm.handleRouteContextMenuAction(String(id));
+				});
 		},
 
 		handleRouteContextMenuAction(action: string) {

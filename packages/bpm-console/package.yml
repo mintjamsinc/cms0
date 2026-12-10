@@ -1,0 +1,30 @@
+# The BPM Console app of the Webtop, a package bundled with MintJams CMS and
+# installed with it only (not offered in a catalog).
+#
+# The process engine it runs is part of the platform.
+#
+# The app (deploy/usr/share/webtop/apps/bpm-console/) and images/icon.svg are
+# added from the built Webtop by scripts/build-bundled-packages.mjs; see
+# documents/packages.md, "Bundled packages".
+format: cms-package
+formatVersion: 1
+id: jp.mintjams.bpm-console
+version: 1.0.0
+title: BPM Console
+description: 'The administrators'' app for running a workspace''s process engine: deploying BPMN process definitions, working with running instances and user tasks, and handling incidents.'
+vendor:
+  name: MintJams Inc.
+  url: https://www.mintjams.jp/
+license: MIT
+category: admin
+tags: [bpm, processes]
+images:
+  icon: images/icon.svg
+locales:
+  ja:
+    title: BPM コンソール
+    description: ワークスペースのプロセスエンジンを運用する管理者向けのアプリです。BPMN のプロセス定義のデプロイ、実行中のインスタンスとユーザータスクの操作、インシデントへの対処を行います。
+requires:
+  # The app runs on the Webtop runtime, which comes with this platform
+  # release.
+  platform: ">=0.8.0"

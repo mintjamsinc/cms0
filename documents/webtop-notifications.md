@@ -89,23 +89,38 @@ the task, the file is what the app keeps and shows, and a notice that
 could not be written (`publish` throws) loses nothing of that. Publish one
 only for what the app also keeps in some durable form.
 
-**From an app**, for something that happened in the browser only (a long
-job finished, an export is ready), with `notify` from
-`webtop/src/webtop/lib/notifications.ts`:
+**From an app**, for its own user, with `instance.api.notices`
+(`webtop/src/webtop/services/notice-service-graphql.ts`):
 
 ```ts
-import { notify } from '../../lib/notifications.js';
-
-notify({
+await instance.api.notices.publish({
   title: { id: 'app.myapp.export.done', fallback: 'Export finished' },
   body: fileName,
   options: { path: exportedPath },
+  key: 'export:' + jobId,
 });
 ```
 
-The app is the sender's unless `app` names another. The message to the
-shell is `{ type: 'notify', ...notice }`. Such a notice is for this browser
-only and goes with the session: it is about something this browser did.
+The notice is kept like any other: in the notification center, on every
+desktop the user has open, and there when they come back. It goes to the
+user who calls only; a notice for someone else comes from a script. The app
+is the caller's unless `app` names another. The same checks apply as to a
+script's notice: a title, at most three buttons, `chime` or `ring` as the
+sound. A notice with the `key` of one kept takes its place, and
+`instance.api.notices.withdraw(key)` takes the user's notices with the key
+back (false when there was none).
+
+**At a later time** — a reminder — the notice carries `at`, at most a year
+ahead: it is kept, out of the list, until then, and appears within about a
+minute of it, whether or not a window of the app, or the browser, is open
+(a browser opened later finds it unread in the center). A notice held for
+later is replaced and withdrawn by its key as one shown is; clearing the
+center leaves it alone. A user holds at most a hundred such notices, beside
+the hundred shown; `publish` refuses the one past that, and an `at` more
+than a year ahead. An `at` in the past publishes at once. A notice whose
+`until` passed before it was shown is shown unread in the center, without a
+toast. Something that repeats — every day, every week — is held one time
+at a time: the app holds the next when the last one is shown.
 
 **On the topic** `webtop/notifications`
 ([`topic-messages.md`](topic-messages.md)), as before: a topic message to
@@ -117,7 +132,7 @@ options — no more than that user could do by sending a message. Such a
 notice may carry buttons, which only open an app as a click does, but
 `persistent` and `sound` are dropped from it: a toast that stays or rings
 comes from a script, or from the reader's own app. A notice kept on the
-server comes from a script only.
+server comes from a script, or from an app for its own user.
 
 **From the server, for a task**: the route
 `etc/eip/routes/webtop/notices.xml` keeps a notice for the user a task is
@@ -263,15 +278,15 @@ center shows one entry per conversation, the latest.
 
 | | |
 |---|---|
-| `/home/users/<user>/notices/<id>` | one file per notice, the notice as JSON; `notice:read`, `notice:key`, `notice:app` as properties |
+| `/home/users/<user>/notices/<id>` | one file per notice, the notice as JSON; `notice:read`, `notice:key`, `notice:app` as properties; `notice:due` while it is held for later |
 | `docker/seed/.../classes/webtop/notices/Notices.groovy` | the records: `publish`, `withdraw`, and what the resolvers do for the caller |
 | `docker/seed/.../classes/webtop/notices/TaskNotices.groovy` | the "task assigned" notice, from the engine's task events |
-| `docker/seed/.../etc/graphql/webtop/notices` | `webtopNotices`, `webtopNoticeWatchPath`, `webtopNoticeRead`, `webtopNoticesReadAll`, `webtopNoticeRemove`, `webtopNoticesClear` |
-| `docker/seed/.../etc/eip/routes/webtop/notices.xml` | the route that keeps a task's notice |
+| `docker/seed/.../etc/graphql/webtop/notices` | `webtopNotices`, `webtopNoticeWatchPath`, `webtopNoticeRead`, `webtopNoticesReadAll`, `webtopNoticeRemove`, `webtopNoticesClear`; `webtopNoticePublish`, `webtopNoticeWithdraw` for apps |
+| `docker/seed/.../etc/eip/routes/webtop/notices.xml` | the route that keeps a task's notice, and the one that shows held notices when they are due (every minute) |
 | `docker/seed/.../provisioning/notices.yml` | the service user and its group |
-| `webtop/src/webtop/lib/notifications.ts` | the notice's shape and the checks on it; `notify`, `setAppContext` for apps |
+| `webtop/src/webtop/lib/notifications.ts` | the notice's shape and the checks on it; `setAppContext` for apps |
 | `webtop/src/webtop/lib/notice-sound.ts` | the `chime` and `ring` sounds |
-| `webtop/src/webtop/services/notice-service-graphql.ts` | the shell's calls to the resolvers (`api.notices`) |
+| `webtop/src/webtop/services/notice-service-graphql.ts` | the calls to the resolvers (`api.notices`): the shell's, and `publish`, `withdraw` for apps |
 | `webtop/src/webtop/stores/notification-store.ts` | the list the center shows, newest first, 100 at most |
 | `webtop/src/webtop/index.ts`, `index.gsp` | the bell, the center and the toasts (*Notices* in both); the folder and the `webtop/notifications` watches |
 | `docker/seed/.../classes/webtop/chat/ChatNotices.groovy` | what the Chat app publishes |

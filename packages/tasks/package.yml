@@ -1,0 +1,31 @@
+# The Tasks app of the Webtop, a package bundled with MintJams CMS and
+# installed with it only (not offered in a catalog).
+#
+# Its server side (the BPM API and the processes, the package installation
+# among them) is part of the platform.
+#
+# The app (deploy/usr/share/webtop/apps/tasks/) and images/icon.svg are
+# added from the built Webtop by scripts/build-bundled-packages.mjs; see
+# documents/packages.md, "Bundled packages".
+format: cms-package
+formatVersion: 1
+id: jp.mintjams.tasks
+version: 1.0.0
+title: Tasks
+description: Starts business processes and brings you the tasks assigned to you, each with its form. The history shows who did what and when, also after a process has ended.
+vendor:
+  name: MintJams Inc.
+  url: https://www.mintjams.jp/
+license: MIT
+category: business
+tags: [bpm, tasks]
+images:
+  icon: images/icon.svg
+locales:
+  ja:
+    title: タスク
+    description: 業務のプロセスを開始し、自分に割り当てられたタスクをフォームで処理するアプリです。終わったプロセスも、誰がいつ何をしたかを履歴で確認できます。
+requires:
+  # The app runs on the Webtop runtime, which comes with this platform
+  # release.
+  platform: ">=0.8.0"

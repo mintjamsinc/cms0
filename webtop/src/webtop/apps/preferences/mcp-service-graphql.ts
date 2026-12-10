@@ -5,9 +5,9 @@
  * endpoint.
  */
 
-import { GraphQLClient, createGraphQLClient } from '../graphql/client.js';
-import { MCP_QUERIES, MCP_MUTATIONS } from '../graphql/queries/mcp.js';
-import type { McpConnection, SetMcpConnectionInput } from '../graphql/types.js';
+import { GraphQLClient, createGraphQLClient } from '../../graphql/client.js';
+import { MCP_QUERIES, MCP_MUTATIONS } from '../../graphql/queries/mcp.js';
+import type { McpConnection, SetMcpConnectionInput } from '../../graphql/types.js';
 
 export class McpServiceGraphQL {
   #clients = new Map<string, GraphQLClient>();

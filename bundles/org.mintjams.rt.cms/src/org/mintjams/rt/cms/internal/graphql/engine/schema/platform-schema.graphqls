@@ -1351,6 +1351,8 @@ type AppConnection {
   edges: [AppEdge!]!
   pageInfo: PageInfo!
   totalCount: Int!
+  """The apps whose files are in place but which are not listed yet: the listing reads the search index, which follows the commits, so an app installed a moment ago (the bundled packages at the first start of a new image) is listed some seconds later. Counts only apps the caller is offered; 0 once every app is listed."""
+  pending: Int!
 }
 
 type AppEdge {
@@ -1379,6 +1381,8 @@ type App {
   minimumWidth: Int
   minimumHeight: Int
   actions: [AppAction!]!
+  """Whether a silent installation placed the app (the packages bundled with the platform): the Webtop does not tell its users when the app arrives, changes or goes."""
+  silent: Boolean!
   """Desktop widgets the app offers (`extensions.widgets` of app.yml)."""
   widgets: [AppWidget!]!
   """The modules the app adds to other apps (`extensions` of app.yml, e.g. `extensions.content-browser`; not `dashboard` and `widgets`, which have fields of their own). A folder's .extensions.yml turns them on by name."""

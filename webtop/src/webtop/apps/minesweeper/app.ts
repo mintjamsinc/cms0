@@ -65,11 +65,11 @@ import {
 	type MinesweeperMove,
 	type MinesweeperPlayer,
 	type MinesweeperRoom,
-} from "../../services/minesweeper-service-graphql.js";
+} from "./minesweeper-service-graphql.js";
 import { ChatServiceGraphQL } from "../../services/chat-service-graphql.js";
 // Side-effect import: registers the <wt-chat-thread> the room's chat is shown in.
 import { loadChatThreadTemplate } from "../../components/wt-chat-thread.js";
-import { Effects, type EffectPreset } from '../../lib/effects.js';
+import { Effects, type EffectPreset } from './effects.js';
 import {
 	LEVELS,
 	SIZES,
@@ -745,7 +745,7 @@ const App = {
 			const vm = this;
 
 			vm.messageListener = (event: MessageEvent) => {
-				if (event.origin !== window.location.origin) return;
+				if (event.origin !== window.location.origin || event.source !== window.parent) return;
 				const { type, ...payload } = event.data || {};
 				if (handleLocalizationMessage(type, vm.localization, vm.instance)) {
 					return;
@@ -803,6 +803,7 @@ const App = {
 				vm.threadApi = this.$markRaw({
 					chat: new ChatServiceGraphQL(instance.api.graphql),
 					eventHub: instance.api.eventHub,
+					systemEventHub: instance.api.systemEventHub,
 					// What attaching files needs: the content service of this
 					// workspace, and whose home the uploads go to.
 					content: instance.api.content,

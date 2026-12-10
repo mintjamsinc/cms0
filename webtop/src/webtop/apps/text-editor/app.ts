@@ -1,5 +1,6 @@
 import { initUi } from "../../ui/index.js";
 import { ApplicationInstance } from "../../services/webtop-service.js";
+import { openApp, revealInContentBrowser } from '../../lib/open-file.js';
 import type { Node, Property } from "../../graphql/types.js";
 import { BUILD_VERSION } from "../../utils/build-version.js";
 import { nodeToInspectorTarget, type InspectorTarget } from "../../lib/inspector-target.js";
@@ -271,11 +272,6 @@ const fileHandles = new Map<string, FileHandle>();
 // watches whichever file is active so changes made through the Inspector
 // (MIME type, encoding, lock/version) flow back into the editor's own state.
 let activeNodeWatchUnsubscribe: (() => void) | null = null;
-
-// Content Browser app id (see apps/content-browser/app.yml). The Inspector's
-// "Open Containing Folder" action launches a fresh Content Browser at the
-// file's parent folder, since the text-editor has no folder list of its own.
-const CONTENT_BROWSER_APP_ID = '2468cf47-1a30-4053-b80a-9c5486954b08';
 
 function unwatchActiveNode(): void {
 	if (activeNodeWatchUnsubscribe) {
@@ -601,7 +597,7 @@ export const App = {
 			const vm = this;
 
 			vm.messageListener = async (event: MessageEvent) => {
-				if (event.origin !== window.location.origin) return;
+				if (event.origin !== window.location.origin || event.source !== window.parent) return;
 				const { type, ...payload } = event.data || {};
 				if (type === 'theme-changed') {
 					document.documentElement.dataset.theme = payload.theme;
@@ -837,13 +833,7 @@ export const App = {
 		onInspectorRevealItem(target: any) {
 			const path = target?.path;
 			if (!path) return;
-			const idx = path.lastIndexOf('/');
-			const parent = idx > 0 ? path.substring(0, idx) : '/';
-			window.parent?.postMessage({
-				type: 'open-app',
-				appId: CONTENT_BROWSER_APP_ID,
-				options: { initialPath: parent },
-			}, window.location.origin);
+			revealInContentBrowser(path);
 		},
 		// Re-point the active-tab node watch and refresh editor metadata when the
 		// Inspector (or another client) changes the backing node.
@@ -1811,11 +1801,7 @@ export const App = {
 			const launchOptions: Record<string, any> = { previewKey: key };
 			const bounds = vm.computePreviewBounds();
 			if (bounds) launchOptions.initialWindowState = bounds;
-			window.parent?.postMessage({
-				type: 'open-app',
-				appId: PREVIEW_APP_ID,
-				options: launchOptions,
-			}, window.location.origin);
+			openApp(PREVIEW_APP_ID, launchOptions);
 			// If the preview never reports ready (app missing, blocked,
 			// crashed), unstick the toggle so the user can retry.
 			window.setTimeout(() => {

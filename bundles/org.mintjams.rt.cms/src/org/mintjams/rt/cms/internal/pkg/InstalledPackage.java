@@ -42,6 +42,7 @@ public final class InstalledPackage {
 	private final String fInstalledBy;
 	private final String fPreviousVersion;
 	private final String fSourceFileName;
+	private final boolean fSilent;
 	private final String fManifestText;
 	private final Map<String, String> fFiles;
 	private final String fImagesPath;
@@ -50,7 +51,7 @@ public final class InstalledPackage {
 	private boolean fManifestParsed;
 
 	InstalledPackage(String id, String version, String title, String installedAt, String installedBy,
-			String previousVersion, String sourceFileName, String manifestText, Map<String, String> files,
+			String previousVersion, String sourceFileName, boolean silent, String manifestText, Map<String, String> files,
 			String imagesPath, String licensePath) {
 		fId = id;
 		fVersion = version;
@@ -59,6 +60,7 @@ public final class InstalledPackage {
 		fInstalledBy = installedBy;
 		fPreviousVersion = previousVersion;
 		fSourceFileName = sourceFileName;
+		fSilent = silent;
 		fManifestText = manifestText;
 		fFiles = Collections.unmodifiableMap(new LinkedHashMap<>(files));
 		fImagesPath = imagesPath;
@@ -94,6 +96,15 @@ public final class InstalledPackage {
 	/** The file name of the package that was installed. */
 	public String getSourceFileName() {
 		return fSourceFileName;
+	}
+
+	/**
+	 * Whether the installation was silent: the Webtop does not tell its users
+	 * that the apps it placed arrived, changed or went. The packages the image
+	 * bundles are installed so.
+	 */
+	public boolean isSilent() {
+		return fSilent;
 	}
 
 	/** The manifest as it was in the package, or {@code null} when the record has none. */

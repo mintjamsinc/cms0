@@ -3,7 +3,8 @@ import { VDOM } from '@mintjamsinc/ichigojs';
 import { WebtopAPI } from './services/webtop-api.js';
 import { User } from './services/user-service.js';
 import { forgetAvatar } from './services/avatars.js';
-import { Application, ApplicationInstance, type AppWidget, type WidgetLayer } from './services/webtop-service.js';
+import { Application, ApplicationInstance, CLOCK_TICK_EVENT, type AppWidget, type WidgetLayer } from './services/webtop-service.js';
+import type { ListAppsResult } from './services/webtop-service-graphql.js';
 import {
 	WidgetStore,
 	MAX_WIDGET_PLACEMENTS,
@@ -20,7 +21,7 @@ import './components/wt-desktop-icons.js';
 import './components/wt-widget.js';
 import { loadSavedWindowSize } from './components/wt-window.js';
 import { UrlUtils, type UrlInfo } from './utils/url.js';
-import { BUILD_VERSION, appVersion } from './utils/build-version.js';
+import { BUILD_VERSION, appIconQuery } from './utils/build-version.js';
 import { MetadataDefinitionCache } from './services/metadata-cache.js';
 import { I18nService } from './services/webtop-i18n-service.js';
 import {
@@ -32,6 +33,7 @@ import {
 import { deleteContentItems, type DeleteJobHandle, type DeleteJobProgress } from './services/content-delete.js';
 import { readSaveDrag, clearSaveDrag, saveDropAllowedAt, writeSaveDrop, SaveSourceError, type SaveDrag } from './lib/save-drop.js';
 import { NEW_FILE_TYPES, withExtension, type NewFileType } from './lib/new-file-types.js';
+import { CONTENT_BROWSER_APP_ID } from './lib/open-file.js';
 import { type JobStatus, type TopicMessageEvent, isFolderNode } from './graphql/types.js';
 import { notificationStore, notificationActions, type Notification, type NotificationText } from './stores/notification-store.js';
 import { NOTIFICATIONS_TOPIC, toNotice, isExpired, type Notice, type NoticeAction } from './lib/notifications.js';
@@ -87,6 +89,10 @@ const NOTICE_RELOAD_MS = 250;
 // How long after the last node event under apps/ the app list is re-read:
 // an installation writes an app's files one by one.
 const APPS_RELOAD_DEBOUNCE_MS = 1000;
+// While apps are installed but not listed yet, the boot screen reads the list
+// again this often, and gives up waiting after APPS_PENDING_LIMIT_MS.
+const APPS_PENDING_POLL_MS = 2000;
+const APPS_PENDING_LIMIT_MS = 120000;
 // The notices the shell has seen in the store, so that a toast is shown for
 // each one that is new, wherever it came from. Module scope: not reactive.
 let knownNoticeIDs = new Set<string>();
@@ -165,6 +171,7 @@ const WtDesktop = {
 			// sections default to expanded and reset on reload.
 			collapsedCategories: [] as string[],
 			timerId: null,
+			_clockDate: '',
 			appInstances: [],
 			activeAppInstanceID: null as string | null,
 			maximizedWindowIDs: [] as string[],
@@ -210,9 +217,9 @@ const WtDesktop = {
 			selectedSessionID: null as string | null,
 			// Restoring overlay
 			restoringSession: false,
-			// Context menu state. `onAction` is set when the menu was raised
-			// by a shell-realm component (e.g. desktop icons) — the action id
-			// is invoked locally instead of postMessage'd into an iframe.
+			// Context menu of the shell itself (desktop icons, dock, ...): the
+			// chosen id goes to `onAction`. Apps raise theirs with
+			// instance.popup (the app popup below).
 			contextMenu: {
 				visible: false,
 				x: 0,
@@ -225,7 +232,6 @@ const WtDesktop = {
 				variant: 'list' as 'list' | 'swatch-grid',
 				columns: 6,
 				items: [] as { id: string; label: string; icon?: string; iconSvg?: string; swatch?: string; selected?: boolean; danger?: boolean; type?: string }[],
-				sourceAppId: null as string | null,
 				onAction: null as ((id: string) => void) | null,
 				// Raised from inside a shell dialog (e.g. the New File type
 				// selector): stacks the menu above .session-overlay.
@@ -352,7 +358,9 @@ const WtDesktop = {
 				x: 0,
 				y: 0,
 				placement: 'bottom-start' as 'bottom-start' | 'bottom-end' | 'top-start' | 'top-end',
-				items: [] as any[],            // PopupItem[] | PopupGroup[]
+				items: [] as any[],            // (PopupItem | PopupSeparator)[] | PopupGroup[]
+				variant: 'list' as 'list' | 'swatch-grid',
+				columns: 6,
 				minWidth: 0,
 				maxHeight: 0,
 				anchorWidth: 0,
@@ -383,6 +391,10 @@ const WtDesktop = {
 				left: p.x + 'px',
 				top: p.y + 'px',
 			};
+			if (p.variant === 'swatch-grid') {
+				style.gridTemplateColumns = 'repeat(' + p.columns + ', 1fr)';
+				return style;
+			}
 			let min = p.minWidth || p.anchorWidth;
 			if (!min || min < 160) min = 160;
 			if (min) style.minWidth = min + 'px';
@@ -543,8 +555,14 @@ const WtDesktop = {
 			await window.Webtop.api.theme.applyTheme();
 			await window.Webtop.api.wallpaper.applyWallpaper();
 
-			// アプリケーションをロード
-			window.Webtop.apps = (await window.Webtop.api.webtop.listApps()).apps;
+			// アプリケーションをロード。インストールされたばかりのアプリ（新しい
+			// イメージの初回起動で同梱パッケージが入ったとき）は、検索インデックスに
+			// 載るまで一覧に出ない。その間は起動画面のままで待つ（waitForApps）。
+			let listing = await window.Webtop.api.webtop.listApps();
+			if (listing.pending > 0) {
+				listing = await vm.waitForApps(listing, i18nReady);
+			}
+			window.Webtop.apps = listing.apps;
 			vm.sortedApps = window.Webtop.sortedApps;
 			vm.startMenuGroups = window.Webtop.startMenuCategoryGroups;
 
@@ -574,6 +592,7 @@ const WtDesktop = {
 			vm.timerId = setInterval(() => {
 				vm.onTimer();
 			}, 5000);
+			vm.scheduleMinute();
 
 			// イベント
 			document.addEventListener('app-instance-closed', (event: CustomEvent) => {
@@ -703,23 +722,21 @@ const WtDesktop = {
 			widgetPageHideHandler = () => { widgetStore?.flush(); };
 			window.addEventListener('pagehide', widgetPageHideHandler);
 
-			// iframeからのメッセージを受信
-			// Messages from iframes to the main window (e.g. context menu, open-app)
+			// Messages from the windows to the shell (open-app, open-file-with-app,
+			// app-context). Taken only from the shell itself and from the frames
+			// of its app windows and widgets, never from a frame nested in one:
+			// what a message does is done for the window that sent it.
 			window.addEventListener('message', (event: MessageEvent) => {
 				if (event.origin !== window.location.origin) return;
+				const source = event.source as Window | null;
+				if (source !== window && !vm.isShellFrame(source)) return;
 				const { type, ...payload } = event.data || {};
-				if (type === 'show-context-menu') {
-					vm.showContextMenu(payload);
-				} else if (type === 'open-file-with-app') {
+				if (type === 'open-file-with-app') {
 					vm.openFileWithApp(payload);
 				} else if (type === 'open-app') {
 					vm.openAppWithOptions(payload);
-				} else if (type === 'window-control') {
-					vm.handleWindowControl(event.source as Window | null, payload);
-				} else if (type === 'notify') {
-					vm.notifyFromApp(event.source as Window | null, payload);
 				} else if (type === 'app-context') {
-					vm.setInstanceContext(event.source as Window | null, payload.key);
+					vm.setInstanceContext(source, payload.key);
 				}
 			});
 
@@ -914,8 +931,35 @@ const WtDesktop = {
 			}
 
 			window.Webtop.api.theme.applyTheme();
-
-			window.Webtop.api.webtop.postMessage({ type: 'theme-tick' });
+		},
+		/**
+		 * At each minute boundary: the menubar clock, and the clock event every
+		 * instance can listen to (instance.onClockTick), with whether the date
+		 * changed in the user's time zone.
+		 */
+		onMinute() {
+			const vm = this;
+			vm.onTimer();
+			const now = new Date();
+			let date = '';
+			try {
+				date = now.toLocaleDateString('en-CA', { timeZone: window.Webtop.api.localization?.effectiveTimezone || undefined });
+			} catch {
+				date = now.toDateString();
+			}
+			const dateChanged = !!vm._clockDate && vm._clockDate !== date;
+			vm._clockDate = date;
+			document.dispatchEvent(new CustomEvent(CLOCK_TICK_EVENT, { detail: { now, dateChanged } }));
+		},
+		/** Runs onMinute at the next minute boundary, and so on. */
+		scheduleMinute() {
+			const vm = this;
+			const now = new Date();
+			const wait = 60000 - (now.getSeconds() * 1000 + now.getMilliseconds()) + 20;
+			setTimeout(() => {
+				vm.onMinute();
+				vm.scheduleMinute();
+			}, wait);
 		},
 		toggleMenu() {
 			const vm = this;
@@ -942,6 +986,45 @@ const WtDesktop = {
 				console.error('[Webtop] Failed to list workspaces:', err);
 			}
 		},
+		/**
+		 * Keeps the boot screen up while apps are installed but not listed yet
+		 * (`pending`): the listing follows the search index, which comes some
+		 * seconds behind an installation. Says so under the indicator, reads
+		 * the list again every APPS_PENDING_POLL_MS, and gives up after
+		 * APPS_PENDING_LIMIT_MS so that an app that never gets listed does not
+		 * keep the desktop away; the rest then turn up through reloadApps.
+		 */
+		async waitForApps(listing: ListAppsResult, i18nReady: Promise<void>): Promise<ListAppsResult> {
+			const vm = this;
+			await i18nReady;
+			const boot = document.getElementById('boot');
+			const message = document.createElement('div');
+			message.className = 'boot-message';
+			message.setAttribute('role', 'status');
+			boot?.appendChild(message);
+			const show = (count: number) => {
+				message.textContent = vm.t('webtop.boot.preparingApps', { count }, 'Getting the apps ready ({count} left)');
+			};
+			const giveUpAt = Date.now() + APPS_PENDING_LIMIT_MS;
+			try {
+				while (listing.pending > 0 && Date.now() < giveUpAt) {
+					show(listing.pending);
+					await new Promise((resolve) => setTimeout(resolve, APPS_PENDING_POLL_MS));
+					try {
+						listing = await window.Webtop.api.webtop.listApps();
+					} catch (err) {
+						console.warn('[Webtop] Failed to list apps while waiting for them:', err);
+						break;
+					}
+				}
+				if (listing.pending > 0) {
+					console.warn(`[Webtop] ${listing.pending} app(s) not listed yet; showing the desktop without them`);
+				}
+			} finally {
+				message.remove();
+			}
+			return listing;
+		},
 		/** Coalesce the burst of node events an installation produces into one reload. */
 		scheduleAppsReload() {
 			const vm = this;
@@ -951,7 +1034,8 @@ const WtDesktop = {
 				vm.reloadApps();
 			}, APPS_RELOAD_DEBOUNCE_MS);
 		},
-		// Re-read the app list and tell the user what changed. Running
+		// Re-read the app list and tell the user what changed, except for the
+		// apps a silent installation placed (the bundled packages). Running
 		// instances are left alone: a window of a removed app stays open, but
 		// the app's files are gone from the repository, so anything it still
 		// fetches (server-side scripts, i18n, assets) fails — the notice asks
@@ -974,6 +1058,7 @@ const WtDesktop = {
 			const was = new Map(before.map((a) => [a.id, a]));
 			const now = new Set(apps.map((a) => a.id));
 			for (const app of apps) {
+				if (app.silent) continue;
 				const old = was.get(app.id);
 				if (!old) {
 					vm.noticeAppChange('installed', app);
@@ -982,7 +1067,7 @@ const WtDesktop = {
 				}
 			}
 			for (const old of before) {
-				if (!now.has(old.id)) vm.noticeAppChange('removed', old);
+				if (!now.has(old.id) && !old.silent) vm.noticeAppChange('removed', old);
 			}
 		},
 		/** A notice about an app that appeared, changed or went; a click opens it while it exists. */
@@ -1031,7 +1116,7 @@ const WtDesktop = {
 			if (!app?.icon) {
 				return '';
 			}
-			return `./apps/${app.relPath}/${app.icon}?v=${appVersion(app)}`;
+			return `./apps/${app.relPath}/${app.icon}${appIconQuery(app)}`;
 		},
 		// Pick a launch position that doesn't exactly overlap an already-open
 		// window. We cascade by (CASCADE_STEP, CASCADE_STEP) until we find a
@@ -1361,23 +1446,14 @@ const WtDesktop = {
 			return opts;
 		},
 		// Context menu methods
-		showContextMenu(payload: { x: number; y: number; items: any[]; variant?: 'list' | 'swatch-grid'; columns?: number; sourceAppId?: string | null; onAction?: (id: string) => void; overDialog?: boolean }) {
+		showContextMenu(payload: { x: number; y: number; items: any[]; variant?: 'list' | 'swatch-grid'; columns?: number; onAction: (id: string) => void; overDialog?: boolean }) {
 			const vm = this;
 
 			const variant = payload.variant === 'swatch-grid' ? 'swatch-grid' : 'list';
 			const columns = payload.columns && payload.columns > 0 ? payload.columns : 6;
 
-			// iframeの位置を取得して座標を補正
-			let actualX = payload.x;
-			let actualY = payload.y;
-			if (payload.sourceAppId) {
-				const iframe = document.querySelector(`iframe[data-app-id="${payload.sourceAppId}"]`) as HTMLIFrameElement;
-				if (iframe) {
-					const iframeRect = iframe.getBoundingClientRect();
-					actualX = payload.x + iframeRect.left;
-					actualY = payload.y + iframeRect.top;
-				}
-			}
+			const actualX = payload.x;
+			const actualY = payload.y;
 
 			// 画面端からはみ出さないように位置を調整。グリッドと縦リストで
 			// 想定サイズが異なるため、variant ごとに概算する。
@@ -1401,8 +1477,7 @@ const WtDesktop = {
 			vm.contextMenu.variant = variant;
 			vm.contextMenu.columns = columns;
 			vm.contextMenu.items = payload.items;
-			vm.contextMenu.sourceAppId = payload.sourceAppId || null;
-			vm.contextMenu.onAction = payload.onAction || null;
+			vm.contextMenu.onAction = payload.onAction;
 			vm.contextMenu.overDialog = !!payload.overDialog;
 			vm.contextMenu.visible = true;
 		},
@@ -1411,35 +1486,15 @@ const WtDesktop = {
 			vm.contextMenu.visible = false;
 			vm.contextMenu.variant = 'list';
 			vm.contextMenu.items = [];
-			vm.contextMenu.sourceAppId = null;
 			vm.contextMenu.onAction = null;
 			vm.contextMenu.overDialog = false;
 		},
 		onContextMenuAction(action: string) {
 			const vm = this;
-			const sourceAppId = vm.contextMenu.sourceAppId;
 			const onAction = vm.contextMenu.onAction;
 			vm.hideContextMenu();
-
-			// Shell-realm dispatch (e.g. desktop icons) — handled inline.
 			if (onAction) {
 				try { onAction(action); } catch (err) { console.warn('[Webtop] context menu action failed:', err); }
-				return;
-			}
-
-			// アクションをソースアプリに通知
-			if (sourceAppId) {
-				// 該当するiframeを見つけてメッセージを送信
-				const appInstance = vm.appInstances.find((inst: ApplicationInstance) => inst.id === sourceAppId);
-				if (appInstance || vm.widgetPlacements.some((p: WidgetPlacement) => p.id === sourceAppId)) {
-					const iframe = document.querySelector(`iframe[data-app-id="${sourceAppId}"]`) as HTMLIFrameElement;
-					if (iframe?.contentWindow) {
-						iframe.contentWindow.postMessage({
-							type: 'context-menu-action',
-							action: action
-						}, window.location.origin);
-					}
-				}
 			}
 		},
 		// ----------------------------------------------------------------
@@ -1473,7 +1528,7 @@ const WtDesktop = {
 		},
 		showPopup(payload: any) {
 			const vm = this;
-			const iframe = document.querySelector(`iframe[data-app-id="${payload.sourceAppId}"]`) as HTMLIFrameElement | null;
+			const iframe = document.querySelector(`iframe[data-app-id="${CSS.escape(String(payload.sourceAppId ?? ''))}"]`) as HTMLIFrameElement | null;
 			if (!iframe) return;
 			const iframeRect = iframe.getBoundingClientRect();
 			const a = payload.anchor || {};
@@ -1482,10 +1537,13 @@ const WtDesktop = {
 			const pageTop = iframeRect.top + (a.top ?? 0);
 			const pageRight = iframeRect.left + (a.right ?? a.left + (a.width ?? 0));
 			const pageBottom = iframeRect.top + (a.bottom ?? a.top + (a.height ?? 0));
-			const placement = payload.placement || 'bottom-start';
+			// An anchor with no size is a point (a context menu at the mouse):
+			// the popup opens right there and is kept inside the screen.
+			const isPoint = !a.width && !a.height && (a.right ?? a.left) === a.left && (a.bottom ?? a.top) === a.top;
+			const placement = isPoint ? 'bottom-start' : (payload.placement || 'bottom-start');
 
 			let x = pageLeft;
-			let y = pageBottom + 4;
+			let y = isPoint ? pageTop : pageBottom + 4;
 			if (placement === 'bottom-end') { x = pageRight; }
 			if (placement === 'top-start') { y = pageTop - 4; }
 			if (placement === 'top-end') { x = pageRight; y = pageTop - 4; }
@@ -1497,6 +1555,8 @@ const WtDesktop = {
 			vm.popup.y = y;
 			vm.popup.placement = placement;
 			vm.popup.items = payload.items || [];
+			vm.popup.variant = payload.variant === 'swatch-grid' ? 'swatch-grid' : 'list';
+			vm.popup.columns = payload.columns > 0 ? payload.columns : 6;
 			vm.popup.minWidth = payload.minWidth || 0;
 			vm.popup.maxHeight = payload.maxHeight || 0;
 			vm.popup.anchorWidth = a.width || 0;
@@ -1505,6 +1565,25 @@ const WtDesktop = {
 			// shell-document keydown won't see Escape. Attach a capture
 			// listener directly on every same-origin iframe document.
 			(vm as any)._attachPopupEscListeners();
+			// Keep it inside the screen: a point-opened popup moves wholly,
+			// one opened under an element only sideways.
+			const popupId = payload.popupId;
+			vm.$nextTick(() => {
+				if (vm.popup.popupId !== popupId) return;
+				const el = document.getElementById('app-popup');
+				if (!el) return;
+				const r = el.getBoundingClientRect();
+				const dx = r.right > window.innerWidth ? window.innerWidth - r.right : (r.left < 0 ? -r.left : 0);
+				if (dx) vm.popup.x = vm.popup.x + dx;
+				if (isPoint) {
+					const dy = r.bottom > window.innerHeight ? window.innerHeight - r.bottom : (r.top < 0 ? -r.top : 0);
+					if (dy) vm.popup.y = Math.max(0, vm.popup.y + dy);
+				}
+			});
+		},
+		// 'bi-folder' and 'bi bi-folder' both name a Bootstrap icon.
+		popupIconClass(icon: string): string {
+			return /^bi-/.test(icon) ? 'bi ' + icon : icon;
 		},
 		updatePopup(payload: any) {
 			const vm = this;
@@ -1533,7 +1612,7 @@ const WtDesktop = {
 			}
 		},
 		onPopupItemClick(item: any, index: number) {
-			if (item.disabled) return;
+			if (item.disabled || item.type === 'separator') return;
 			const id = item.id ?? index;
 			this.dismissPopup(id);
 		},
@@ -1611,31 +1690,13 @@ const WtDesktop = {
 				iframe.contentWindow.postMessage({ type: 'app-reopen', options }, window.location.origin);
 			}
 		},
-		handleWindowControl(source: Window | null, payload: { action: string; id?: string }) {
-			const vm = this;
-			// Identify the requesting instance: prefer explicit id, otherwise
-			// match the iframe whose contentWindow sent the message.
-			let instance: ApplicationInstance | undefined;
-			if (payload.id) {
-				instance = vm.appInstances.find((i: ApplicationInstance) => i.id === payload.id);
+		/** Whether the window is the frame of one of the shell's app windows or widgets. */
+		isShellFrame(source: Window | null): boolean {
+			if (!source) return false;
+			for (const iframe of Array.from(document.querySelectorAll('iframe[data-app-id]')) as HTMLIFrameElement[]) {
+				if (iframe.contentWindow === source) return true;
 			}
-			if (!instance && source) {
-				for (const iframe of Array.from(document.querySelectorAll('iframe[data-app-id]')) as HTMLIFrameElement[]) {
-					if (iframe.contentWindow === source) {
-						const id = iframe.getAttribute('data-app-id');
-						instance = vm.appInstances.find((i: ApplicationInstance) => i.id === id);
-						break;
-					}
-				}
-			}
-			if (!instance) return;
-			switch (payload.action) {
-				case 'maximize': instance.maximize(); break;
-				case 'minimize': instance.minimize(); break;
-				case 'restore': instance.restore(); break;
-				case 'toggle-maximize': instance.toggleMaximize(); break;
-				case 'close': instance.requestClose(); break;
-			}
+			return false;
 		},
 		// =====================================================================
 		// Notices: toasts and the notification center
@@ -1788,17 +1849,6 @@ const WtDesktop = {
 				});
 			}
 			notificationActions.replaceRemote(notifications);
-		},
-		/** A notice raised by an app's window; the app is the sender's unless named. */
-		notifyFromApp(source: Window | null, payload: Record<string, unknown>) {
-			const vm = this;
-			const notice = toNotice(payload);
-			if (!notice) return;
-			if (!notice.app) {
-				const app = vm.instanceOfWindow(source)?.app ?? vm.widgetAppOfWindow(source);
-				if (app?.relPath) notice.app = app.relPath;
-			}
-			vm.receiveNotice(notice);
 		},
 		/**
 		 * Takes a notice in: kept in the store, and so shown as a toast and
@@ -2031,29 +2081,18 @@ const WtDesktop = {
 		// at a URL (a mail attachment) — for an app that opens files through
 		// lib/file-handle.ts (app.yml `fileHandles: true`); it reaches the app as
 		// `launchOptions.file`, as it is.
+		// A file opened in an app is a launch with `path`, `mimeType` and `file`:
+		// a singleton app already running is brought to the front and given
+		// them as an `app-reopen` message.
 		async openFileWithApp(payload: { appId: string; filePath: string | null; mimeType: string; file?: Record<string, unknown> | null }) {
-			const vm = this;
-			// Find the app by ID
-			const app = window.Webtop.apps.find((a: Application) => a.id === payload.appId);
-			if (!app) {
-				console.warn(`[Webtop] App not found: ${payload.appId}`);
-				return;
-			}
-
-			// Create new instance with launch options
-			const instance = new ApplicationInstance(app, window.Webtop);
-			const pos = vm.computeInitialWindowPosition();
-			const saved = await loadSavedWindowSize(app.id);
-			(instance as any)._initialWindowState = saved
-				? { ...pos, width: saved.width, height: saved.height }
-				: pos;
-			// Store launch options for the window component to pass to the app
-			(instance as any).launchOptions = {
-				path: payload.filePath || null,
-				mimeType: payload.mimeType,
-				...(payload.file ? { file: payload.file } : {}),
-			};
-			vm.appInstances.push(vm.$markRaw(instance));
+			await this.openAppWithOptions({
+				appId: payload.appId,
+				options: {
+					path: payload.filePath || null,
+					mimeType: payload.mimeType,
+					...(payload.file ? { file: payload.file } : {}),
+				},
+			});
 		},
 		// =====================================================================
 		// Desktop drag/drop, paste, selection, context menu, upload progress.
@@ -2551,7 +2590,7 @@ const WtDesktop = {
 		async openDesktopItem(item: any) {
 			const vm = this as any;
 			if (item.isCollection) {
-				vm.openAppWithOptions({ appId: '2468cf47-1a30-4053-b80a-9c5486954b08', options: { initialPath: item.path } });
+				vm.openAppWithOptions({ appId: CONTENT_BROWSER_APP_ID, options: { initialPath: item.path } });
 				return;
 			}
 			const editor = vm._findDesktopEditor(item.mimeType || '');
@@ -2817,7 +2856,7 @@ const WtDesktop = {
 					document.dispatchEvent(new CustomEvent('webtop-desktop-arrange'));
 					return;
 				case 'open-content-browser':
-					vm.openAppWithOptions({ appId: '2468cf47-1a30-4053-b80a-9c5486954b08', options: { initialPath: vm.desktopFolderPath } });
+					vm.openAppWithOptions({ appId: CONTENT_BROWSER_APP_ID, options: { initialPath: vm.desktopFolderPath } });
 					return;
 				case 'open':
 					if (items.length === 1) await vm.openDesktopItem(items[0]);
@@ -3455,19 +3494,6 @@ const WtDesktop = {
 			const literal = widget.title || app.title || widget.identifier;
 			return translate(vm.localization, window.Webtop,
 				`app.${app.relPath}.widget.${widget.identifier}.title`, undefined, literal, app.relPath);
-		},
-		/** The app of the widget whose iframe is the window, or undefined. */
-		widgetAppOfWindow(source: Window | null): Application | undefined {
-			const vm = this as any;
-			if (!source) return undefined;
-			for (const iframe of Array.from(document.querySelectorAll('iframe[data-app-id]')) as HTMLIFrameElement[]) {
-				if (iframe.contentWindow === source) {
-					const id = iframe.getAttribute('data-app-id');
-					const placement = vm.widgetPlacements.find((p: WidgetPlacement) => p.id === id);
-					return placement ? (window.Webtop.apps || []).find((a: Application) => a.id === placement.appId) : undefined;
-				}
-			}
-			return undefined;
 		},
 		showWidgetLimitAlert() {
 			const vm = this as any;

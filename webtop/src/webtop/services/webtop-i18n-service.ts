@@ -662,10 +662,7 @@ export class I18nService {
 		}
 
 		const iframes = document.querySelectorAll<HTMLIFrameElement>('iframe');
-		const message = {
-			type: 'i18n-bundles-updated',
-			event: 'CHANGED',
-		};
+		const message = { type: 'i18n-bundles-updated' };
 		for (const iframe of iframes) {
 			try {
 				iframe.contentWindow?.postMessage(message, window.location.origin);

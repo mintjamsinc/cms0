@@ -36,8 +36,8 @@ import type { Node as GNode, Dataset, DatasetProperty, DatasetPropertyType, Prop
 import { isFolderNode } from '../../graphql/types.js';
 import { Dates } from '../../utils/dates.js';
 import { SWATCH_COLOR_MAP, SWATCH_HIGHLIGHT_COLOR_MAP } from '../../lib/color-palette.js';
-import { propertyTypeIcon } from '../../lib/property-icons.js';
-import { resolveChartTheme } from '../../lib/chart-theme.js';
+import { propertyTypeIcon } from './property-icons.js';
+import { resolveChartTheme } from './chart-theme.js';
 import { Chart } from 'chart.js';
 import type { ChartConfiguration } from 'chart.js';
 import {

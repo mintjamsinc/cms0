@@ -1,4 +1,5 @@
 import { WebtopContext } from '../global.js';
+import type { WebtopAPI } from './webtop-api.js';
 
 // A desktop widget declared in app.yml (`extensions.widgets`): a page of the
 // app the shell places on the desktop outside any window. See WidgetInstance.
@@ -73,6 +74,10 @@ export class Application {
 	// a file served at a URL (a mail attachment) are handed to it as `file` in its
 	// launch options, besides a repository path.
 	get fileHandles(): boolean { return !!this.#data.fileHandles; }
+	// When true, a silent installation placed the app (the packages bundled
+	// with the platform): the shell does not announce that it arrived,
+	// changed or went.
+	get silent(): boolean { return !!this.#data.silent; }
 	get widgets(): AppWidget[] { return this.#data.widgets || []; }
 	// The modules the app adds to other apps (`extensions` in app.yml, except
 	// `dashboard` and `widgets`, which have getters of their own), e.g. to the
@@ -86,8 +91,8 @@ export class Application {
 // Popup service — lets an iframe-hosted app render a dropdown / menu / picker
 // in the shell's DOM (above all iframes), bypassing iframe overflow boundaries.
 // Used for SELECT-replacement dropdowns, autocomplete suggestions, action menus,
-// etc. Items are described declaratively; the shell handles rendering and
-// posts the selected id back via postMessage.
+// context menus, colour pickers, etc. Items are described declaratively; the
+// shell renders them and the chosen id comes back through `result`.
 // =============================================================================
 
 // Trailing icon button on a popup item. Clicking does NOT dismiss the popup;
@@ -106,8 +111,9 @@ export interface PopupItem {
 	id?: string | number;          // returned on selection; falls back to index
 	label: string;
 	description?: string;          // optional secondary text (two-line item)
-	icon?: string;                 // bootstrap icon class (e.g. 'bi bi-folder')
+	icon?: string;                 // bootstrap icon class ('bi bi-folder' or 'bi-folder')
 	iconSvg?: string;              // SVG sprite reference '/path/icons.svg#id' (alt to icon)
+	swatch?: string;               // CSS colour: a dot before the label, or the cell in a swatch grid
 	selected?: boolean;            // current chosen value (bold + check icon)
 	highlighted?: boolean;         // keyboard focus / hover indicator (no check)
 	danger?: boolean;
@@ -136,8 +142,16 @@ export interface PopupGroup {
 	items: PopupItem[];
 }
 
-export type PopupContent = PopupItem[] | PopupGroup[];
+// A dividing line between items of a list.
+export interface PopupSeparator {
+	type: 'separator';
+}
 
+export type PopupContent = (PopupItem | PopupSeparator)[] | PopupGroup[];
+
+// An element's box, or a point: with no size (no right/bottom/width/height),
+// the popup opens at the point and is kept inside the screen — a context menu
+// at the mouse (`{ left: event.clientX, top: event.clientY }`).
 export interface PopupAnchor {
 	left: number;                  // iframe-local viewport coords
 	top: number;
@@ -151,6 +165,10 @@ export interface PopupOptions {
 	anchor: PopupAnchor | DOMRect;
 	placement?: 'bottom-start' | 'bottom-end' | 'top-start' | 'top-end';
 	items: PopupContent;
+	// 'list' (default) or 'swatch-grid': the items as colour cells, `columns`
+	// to a row (default 6). An item without `swatch` is a "no colour" cell.
+	variant?: 'list' | 'swatch-grid';
+	columns?: number;
 	minWidth?: number;
 	maxHeight?: number;
 	// Inline action callbacks. Fire while the popup stays open; the caller
@@ -163,6 +181,46 @@ export interface PopupHandle {
 	update(items: PopupContent): void;     // for live filtering / autocomplete
 	close(): void;
 	result: Promise<string | number | null>;  // null when dismissed
+}
+
+/**
+ * The shell's API as an app's window or widget sees it: the same services,
+ * but `notices` names the app on what it publishes (unless the notice names
+ * another app). Everything else is the shell's API itself: methods are
+ * bound to it, since its private fields are not reachable through a proxy.
+ */
+class AppScopedApi {
+	#app: Application;
+	#target: WebtopAPI | null = null;
+	#proxy: WebtopAPI | null = null;
+
+	constructor(app: Application) {
+		this.#app = app;
+	}
+
+	of(api: WebtopAPI): WebtopAPI {
+		if (this.#target === api && this.#proxy) return this.#proxy;
+		const notices = api.notices.forApp(this.#app?.relPath);
+		const bound = new WeakMap<object, unknown>();
+		this.#target = api;
+		this.#proxy = new Proxy(api, {
+			get(target, prop) {
+				if (prop === 'notices') return notices;
+				const value = Reflect.get(target, prop, target);
+				if (typeof value !== 'function') return value;
+				let fn = bound.get(value);
+				if (!fn) {
+					fn = value.bind(target);
+					bound.set(value, fn);
+				}
+				return fn;
+			},
+			set(target, prop, value) {
+				return Reflect.set(target, prop, value, target);
+			},
+		});
+		return this.#proxy;
+	}
 }
 
 interface PopupCallbacks {
@@ -179,8 +237,8 @@ class PopupService {
 		this.#instanceId = instanceId;
 		// PopupService methods run in the shell realm (the class is bundled
 		// with the shell). Communicate with the shell's WtDesktop component
-		// via CustomEvent on document — same pattern as window-control /
-		// app-instance-closed. Avoids postMessage realm pitfalls.
+		// via CustomEvent on document — same pattern as app-instance-closed.
+		// Avoids postMessage realm pitfalls.
 		document.addEventListener('webtop-popup-result', (e: Event) => {
 			const detail = (e as CustomEvent).detail || {};
 			const cbs = this.#pending.get(detail.popupId);
@@ -221,6 +279,8 @@ class PopupService {
 				anchor,
 				placement: options.placement || 'bottom-start',
 				items: options.items,
+				variant: options.variant === 'swatch-grid' ? 'swatch-grid' : 'list',
+				columns: options.columns && options.columns > 0 ? options.columns : 6,
 				minWidth: options.minWidth,
 				maxHeight: options.maxHeight,
 			},
@@ -255,6 +315,36 @@ class PopupService {
 	}
 }
 
+/** What the shell's clock tells at each minute: the time, and whether the date changed (in the user's time zone). */
+export interface ClockTick {
+	now: Date;
+	dateChanged: boolean;
+}
+
+/** The CustomEvent on the shell's document at each minute, with a ClockTick. */
+export const CLOCK_TICK_EVENT = 'webtop-clock-tick';
+
+/**
+ * Calls back at each minute with a ClockTick until `unsubscribe` is called
+ * or `endEvent` names the instance (`detail.id === id`): the window closed,
+ * the widget was removed.
+ */
+function listenToClock(callback: (tick: ClockTick) => void, endEvent: string, id: string): () => void {
+	const onTick = (e: Event) => {
+		try { callback((e as CustomEvent<ClockTick>).detail); } catch (error) { console.error('Error in clock callback:', error); }
+	};
+	const onEnd = (e: Event) => {
+		if ((e as CustomEvent).detail?.id === id) unsubscribe();
+	};
+	const unsubscribe = () => {
+		document.removeEventListener(CLOCK_TICK_EVENT, onTick);
+		document.removeEventListener(endEvent, onEnd);
+	};
+	document.addEventListener(CLOCK_TICK_EVENT, onTick);
+	document.addEventListener(endEvent, onEnd);
+	return unsubscribe;
+}
+
 export class ApplicationInstance {
 	#app;
 	#id: string;
@@ -262,6 +352,7 @@ export class ApplicationInstance {
 	#context: WebtopContext;
 	#beforeCloseCallback: (() => Promise<boolean> | boolean) | null = null;
 	#popup: PopupService;
+	#api: AppScopedApi;
 	appState: (() => Record<string, unknown>) | undefined = undefined;
 
 	constructor(app: Application, context: WebtopContext) {
@@ -270,12 +361,14 @@ export class ApplicationInstance {
 		this.#id = crypto.randomUUID();
 		this.#windowTitle = this.#app?.title || '';
 		this.#popup = new PopupService(this.#id);
+		this.#api = new AppScopedApi(app);
 	}
 
 	get id() { return this.#id; }
 	get app() { return this.#app; }
 	get currentUser() { return this.#context.currentUser; }
-	get api() { return this.#context.api; }
+	/** The shell's API; `api.notices.publish` names this app on a notice that names none. */
+	get api(): WebtopAPI { return this.#api.of(this.#context.api); }
 	get util() { return this.#context.util; }
 	get popup() { return this.#popup; }
 
@@ -406,6 +499,16 @@ export class ApplicationInstance {
 	 * layer, or changed in another browser. Returns the unsubscribe; the
 	 * subscription also ends when this window closes.
 	 */
+	/**
+	 * Calls back at each minute boundary, with the time and whether the date
+	 * changed in the user's time zone: for what shows time going by, such as
+	 * "5 minutes ago" or "today". Ends when the window closes; returns a
+	 * function that ends it sooner.
+	 */
+	onClockTick(callback: (tick: ClockTick) => void): () => void {
+		return listenToClock(callback, 'app-instance-closed', this.#id);
+	}
+
 	onWidgetsChanged(callback: () => void): () => void {
 		const onChange = () => {
 			try { callback(); } catch (error) { console.error('Error in widgets-changed callback:', error); }
@@ -462,6 +565,7 @@ export class WidgetInstance {
 	#context: WebtopContext;
 	#beforeRemoveCallback: (() => Promise<boolean> | boolean) | null = null;
 	#popup: PopupService;
+	#api: AppScopedApi;
 
 	constructor(app: Application, widget: AppWidget, id: string, layer: WidgetLayer, context: WebtopContext) {
 		this.#app = app;
@@ -470,14 +574,25 @@ export class WidgetInstance {
 		this.#layer = layer;
 		this.#context = context;
 		this.#popup = new PopupService(this.#id);
+		this.#api = new AppScopedApi(app);
 	}
 
 	get id() { return this.#id; }
 	get app() { return this.#app; }
 	get widget() { return this.#widget; }
 	get currentUser() { return this.#context.currentUser; }
-	get api() { return this.#context.api; }
+	/** The shell's API; `api.notices.publish` names the widget's app on a notice that names none. */
+	get api(): WebtopAPI { return this.#api.of(this.#context.api); }
 	get util() { return this.#context.util; }
+
+	/**
+	 * Calls back at each minute boundary, with the time and whether the date
+	 * changed in the user's time zone. Ends when the widget is removed;
+	 * returns a function that ends it sooner.
+	 */
+	onClockTick(callback: (tick: ClockTick) => void): () => void {
+		return listenToClock(callback, 'widget-remove-request', this.#id);
+	}
 	get popup() { return this.#popup; }
 
 	/** The layer the placement is on. A change is also posted to the page as `{ type: 'widget-layer-changed', layer }`. */

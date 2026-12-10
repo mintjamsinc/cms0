@@ -1,5 +1,6 @@
 import { initUi } from "../../ui/index.js";
 import { createShellPopupAdapter } from "../../ui/shell-popup-adapter.js";
+import { revealInContentBrowser } from '../../lib/open-file.js';
 import { ApplicationInstance } from "../../services/webtop-service.js";
 import type { Node } from "../../graphql/types.js";
 import { saveAsLabels, saveAsFormatLabel, type SaveAsFormat, type SaveAsSaved } from "../../lib/save-as.js";
@@ -23,8 +24,8 @@ import { Editor, Extension } from "@tiptap/core";
 import type { Range } from "@tiptap/core";
 import Suggestion from "@tiptap/suggestion";
 // The memo document itself (the extensions, the file format), shared with the
-// embeddable editor wt-memo.esm.js; see lib/memo-document.ts.
-import { memoDocumentExtensions, MEMO_MIME, MEMO_EXTENSION, MEMO_FORMAT_VERSION } from "../../lib/memo-document.js";
+// embeddable editor wt-memo.esm.js; see memo-document.ts.
+import { memoDocumentExtensions, MEMO_MIME, MEMO_EXTENSION, MEMO_FORMAT_VERSION } from "./memo-document.js";
 import {
 	createSearchExtension,
 	setMemoSearch,
@@ -64,14 +65,9 @@ import { createDragHandleExtension } from "./drag-handle.js";
 // files that are dragged in are round-tripped as HTML instead, preserving their
 // markup; the Text Editor stays the default editor for HTML.
 // ----------------------------------------------------------------------------
-// MEMO_MIME, MEMO_EXTENSION and MEMO_FORMAT_VERSION come from lib/memo-document.ts.
+// MEMO_MIME, MEMO_EXTENSION and MEMO_FORMAT_VERSION come from memo-document.ts.
 
 type MemoFormat = 'json' | 'html';
-
-// Content Browser app id (see apps/content-browser/app.yml). The Inspector's
-// "Open Containing Folder" action launches a fresh Content Browser at the
-// memo's parent folder, since this app has no folder list of its own.
-const CONTENT_BROWSER_APP_ID = '2468cf47-1a30-4053-b80a-9c5486954b08';
 
 // Text- and highlight-colour menus draw from the shared swatch palette
 // (lib/color-palette) — the same 11 variations as the EIP Console's elapsed
@@ -499,17 +495,10 @@ export const App = {
 			const vm = this;
 
 			vm.messageListener = async (event: MessageEvent) => {
-				if (event.origin !== window.location.origin) return;
+				if (event.origin !== window.location.origin || event.source !== window.parent) return;
 				const { type, ...payload } = event.data || {};
 				if (type === 'theme-changed') {
 					document.documentElement.dataset.theme = payload.theme;
-					return;
-				}
-				// Colour chosen from a shell swatch-grid menu. The action id encodes
-				// which menu raised it: `text:<key|__clear__>`, `highlight:<…>` or
-				// `choice:<…>` (a dataset block's choice colour).
-				if (type === 'context-menu-action') {
-					vm.applyColorAction(payload.action as string);
 					return;
 				}
 				if (handleLocalizationMessage(type, vm.localization, vm.instance)) return;
@@ -574,6 +563,7 @@ export const App = {
 				chatThreadApi = {
 					chat: new ChatServiceGraphQL(instance.api.graphql),
 					eventHub: instance.api.eventHub,
+					systemEventHub: instance.api.systemEventHub,
 					content: instance.api.content,
 					workspace: instance.api.workspace,
 					userId: instance.currentUser?.id || '',
@@ -1006,13 +996,7 @@ export const App = {
 		onInspectorRevealItem(target: any) {
 			const path = target?.path;
 			if (!path) return;
-			const idx = path.lastIndexOf('/');
-			const parent = idx > 0 ? path.substring(0, idx) : '/';
-			window.parent?.postMessage({
-				type: 'open-app',
-				appId: CONTENT_BROWSER_APP_ID,
-				options: { initialPath: parent },
-			}, window.location.origin);
+			revealInContentBrowser(path);
 		},
 		watchActiveFileNode() {
 			const vm = this;
@@ -1196,7 +1180,7 @@ export const App = {
 			const vm = this;
 			const placeholder = vm.t('app.memo.hint.slash', undefined, "Type '/' for commands, or just start writing…");
 			return [
-				// The document (lib/memo-document.ts), the same in every editor of
+				// The document (memo-document.ts), the same in every editor of
 				// a memo. Images are placed by dragging a Content Browser image onto
 				// the editor (see handleDropEvent → insertImagesAtDrop); the node
 				// stores the source node's URL, so the image remains the
@@ -1475,9 +1459,8 @@ export const App = {
 		// ---- Colour menus (shell-rendered swatch-grid context menus) ----
 		// Text colour and highlight colour both raise the same swatch grid in the
 		// shell realm (so it escapes the iframe and matches every other app's
-		// menu chrome). The chosen swatch returns via a 'context-menu-action'
-		// message whose id is `<kind>:<paletteKey|__clear__>` — see
-		// applyColorAction / the onMounted message listener.
+		// menu chrome). The chosen swatch's id is
+		// `<kind>:<paletteKey|__clear__>` — see applyColorAction.
 		openColorMenu(event: MouseEvent) { this.openSwatchMenu(event, 'text'); },
 		openHighlightMenu(event: MouseEvent) { this.openSwatchMenu(event, 'highlight'); },
 		openSwatchMenu(event: MouseEvent, kind: 'text' | 'highlight') {
@@ -1505,18 +1488,7 @@ export const App = {
 				selected: currentLc === '',
 			});
 			const btn = (event.currentTarget as HTMLElement) || (event.target as HTMLElement);
-			const r = btn.getBoundingClientRect();
-			try {
-				window.parent.postMessage({
-					type: 'show-context-menu',
-					x: r.left,
-					y: r.bottom + 4,
-					variant: 'swatch-grid',
-					columns: 6,
-					items,
-					sourceAppId: vm.instance?.id,
-				}, window.location.origin);
-			} catch { /* parent unavailable */ }
+			vm.openSwatchGrid(btn.getBoundingClientRect(), items);
 		},
 		// A dataset column choice's colour: the same swatch grid, anchored to
 		// the choice's dot, with a trailing "No color" cell. The pick comes back as
@@ -1536,18 +1508,15 @@ export const App = {
 				selected: !current,
 			});
 			datasetColorApply = apply;
-			const r = anchor.getBoundingClientRect();
-			try {
-				window.parent.postMessage({
-					type: 'show-context-menu',
-					x: r.left,
-					y: r.bottom + 4,
-					variant: 'swatch-grid',
-					columns: 6,
-					items,
-					sourceAppId: vm.instance?.id,
-				}, window.location.origin);
-			} catch { /* parent unavailable */ }
+			vm.openSwatchGrid(anchor.getBoundingClientRect(), items);
+		},
+		// The shell's swatch grid under `rect`; the chosen id goes to applyColorAction.
+		openSwatchGrid(rect: DOMRect, items: any[]) {
+			const vm = this;
+			vm.instance?.popup.open({ anchor: rect, items, variant: 'swatch-grid', columns: 6 })
+				.result.then((id: string | number | null) => {
+					if (id != null) vm.applyColorAction(String(id));
+				});
 		},
 		// Apply a colour chosen from the shell swatch grid. `action` is
 		// `<kind>:<paletteKey|__clear__>`.

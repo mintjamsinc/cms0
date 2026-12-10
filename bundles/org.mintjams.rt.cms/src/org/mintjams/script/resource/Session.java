@@ -29,6 +29,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
 
@@ -283,8 +285,19 @@ public class Session implements Closeable, Adaptable {
 				// fails is logged and never stops the deployment.
 				BundledPackageDeployer.create(this).deploy();
 			}
+			// The workspace's own files are created and updated in one save,
+			// like the seed's: one journal transaction, which the search index
+			// takes in with one commit. A checked-in file cannot be part of it,
+			// as it is checked in again after its own save; those follow one by
+			// one.
 			DeployProgress progress = new DeployProgress();
-			deploy(jcrPath.resolve("deploy"), getRootFolder(), seedPaths, progress);
+			Map<Resource, Path> checkedInUpdates = new LinkedHashMap<>();
+			deploy(jcrPath.resolve("deploy"), getRootFolder(), seedPaths, progress, checkedInUpdates);
+			commit();
+			for (Map.Entry<Resource, Path> e : checkedInUpdates.entrySet()) {
+				updateCheckedIn(e.getKey(), e.getValue());
+				progress.updated();
+			}
 			CmsService.getLogger(getClass()).info("Content deployment finished: " + progress.summarize());
 		} catch (Throwable ex) {
 			try {
@@ -298,7 +311,8 @@ public class Session implements Closeable, Adaptable {
 		}
 	}
 
-	private void deploy(Path path, Resource resource, Set<String> seedPaths, DeployProgress progress) throws ResourceException, IOException {
+	private void deploy(Path path, Resource resource, Set<String> seedPaths, DeployProgress progress,
+			Map<Resource, Path> checkedInUpdates) throws ResourceException, IOException {
 		if (!Files.exists(path)) {
 			return;
 		}
@@ -306,14 +320,14 @@ public class Session implements Closeable, Adaptable {
 		if (Files.isDirectory(path)) {
 			if (!resource.exists()) {
 				resource.createFolder();
-				commit();
 				progress.created();
 			}
 
 			try (Stream<Path> stream = Files.list(path)) {
 				stream.forEach(childPath -> {
 					try {
-						deploy(childPath, resource.getResource(childPath.getFileName().toString()), seedPaths, progress);
+						deploy(childPath, resource.getResource(childPath.getFileName().toString()), seedPaths, progress,
+								checkedInUpdates);
 					} catch (Throwable ex) {
 						throw new UncheckedIOException(Cause.create(ex).wrap(IOException.class));
 					}
@@ -337,29 +351,39 @@ public class Session implements Closeable, Adaptable {
 			CmsService.getLogger(getClass()).debug("Create content: " + path.toAbsolutePath().toString());
 			resource.createFile();
 			resource.write(path);
-			commit();
 			progress.created();
 		} else {
 			if (resource.getLastModified().getTime() < Files.getLastModifiedTime(path).toMillis()) {
 				CmsService.getLogger(getClass()).debug("Update content: " + path.toAbsolutePath().toString());
-				// A checked-in file, or one under a checked-in folder, is read-only.
-				// The deployment checks it out for the update and checks it in
-				// again, so the deployed content is recorded as a new version and
-				// the file is left as read-only as it was found.
-				Resource checkedIn = CheckedInResource.of(resource);
-				if (checkedIn != null) {
-					checkedIn.checkout();
+				if (CheckedInResource.of(resource) != null) {
+					checkedInUpdates.put(resource, path);
+					return;
 				}
 				resource.write(path);
 				resource.setProperty(Property.JCR_LAST_MODIFIED, new java.util.Date(Files.getLastModifiedTime(path).toMillis()));
-				commit();
-				if (checkedIn != null) {
-					checkedIn.checkin();
-				}
 				progress.updated();
 			} else {
 				progress.unchanged();
 			}
+		}
+	}
+
+	/**
+	 * Updates a checked-in file, or one under a checked-in folder, which is
+	 * read-only: the deployment checks it out for the update and checks it in
+	 * again, so the deployed content is recorded as a new version and the
+	 * file is left as read-only as it was found.
+	 */
+	private void updateCheckedIn(Resource resource, Path path) throws ResourceException, IOException {
+		Resource checkedIn = CheckedInResource.of(resource);
+		if (checkedIn != null) {
+			checkedIn.checkout();
+		}
+		resource.write(path);
+		resource.setProperty(Property.JCR_LAST_MODIFIED, new java.util.Date(Files.getLastModifiedTime(path).toMillis()));
+		commit();
+		if (checkedIn != null) {
+			checkedIn.checkin();
 		}
 	}
 

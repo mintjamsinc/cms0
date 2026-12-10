@@ -104,12 +104,20 @@ body {
 	right: 0;
 	bottom: 0;
 	display: flex;
+	flex-direction: column;
 	justify-content: center;
 	align-items: center;
+	gap: 2rem;
 	background-color: var(--boot-bg);
 	color: var(--menubar-color);
 	backdrop-filter: blur(1rem);
 	z-index: 11000;
+
+	/* What the boot is waiting for, under the indicator (waitForApps). */
+	.boot-message {
+		font-size: 13px;
+		opacity: .8;
+	}
 }
 
 /* メニュー */
@@ -467,6 +475,19 @@ body {
 
 .app-popup-item-icon {
 	flex-shrink: 0;
+}
+
+/* Colour dot before the label of an item carrying `swatch`. */
+.app-popup-item-swatch {
+	margin-right: 0;
+}
+
+/* Swatch-grid variant: the items as colour cells (`.context-menu-swatch`). */
+#app-popup.swatch-grid {
+	display: grid;
+	gap: 0.3rem;
+	padding: 0.5rem;
+	min-width: 0;
 }
 
 /* SVG sprite icon used inside popup/context-menu items.

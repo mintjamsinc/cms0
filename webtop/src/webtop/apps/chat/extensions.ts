@@ -71,8 +71,8 @@ export interface ChatExtensionDeps {
 	api: any;
 	userId: string;
 	locale: () => string;
-	/** Opens an app by relPath with launch options. */
-	openApp: (relPath: string, options: Record<string, unknown>) => void;
+	/** Opens an app by its id with launch options. */
+	openApp: (appId: string, options: Record<string, unknown>) => void;
 }
 
 const KIND = 'chat';
@@ -122,7 +122,7 @@ export class ChatExtensions {
 				if (!i18n || typeof i18n.format !== 'function') return fallback ?? id;
 				return i18n.format(id, params || undefined, fallback, undefined, relPath);
 			},
-			openApp: (options?: Record<string, unknown>) => deps.openApp(relPath, options || {}),
+			openApp: (options?: Record<string, unknown>) => deps.openApp(String(app.id), options || {}),
 		});
 		return hooks && typeof hooks === 'object' ? hooks as Hooks : null;
 	}

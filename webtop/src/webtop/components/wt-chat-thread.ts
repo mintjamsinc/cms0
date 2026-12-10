@@ -12,12 +12,14 @@
 // Props:
 //   conversation   { channelId } or { fileId } (services/chat-service-graphql)
 //   api            { chat: ChatServiceGraphQL, eventHub: EventHub,
-//                    content: ContentServiceGraphQL, workspace, userId },
+//                    systemEventHub: EventHub, content: ContentServiceGraphQL,
+//                    workspace, userId },
 //                  marked raw by the host: the services carry private fields a
 //                  Proxy cannot call. `content` (the content service of the
 //                  workspace the conversation is in), `workspace` and `userId`
 //                  are what attaching files needs; without them the thread
-//                  posts text only
+//                  posts text only. `systemEventHub` (instance.api.systemEventHub)
+//                  shows the reader's own photo anew when it changes
 //   localization   the host's localization snapshot (see use-localization.ts)
 //   focusOnOpen    puts the cursor in the message box when a conversation is
 //                  opened. For a host whose whole purpose is the conversation;
@@ -71,7 +73,7 @@ import { avatarURL, forgetAvatar } from '../services/avatars.js';
 import { renderChatMarkdown } from '../lib/chat-markdown.js';
 import { MentionEditor, type MentionUser } from '../lib/mention-editor.js';
 import { getFileIcon } from '../lib/inspector-utils.js';
-import { downloadUrl, openApp, openConversationInChat, openFileInEditor, revealInContentBrowser } from '../lib/open-file.js';
+import { appIdOf, downloadUrl, openApp, openConversationInChat, openFileInEditor, revealInContentBrowser } from '../lib/open-file.js';
 import { Bytes } from '../utils/bytes.js';
 import { Dates } from '../utils/dates.js';
 import {
@@ -566,9 +568,9 @@ defineComponent('wt-chat-thread', {
 				this._.themeObserver.disconnect();
 				this._.themeObserver = null;
 			}
-			if (this._.onMessage) {
-				window.removeEventListener('message', this._.onMessage);
-				this._.onMessage = null;
+			if (this._.unwatchAvatar) {
+				this._.unwatchAvatar();
+				this._.unwatchAvatar = null;
 			}
 			for (const frame of Array.from(this._.cardFrames as Set<HTMLIFrameElement>)) {
 				this.releaseCard(frame);
@@ -821,17 +823,17 @@ defineComponent('wt-chat-thread', {
 				vm.avatars[id] = await avatarURL(id);
 			}
 		},
-		/** Shows the reader's own photo anew when it is changed in Preferences: the shell tells every app. */
+		/** Shows the reader's own photo anew when it is changed: the server tells (avatarChanged). */
 		watchOwnAvatar(this: any) {
 			const vm = this;
-			vm._.onMessage = (e: MessageEvent) => {
-				if (e.origin !== window.location.origin || e.data?.type !== 'avatar-changed') return;
-				const id = String(vm.api?.userId || '');
-				if (!id || !vm.avatars[id]) return;
+			const id = String(vm.api?.userId || '');
+			const hub = vm.api?.systemEventHub;
+			if (!id || !hub) return;
+			vm._.unwatchAvatar = hub.watchAvatar(id, () => {
+				if (!vm.avatars[id]) return;
 				forgetAvatar(id);
 				avatarURL(id).then((url) => { vm.avatars[id] = url; });
-			};
-			window.addEventListener('message', vm._.onMessage);
+			});
 		},
 
 		// =====================================================================
@@ -1564,7 +1566,8 @@ defineComponent('wt-chat-thread', {
 					return openConversationInChat(toPlainData(ref || {}));
 				},
 				openApp(app: string, options?: Record<string, unknown>): boolean {
-					return openApp(String(app || ''), toPlainData(options || {}));
+					const appId = appIdOf(String(app || ''));
+					return !!appId && openApp(appId, toPlainData(options || {}));
 				},
 			};
 		},

@@ -1,0 +1,30 @@
+# The EIP Modeler app of the Webtop, a package bundled with MintJams CMS and
+# installed with it only (not offered in a catalog).
+#
+# The integration engine that runs what it designs is part of the platform.
+#
+# The app (deploy/usr/share/webtop/apps/eip-modeler/) and images/icon.svg are
+# added from the built Webtop by scripts/build-bundled-packages.mjs; see
+# documents/packages.md, "Bundled packages".
+format: cms-package
+formatVersion: 1
+id: jp.mintjams.eip-modeler
+version: 1.0.0
+title: EIP Modeler
+description: Designs integration flows, such as passing data between systems or work that runs on a schedule, from the parts of the Enterprise Integration Patterns.
+vendor:
+  name: MintJams Inc.
+  url: https://www.mintjams.jp/
+license: MIT
+category: development
+tags: [eip, integration]
+images:
+  icon: images/icon.svg
+locales:
+  ja:
+    title: EIP モデラー
+    description: システム間のデータの受け渡しや定期処理といった統合の流れを、Enterprise Integration Patterns の部品を並べて図で設計するアプリです。
+requires:
+  # The app runs on the Webtop runtime, which comes with this platform
+  # release.
+  platform: ">=0.8.0"

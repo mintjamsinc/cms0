@@ -35,7 +35,7 @@ import {
 	selectOptimalPorts, createSmartPath, getConnectionLabelPosition,
 	getShortLabel as eipGetShortLabel,
 } from '../../lib/camel/engine.js';
-import { escapeXml, storeToXml } from '../../lib/camel/serializer.js';
+import { escapeXml, storeToXml } from './camel-serializer.js';
 
 // The type a route file is saved as (app.yml, lib/new-file-types.ts). Files
 // of the former 'application/x-camel-route' still open.
@@ -687,7 +687,7 @@ const App = {
 
 			// Listen for theme changes from parent window
 			vm.messageListener = (event: MessageEvent) => {
-				if (event.origin !== window.location.origin) return;
+				if (event.origin !== window.location.origin || event.source !== window.parent) return;
 				const { type, ...payload } = event.data || {};
 				// Localization changes (locale switch / bundle hot-reload) broadcast
 				// by the shell. Fold them into the snapshot so every `t()` repaints.

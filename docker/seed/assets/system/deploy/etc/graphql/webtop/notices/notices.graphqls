@@ -8,7 +8,10 @@
 #
 # These fields act on the caller's own list only, as the notice service user,
 # which is granted the folder when it is created (provisioning/notices.yml).
-# A notice is published by a script, through webtop.notices.Notices.publish.
+# A script publishes to any user through webtop.notices.Notices.publish; an
+# app publishes to the caller only, through webtopNoticePublish, now or at a
+# later time. A notice for a later time is held, and is no part of the list
+# until a route publishes it when it is due (etc/eip/routes/webtop/notices.xml).
 #
 # There is no subscription here. A client watches `webtopNoticeWatchPath`
 # with the platform's nodeChanged and reads the list again when something
@@ -39,8 +42,30 @@ type WebtopNotice {
   """A sound the Webtop plays with the toast: chime (once) or ring (while the toast is shown)."""
   sound: String
   read: Boolean!
-  """When the notice was published."""
+  """When the notice was published; for a notice just held, when it will be."""
   at: DateTime!
+}
+
+"""A notice an app publishes for the caller; checked and limited as any other notice."""
+input WebtopNoticeInput {
+  """Text, or an i18n message reference { id, params, fallback }."""
+  title: JSON!
+  body: JSON
+  """The app (its folder name under apps/) a click opens; the Webtop fills in the calling app when it is left out."""
+  app: String
+  icon: String
+  options: JSON
+  context: String
+  """Replaces the caller's notices of the same key, held or published."""
+  key: String
+  """At most three: [{ label, options, style }]."""
+  actions: JSON
+  until: DateTime
+  persistent: Boolean
+  """chime or ring."""
+  sound: String
+  """When to publish it, at most a year ahead; now when left out or past. A later notice is held until then (at most a hundred)."""
+  at: DateTime
 }
 
 extend type Query {
@@ -57,6 +82,10 @@ extend type Mutation {
   webtopNoticesReadAll: Boolean!
   """Dismisses a notice. False when there is no such notice."""
   webtopNoticeRemove(id: ID!): Boolean!
-  """Dismisses every notice. False when there was none."""
+  """Dismisses every notice. False when there was none. Held notices stay."""
   webtopNoticesClear: Boolean!
+  """Keeps a notice for the caller. With a future `at` it is held until then."""
+  webtopNoticePublish(notice: WebtopNoticeInput!): WebtopNotice!
+  """Takes back the caller's notices with this key, held or published. False when there was none."""
+  webtopNoticeWithdraw(key: String!): Boolean!
 }

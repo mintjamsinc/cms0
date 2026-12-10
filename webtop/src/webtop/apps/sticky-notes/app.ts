@@ -67,7 +67,7 @@ const App = {
 			const vm = this;
 
 			vm.messageListener = (event: MessageEvent) => {
-				if (event.origin !== window.location.origin) return;
+				if (event.origin !== window.location.origin || event.source !== window.parent) return;
 				const { type, ...payload } = event.data || {};
 				if (handleLocalizationMessage(type, vm.localization, vm.instance)) return;
 				if (type === 'theme-changed') {

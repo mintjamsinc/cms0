@@ -25,6 +25,7 @@
 import { initUi } from "../../ui/index.js";
 import { createShellPopupAdapter } from "../../ui/shell-popup-adapter.js";
 import { ApplicationInstance, type Application } from "../../services/webtop-service.js";
+import { openApp as openAppById, openFileWithApp } from "../../lib/open-file.js";
 import { BpmServiceGraphQL } from "../../services/bpm-service-graphql.js";
 import { IdpServiceGraphQL } from "../../services/idp-service-graphql.js";
 import { ContentServiceGraphQL } from "../../services/content-service-graphql.js";
@@ -1480,6 +1481,8 @@ export const App = {
 		},
 
 		handleWindowMessage(event: MessageEvent) {
+			// Only the shell speaks on this channel.
+			if (event.origin !== window.location.origin || event.source !== window.parent) return;
 			const data = event.data;
 
 			// Localization changes (locale / time zone / bundle hot-reload)
@@ -1885,15 +1888,11 @@ export const App = {
 					const id = String(appId ?? '').trim();
 					if (!id) throw new Error('appId is required');
 					if (!vm.findApp(id)) throw new Error(`App not found: ${id}`);
-					window.parent.postMessage({
-						type: 'open-app',
-						appId: id,
-						// Plain data only: the payload crosses into the shell
-						// realm and is stored on the instance, so a live
-						// reference from the form's realm must not travel with
-						// it. Same contract as every return value here.
-						options: options ? toPlainData(options) : undefined,
-					}, window.location.origin);
+					// Plain data only: the options cross into the shell realm
+					// and are stored on the instance, so a live reference from
+					// the form's realm must not travel with them. Same contract
+					// as every return value here.
+					openAppById(id, options ? toPlainData(options) : undefined);
 				},
 
 				// Open a CMS file in its editor — the double-click of Content
@@ -1927,12 +1926,7 @@ export const App = {
 					} else if (!vm.findApp(appId)) {
 						throw new Error(`App not found: ${appId}`);
 					}
-					window.parent.postMessage({
-						type: 'open-file-with-app',
-						appId,
-						filePath: p,
-						mimeType,
-					}, window.location.origin);
+					openFileWithApp(appId, p, mimeType);
 				},
 
 				// ----- Drag to save -----

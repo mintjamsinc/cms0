@@ -1,4 +1,5 @@
 import { WebtopAPI } from './webtop-api.js';
+import { broadcastToFrames } from './frame-broadcast.js';
 
 const APP_ID = 'webtop';
 const THEME_KEY = 'theme.mode';
@@ -44,7 +45,7 @@ export class ThemeManager {
 		if (this.currentTheme != newTheme) {
 			document.documentElement.dataset.theme = newTheme;
 			document.dispatchEvent(new CustomEvent('theme-changed', { detail: { theme: newTheme } }));
-			this.#api.webtop.postMessage({ type: 'theme-changed', theme: newTheme });
+			broadcastToFrames({ type: 'theme-changed', theme: newTheme });
 		}
 	}
 

@@ -1,0 +1,30 @@
+# The Schema Manager app of the Webtop, a package bundled with MintJams CMS and
+# installed with it only (not offered in a catalog).
+#
+# The schemas it edits are read by the platform and the Content Browser.
+#
+# The app (deploy/usr/share/webtop/apps/schema-manager/) and images/icon.svg are
+# added from the built Webtop by scripts/build-bundled-packages.mjs; see
+# documents/packages.md, "Bundled packages".
+format: cms-package
+formatVersion: 1
+id: jp.mintjams.schema-manager
+version: 1.0.0
+title: Schema Manager
+description: The administrators' app for defining the properties that files carry, as metadata schemas. Content Browser uses the schemas to edit properties and to search by them.
+vendor:
+  name: MintJams Inc.
+  url: https://www.mintjams.jp/
+license: MIT
+category: admin
+tags: [metadata, schemas]
+images:
+  icon: images/icon.svg
+locales:
+  ja:
+    title: スキーママネージャー
+    description: ファイルに付けるプロパティの定義（メタデータスキーマ）を作成・編集する管理者向けのアプリです。定義したスキーマは、コンテンツブラウザーでのプロパティの編集と検索の条件に使われます。
+requires:
+  # The app runs on the Webtop runtime, which comes with this platform
+  # release.
+  platform: ">=0.8.0"

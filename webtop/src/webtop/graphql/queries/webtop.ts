@@ -16,7 +16,9 @@ export const WEBTOP_QUERIES = {
    * resolves the derived fields (icon fallback, index.html modified time) in a
    * single round trip. This replaces the legacy approach of issuing roughly
    * three requests per app. An app whose app.yml names `roles` is returned
-   * only to the holders of one of them and to administrators.
+   * only to the holders of one of them and to administrators. `pending`
+   * counts the apps whose files are in place but which the listing (the
+   * search index) does not show yet.
    */
   LIST_APPS: `
     query ListApps($path: String!, $first: Int, $after: String) {
@@ -39,6 +41,7 @@ export const WEBTOP_QUERIES = {
             fileHandles
             minimumWidth
             minimumHeight
+            silent
             actions {
               identifier
               label
@@ -73,6 +76,7 @@ export const WEBTOP_QUERIES = {
           endCursor
         }
         totalCount
+        pending
       }
     }
   `,

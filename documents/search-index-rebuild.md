@@ -17,10 +17,11 @@ own index, and the indexes of the other workspaces are left alone.
 - When the index is suspected to have drifted from the content (e.g.
   after restoring content from a backup that predates the index, or
   after an interrupted bulk operation left stale hits).
-- When a node's log says that a transaction was passed over and that the
-  node's search index lacks what it changed (see *Cluster journal* in
-  `documents/clustering.md`), or `An error occurred while writing the
-  journal` names items the search index could not be updated for.
+- When the log keeps showing a transaction tried again
+  (`… could not be applied on workspace '<name>' (attempt <n>) …`, see
+  *Cluster journal* in `documents/clustering.md`) because the search
+  index itself cannot be written: the cause names the index files, not an
+  item.
 - When directed by upgrade notes.
 
 There is no need to rebuild after normal operation: every content

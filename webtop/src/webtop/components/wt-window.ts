@@ -1,6 +1,6 @@
 // wt-window custom element
 import { defineComponent } from '@mintjamsinc/ichigojs';
-import { appVersion } from '../utils/build-version.js';
+import { appIconQuery } from '../utils/build-version.js';
 import { translate, createLocalizationSnapshot } from '../composables/use-localization.js';
 import { attachFrameDragRegion } from '../lib/frame-drag.js';
 
@@ -132,11 +132,11 @@ defineComponent('wt-window', {
 		},
 		iconURL() {
 			const app = (this as any)._.app;
-			return app?.icon ? `./apps/${app.relPath}/${app.icon}?v=${appVersion(app)}` : '';
+			return app?.icon ? `./apps/${app.relPath}/${app.icon}${appIconQuery(app)}` : '';
 		},
 		contentURL() {
 			const app = (this as any)._.app;
-			return app ? `./apps/${app.relPath}/index.html?v=${appVersion(app)}` : '';
+			return app ? `./apps/${app.relPath}/index.html` : '';
 		},
 		contentFrameStyle() {
 			return {

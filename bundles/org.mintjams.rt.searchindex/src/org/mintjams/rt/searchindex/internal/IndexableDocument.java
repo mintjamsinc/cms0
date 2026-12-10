@@ -52,6 +52,7 @@ import org.apache.lucene.document.StoredField;
 import org.apache.lucene.document.StringField;
 import org.apache.lucene.document.TextField;
 import org.apache.lucene.facet.FacetField;
+import org.apache.lucene.index.IndexWriter;
 import org.apache.lucene.util.BytesRef;
 import org.apache.lucene.util.NumericUtils;
 import org.apache.tika.Tika;
@@ -236,7 +237,14 @@ public class IndexableDocument implements SearchIndex.Document {
 		return this;
 	}
 
-	public org.apache.lucene.document.Document asLuceneDocument() throws IOException {
+	/**
+	 * Builds the Lucene document.
+	 *
+	 * @param schema the kinds of the fields the index already has
+	 * @param kinds  receives the kind of each property the document indexes,
+	 *               to be recorded in the schema once the writer took it
+	 */
+	public org.apache.lucene.document.Document asLuceneDocument(FieldSchema schema, Map<String, FieldSchema.Kind> kinds) throws IOException {
 		Document doc = new Document();
 		StringBuilder fulltext = new StringBuilder();
 		final int maxLength = Activator.getMaxContentLength();
@@ -245,10 +253,15 @@ public class IndexableDocument implements SearchIndex.Document {
 
 		appendBounded(fulltext, getContentAsString(), maxLength);
 
+		List<String> leftOut = new ArrayList<>();
 		for (Map.Entry<String, List<Object>> e : fProperties.entrySet()) {
 			String name = e.getKey();
-			addField(doc, name, e.getValue(), fulltext, maxLength);
+			addField(doc, name, e.getValue(), fulltext, maxLength, schema, kinds, leftOut);
 			doc.add(new StringField("_properties", name, Field.Store.NO));
+		}
+		if (!leftOut.isEmpty()) {
+			Activator.getLogger(getClass()).warn("Not all of the properties of " + fPath + " (" + fIdentifier
+					+ ") could be indexed as they are: " + String.join("; ", leftOut) + ".");
 		}
 
 		if (fPath != null) {
@@ -406,11 +419,11 @@ public class IndexableDocument implements SearchIndex.Document {
 					// log) is never fully materialised in memory.
 					if (fContent instanceof Path) {
 						Path path = (Path) fContent;
-						if (Files.size(path) == 0) {
-							break;
-						}
-
 						try {
+							if (Files.size(path) == 0) {
+								break;
+							}
+
 							if (mimeType.startsWith("text/")) {
 								try (Reader reader = newContentReader(Files.newInputStream(path))) {
 									_contentString = readBounded(reader, maxLength);
@@ -423,7 +436,7 @@ public class IndexableDocument implements SearchIndex.Document {
 						} catch (ZeroByteFileException ex) {
 							_contentString = "";
 						} catch (Throwable ex) {
-							Activator.getLogger(getClass()).warn("An error occurred while extracting the text from the document.", ex);
+							warnExtractionFailed(ex);
 						}
 						break;
 					}
@@ -442,7 +455,7 @@ public class IndexableDocument implements SearchIndex.Document {
 						} catch (ZeroByteFileException ex) {
 							_contentString = "";
 						} catch (Throwable ex) {
-							Activator.getLogger(getClass()).warn("An error occurred while extracting the text from the document.", ex);
+							warnExtractionFailed(ex);
 						}
 						break;
 					}
@@ -456,6 +469,13 @@ public class IndexableDocument implements SearchIndex.Document {
 		}
 
 		return _contentString;
+	}
+
+	// A failed extraction leaves only the text empty: the document is indexed
+	// with every other field, and the indexing goes on.
+	private void warnExtractionFailed(Throwable ex) {
+		Activator.getLogger(getClass()).warn("The text of " + fPath + " (" + fIdentifier + ", " + fMimeType
+				+ ") could not be extracted; it is indexed without its text.", ex);
 	}
 
 	private Charset charset() {
@@ -518,26 +538,76 @@ public class IndexableDocument implements SearchIndex.Document {
 		fulltext.append(text, 0, Math.min(text.length(), remaining));
 	}
 
-	private void addField(org.apache.lucene.document.Document doc, String name, List<Object> values, StringBuilder fulltext, int maxLength) {
+	/**
+	 * Adds the values of one property. A value whose kind is not the one the
+	 * index has for the name is left out, and so is the exact-match term or the
+	 * facet of a string too long for it (the string is still in the full
+	 * text): Lucene would refuse the whole document, every time it is written.
+	 * What is left out is added to {@code leftOut} for the log.
+	 */
+	private void addField(org.apache.lucene.document.Document doc, String name, List<Object> values, StringBuilder fulltext,
+			int maxLength, FieldSchema schema, Map<String, FieldSchema.Kind> kinds, List<String> leftOut) {
+		boolean sorted = false;
+		boolean faceted = false;
+		boolean refused = false;
+		boolean tooLongForTerm = false;
+		boolean tooLongForFacet = false;
 		for (int i = 0; i < values.size(); i++) {
 			Object value = values.get(i);
 			AdaptableList<Object> v = AdaptableList.<Object>newBuilder().add(value).build();
 
-			if (value instanceof String) {
-				doc.add(new StringField(name, v.getString(0), fStored ? Field.Store.YES : Field.Store.NO));
-				if (i == 0) {
-					doc.add(new SortedDocValuesField(name, new BytesRef(v.getString(0))));
+			FieldSchema.Kind kind = kindOf(value);
+			if (kind == null) {
+				continue;
+			}
+			FieldSchema.Kind expected = kinds.get(name);
+			if (expected == null) {
+				expected = schema.get(name);
+			}
+			if (expected != null && expected != kind) {
+				if (!refused) {
+					leftOut.add("'" + name + "' is " + kind + " here and " + expected + " in the search index, and is left out");
+					refused = true;
 				}
-				appendBounded(fulltext, "\n", maxLength);
-				appendBounded(fulltext, v.getString(0), maxLength);
-				if (Strings.isNotEmpty(v.getString(0))) {
-					doc.add(new FacetField(name, v.getString(0)));
-					if (i > 0) {
-						fMultiValuedDimensions.add(name);
-					}
+				if (kind == FieldSchema.Kind.STRING) {
+					appendBounded(fulltext, "\n", maxLength);
+					appendBounded(fulltext, v.getString(0), maxLength);
 				}
 				continue;
 			}
+
+			if (kind == FieldSchema.Kind.STRING) {
+				String text = v.getString(0);
+				appendBounded(fulltext, "\n", maxLength);
+				appendBounded(fulltext, text, maxLength);
+				if (!FieldSchema.fitsTerm(text)) {
+					tooLongForTerm = true;
+					continue;
+				}
+				kinds.putIfAbsent(name, kind);
+				doc.add(new StringField(name, text, fStored ? Field.Store.YES : Field.Store.NO));
+				// One sorted doc value per document, from the first value
+				// that is indexed: every document that has the field must
+				// have it.
+				if (!sorted) {
+					doc.add(new SortedDocValuesField(name, new BytesRef(text)));
+					sorted = true;
+				}
+				if (Strings.isNotEmpty(text)) {
+					if (!FieldSchema.fitsFacet(name, text)) {
+						tooLongForFacet = true;
+						continue;
+					}
+					doc.add(new FacetField(name, text));
+					if (faceted) {
+						fMultiValuedDimensions.add(name);
+					}
+					faceted = true;
+				}
+				continue;
+			}
+
+			kinds.putIfAbsent(name, kind);
 
 			// Numeric, date and boolean values all index every value into the
 			// field's SortedNumericDocValues (the field type supports multiple
@@ -575,6 +645,25 @@ public class IndexableDocument implements SearchIndex.Document {
 				continue;
 			}
 		}
+		if (tooLongForTerm) {
+			leftOut.add("a value of '" + name + "' is longer than " + IndexWriter.MAX_TERM_LENGTH
+					+ " bytes, and is searchable as text only");
+		} else if (tooLongForFacet) {
+			leftOut.add("a value of '" + name + "' is too long for a facet, and is left out of the facets");
+		}
+	}
+
+	private static FieldSchema.Kind kindOf(Object value) {
+		if (value instanceof String) {
+			return FieldSchema.Kind.STRING;
+		}
+		if (value instanceof Number || value instanceof java.util.Date || value instanceof Calendar) {
+			return FieldSchema.Kind.NUMBER;
+		}
+		if (value instanceof Boolean) {
+			return FieldSchema.Kind.BOOLEAN;
+		}
+		return null;
 	}
 
 	public String[] getMultiValuedDimensions() {

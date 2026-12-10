@@ -269,7 +269,7 @@ const App = {
 			const vm = this;
 
 			vm.messageListener = (event: MessageEvent) => {
-				if (event.origin !== window.location.origin) return;
+				if (event.origin !== window.location.origin || event.source !== window.parent) return;
 				const { type, ...payload } = event.data || {};
 				if (handleLocalizationMessage(type, vm.localization, vm.instance)) {
 					return;
@@ -323,6 +323,7 @@ const App = {
 				vm.threadApi = this.$markRaw({
 					chat,
 					eventHub: instance.api.eventHub,
+					systemEventHub: instance.api.systemEventHub,
 					// What attaching files needs: the content service of this
 					// workspace, and whose home the uploads go to.
 					content: instance.api.content,
@@ -338,7 +339,7 @@ const App = {
 					api: instance.api,
 					userId: instance.currentUser?.id || '',
 					locale: () => vm.localization.locale || 'en',
-					openApp: (relPath: string, options: Record<string, unknown>) => { openApp(relPath, options); },
+					openApp: (appId: string, options: Record<string, unknown>) => { openApp(appId, options); },
 				});
 				void extensions.load().then(() => { vm.extensionsRevision++; });
 				vm.watchMentions();

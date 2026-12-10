@@ -49,6 +49,7 @@ import org.apache.lucene.document.LongPoint;
 import org.apache.lucene.document.SortedDocValuesField;
 import org.apache.lucene.document.StringField;
 import org.apache.lucene.document.TextField;
+import org.apache.lucene.index.IndexWriter;
 import org.apache.lucene.util.BytesRef;
 import org.apache.tika.Tika;
 import org.apache.tika.exception.ZeroByteFileException;
@@ -233,7 +234,21 @@ public class IndexableSuggestion implements SearchIndex.Suggestion {
 		return this;
 	}
 
-	public org.apache.lucene.document.Document asLuceneDocument() throws IOException {
+	/**
+	 * Builds the Lucene document, or returns {@code null} when the suggestion
+	 * is too long to be one term.
+	 *
+	 * @param schema the kinds of the fields the index already has
+	 * @param kinds  receives the kind of each property the document indexes,
+	 *               to be recorded in the schema once the writer took it
+	 */
+	public org.apache.lucene.document.Document asLuceneDocument(FieldSchema schema, Map<String, FieldSchema.Kind> kinds) throws IOException {
+		if (!FieldSchema.fitsTerm(fSuggestion)) {
+			Activator.getLogger(getClass()).warn("A suggestion of " + fPath + " (" + fIdentifier + ") is longer than "
+					+ IndexWriter.MAX_TERM_LENGTH + " bytes, and is left out.");
+			return null;
+		}
+
 		Document doc = new Document();
 		StringBuilder fulltext = new StringBuilder();
 		final int maxLength = Activator.getMaxContentLength();
@@ -241,10 +256,15 @@ public class IndexableSuggestion implements SearchIndex.Suggestion {
 
 		appendBounded(fulltext, getContentAsString(), maxLength);
 
+		List<String> leftOut = new ArrayList<>();
 		for (Map.Entry<String, List<Object>> e : fProperties.entrySet()) {
 			String name = e.getKey();
-			addField(doc, name, e.getValue(), fulltext, maxLength);
+			addField(doc, name, e.getValue(), fulltext, maxLength, schema, kinds, leftOut);
 			doc.add(new StringField("_properties", name, Field.Store.NO));
+		}
+		if (!leftOut.isEmpty()) {
+			Activator.getLogger(getClass()).warn("Not all of the properties of a suggestion of " + fPath + " (" + fIdentifier
+					+ ") could be indexed as they are: " + String.join("; ", leftOut) + ".");
 		}
 
 		if (fPath != null) {
@@ -382,11 +402,11 @@ public class IndexableSuggestion implements SearchIndex.Suggestion {
 					// log) is never fully materialised in memory.
 					if (fContent instanceof Path) {
 						Path path = (Path) fContent;
-						if (Files.size(path) == 0) {
-							break;
-						}
-
 						try {
+							if (Files.size(path) == 0) {
+								break;
+							}
+
 							if (mimeType.startsWith("text/")) {
 								try (Reader reader = newContentReader(Files.newInputStream(path))) {
 									_contentString = readBounded(reader, maxLength);
@@ -399,7 +419,7 @@ public class IndexableSuggestion implements SearchIndex.Suggestion {
 						} catch (ZeroByteFileException ex) {
 							_contentString = "";
 						} catch (Throwable ex) {
-							Activator.getLogger(getClass()).warn("An error occurred while extracting the text from the document.", ex);
+							warnExtractionFailed(ex);
 						}
 						break;
 					}
@@ -418,7 +438,7 @@ public class IndexableSuggestion implements SearchIndex.Suggestion {
 						} catch (ZeroByteFileException ex) {
 							_contentString = "";
 						} catch (Throwable ex) {
-							Activator.getLogger(getClass()).warn("An error occurred while extracting the text from the document.", ex);
+							warnExtractionFailed(ex);
 						}
 						break;
 					}
@@ -432,6 +452,13 @@ public class IndexableSuggestion implements SearchIndex.Suggestion {
 		}
 
 		return _contentString;
+	}
+
+	// A failed extraction leaves only the text empty: the document is indexed
+	// with every other field, and the indexing goes on.
+	private void warnExtractionFailed(Throwable ex) {
+		Activator.getLogger(getClass()).warn("The text of " + fPath + " (" + fIdentifier + ", " + fMimeType
+				+ ") could not be extracted; it is indexed without its text.", ex);
 	}
 
 	private Charset charset() {
@@ -494,17 +521,54 @@ public class IndexableSuggestion implements SearchIndex.Suggestion {
 		fulltext.append(text, 0, Math.min(text.length(), remaining));
 	}
 
-	private void addField(org.apache.lucene.document.Document doc, String name, List<Object> values, StringBuilder fulltext, int maxLength) {
+	/**
+	 * Adds the values of one property. A value whose kind is not the one the
+	 * index has for the name is left out, and so is the exact-match term of a
+	 * string too long for it (the string is still in the full text): Lucene
+	 * would refuse the whole document, every time it is written. What is left
+	 * out is added to {@code leftOut} for the log.
+	 */
+	private void addField(org.apache.lucene.document.Document doc, String name, List<Object> values, StringBuilder fulltext,
+			int maxLength, FieldSchema schema, Map<String, FieldSchema.Kind> kinds, List<String> leftOut) {
+		boolean refused = false;
+		boolean tooLongForTerm = false;
 		for (int i = 0; i < values.size(); i++) {
 			Object value = values.get(i);
 			AdaptableList<Object> v = AdaptableList.<Object>newBuilder().add(value).build();
 
-			if (value instanceof String) {
-				doc.add(new StringField(name, v.getString(0), Field.Store.NO));
-				appendBounded(fulltext, "\n", maxLength);
-				appendBounded(fulltext, v.getString(0), maxLength);
+			FieldSchema.Kind kind = kindOf(value);
+			if (kind == null) {
 				continue;
 			}
+			FieldSchema.Kind expected = kinds.get(name);
+			if (expected == null) {
+				expected = schema.get(name);
+			}
+			if (expected != null && expected != kind) {
+				if (!refused) {
+					leftOut.add("'" + name + "' is " + kind + " here and " + expected + " in the search index, and is left out");
+					refused = true;
+				}
+				if (kind == FieldSchema.Kind.STRING) {
+					appendBounded(fulltext, "\n", maxLength);
+					appendBounded(fulltext, v.getString(0), maxLength);
+				}
+				continue;
+			}
+
+			if (value instanceof String) {
+				appendBounded(fulltext, "\n", maxLength);
+				appendBounded(fulltext, v.getString(0), maxLength);
+				if (!FieldSchema.fitsTerm(v.getString(0))) {
+					tooLongForTerm = true;
+					continue;
+				}
+				kinds.putIfAbsent(name, kind);
+				doc.add(new StringField(name, v.getString(0), Field.Store.NO));
+				continue;
+			}
+
+			kinds.putIfAbsent(name, kind);
 
 			if (value instanceof BigDecimal) {
 				doc.add(new DoublePoint(name, v.getDouble(0)));
@@ -521,6 +585,23 @@ public class IndexableSuggestion implements SearchIndex.Suggestion {
 				continue;
 			}
 		}
+		if (tooLongForTerm) {
+			leftOut.add("a value of '" + name + "' is longer than " + IndexWriter.MAX_TERM_LENGTH
+					+ " bytes, and is searchable as text only");
+		}
+	}
+
+	private static FieldSchema.Kind kindOf(Object value) {
+		if (value instanceof String) {
+			return FieldSchema.Kind.STRING;
+		}
+		if (value instanceof BigDecimal || value instanceof java.util.Date || value instanceof Calendar) {
+			return FieldSchema.Kind.NUMBER;
+		}
+		if (value instanceof Boolean) {
+			return FieldSchema.Kind.BOOLEAN;
+		}
+		return null;
 	}
 
 }

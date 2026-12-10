@@ -18,6 +18,7 @@ import { ConnectionsServiceGraphQL } from './connections-service-graphql.js';
 import { CloudServiceGraphQL } from './cloud-service-graphql.js';
 import { User } from './user-service.js';
 import type { PreferenceChangeEvent, WallpaperChangeEvent, AvatarChangeEvent } from '../graphql/types.js';
+import { broadcastToFrames, notifyShell } from './frame-broadcast.js';
 
 export class WebtopAPI {
 	#context;
@@ -210,8 +211,10 @@ export class WebtopAPI {
 		this.#preferenceUnsubscribers.push(unsub);
 	}
 
+	// The shell's own photo in the menubar. An app that shows the user's
+	// photo watches avatarChanged itself (systemEventHub.watchAvatar).
 	async #onAvatarChanged(_event: AvatarChangeEvent): Promise<void> {
-		this.#webtopGraphQL.postMessage({ type: 'avatar-changed' });
+		notifyShell({ type: 'avatar-changed' });
 	}
 
 	#setupWallpaperSubscription(userId: string): void {
@@ -242,7 +245,7 @@ export class WebtopAPI {
 			await this.#wallpaper.ensureWallpaperRegistered(filename, userId);
 		}
 
-		this.#webtopGraphQL.postMessage({ type: 'wallpaper-catalog-changed' });
+		broadcastToFrames({ type: 'wallpaper-catalog-changed' });
 	}
 
 	/**
@@ -252,8 +255,13 @@ export class WebtopAPI {
 	 */
 	async #onPreferenceChanged(event: PreferenceChangeEvent): Promise<void> {
 		if (event.category === 'profile') {
-			const displayName = event.data['displayName'] as string | undefined;
-			this.#webtopGraphQL.postMessage({ type: 'profile-changed', displayName });
+			// The shell's own name in the menubar. An app that shows the
+			// profile watches preferenceChanged itself (systemEventHub).
+			notifyShell({
+				type: 'profile-changed',
+				displayName: event.data['displayName'] as string | undefined,
+				mail: event.data['mail'] as string | undefined,
+			});
 			return;
 		}
 
@@ -264,13 +272,10 @@ export class WebtopAPI {
 				numberFormat: event.data['numberFormat'] as string | undefined,
 				currency: event.data['currency'] as string | undefined,
 			};
+			// applyRemote tells every window (localization-changed) when a setting changed.
 			const changed = await this.#localization.applyRemote(patch);
 			if (changed) {
-				this.#webtopGraphQL.postMessage({
-					type: 'localization-changed',
-					settings: this.#localization.settings,
-				});
-				this.#webtopGraphQL.postMessage({ type: 'preferences-changed-remotely' });
+				broadcastToFrames({ type: 'preferences-changed-remotely' });
 			}
 			return;
 		}
@@ -291,7 +296,7 @@ export class WebtopAPI {
 
 		if (event.category === 'content-browser') {
 			// Forward content-browser preferences to app instances via postMessage
-			this.#webtopGraphQL.postMessage({
+			broadcastToFrames({
 				type: 'content-browser-preferences-changed',
 				data: event.data,
 			});
@@ -326,7 +331,7 @@ export class WebtopAPI {
 		}
 
 		if (changed) {
-			this.#webtopGraphQL.postMessage({ type: 'preferences-changed-remotely' });
+			broadcastToFrames({ type: 'preferences-changed-remotely' });
 		}
 	}
 

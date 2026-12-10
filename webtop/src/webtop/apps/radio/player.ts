@@ -32,7 +32,7 @@
 
 import Hls, { ErrorTypes, Events, type ErrorData } from 'hls.js/light';
 import type { Station } from './library.js';
-import { drawSpectrum, DEFAULT_SPECTRUM_COLORS, type SpectrumColors } from '../../lib/spectrum-canvas.js';
+import { drawSpectrum, DEFAULT_SPECTRUM_COLORS, type SpectrumColors } from './spectrum-canvas.js';
 
 export type PlayerState = 'idle' | 'loading' | 'playing' | 'stopped' | 'error';
 export type PlayerErrorKind = 'generic' | 'network' | 'unsupported' | 'mixedContent' | 'hls' | 'hlsNetwork';

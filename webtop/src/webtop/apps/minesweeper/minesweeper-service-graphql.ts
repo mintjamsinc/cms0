@@ -11,7 +11,7 @@
  * receives the messages of every room it plays in.
  */
 
-import type { GraphQLClient } from '../graphql/client.js';
+import type { GraphQLClient } from '../../graphql/client.js';
 
 export type MinesweeperStatus = 'waiting' | 'lobby' | 'playing' | 'finished' | 'declined' | 'left' | 'cancelled';
 /** Cooperation, or a race (time attack) or territory between the two. */

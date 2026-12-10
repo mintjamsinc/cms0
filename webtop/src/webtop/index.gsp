@@ -193,14 +193,26 @@
 				@click="closePopup()" @contextmenu.prevent="closePopup()"
 				@keydown.esc="closePopup()"></div>
 			<div id="app-popup" v-if="popup.visible"
-				:class="['placement-' + popup.placement]"
+				:class="['placement-' + popup.placement, { 'swatch-grid': popup.variant === 'swatch-grid' }]"
 				:style="popupStyle">
-				<template v-if="isPopupGrouped()">
+				<!-- Swatch-grid variant: a compact colour-picker grid. -->
+				<template v-if="popup.variant === 'swatch-grid'">
+					<button v-for="(item, i) in popup.items" :key="i"
+						type="button" class="context-menu-swatch"
+						:class="{ selected: item.selected, clear: !item.swatch }"
+						:style="item.swatch ? { background: item.swatch } : {}"
+						:title="item.label"
+						@click="onPopupItemClick(item, i)">
+						<i v-if="item.selected" class="bi bi-check-lg"></i>
+						<i v-else-if="item.icon" :class="popupIconClass(item.icon)"></i>
+					</button>
+				</template>
+				<template v-else-if="isPopupGrouped()">
 					<div v-for="(group, gi) in popup.items" :key="'g' + gi" class="app-popup-group">
 						<div class="app-popup-group-header">
 							<span class="app-popup-group-label">
 								<svg v-if="group.iconSvg" class="menu-icon-svg me-1"><use :href="group.iconSvg"></use></svg>
-								<i v-else-if="group.icon" :class="[group.icon, 'me-1']"></i>{{ group.label }}
+								<i v-else-if="group.icon" :class="[popupIconClass(group.icon), 'me-1']"></i>{{ group.label }}
 							</span>
 							<span v-if="group.info" class="app-popup-group-info">{{ group.info }}</span>
 							<button v-if="group.headerAction" type="button"
@@ -220,8 +232,9 @@
 							class="app-popup-item"
 							:class="{ selected: item.selected, highlighted: item.highlighted, danger: item.danger, disabled: item.disabled, 'has-actions': item.actions && item.actions.length > 0 }"
 							@click="onPopupItemClick(item, i)">
-							<svg v-if="item.iconSvg" class="app-popup-item-icon-svg"><use :href="item.iconSvg"></use></svg>
-							<i v-else-if="item.icon" :class="[item.icon, 'app-popup-item-icon']"></i>
+							<span v-if="item.swatch" class="context-menu-color-dot app-popup-item-swatch" :style="{ background: item.swatch }"></span>
+							<svg v-else-if="item.iconSvg" class="app-popup-item-icon-svg"><use :href="item.iconSvg"></use></svg>
+							<i v-else-if="item.icon" :class="[popupIconClass(item.icon), 'app-popup-item-icon']"></i>
 							<div class="app-popup-item-body">
 								<span class="app-popup-item-label">{{ item.label }}</span>
 								<span v-if="item.description" class="app-popup-item-desc">{{ item.description }}</span>
@@ -241,26 +254,30 @@
 					</div>
 				</template>
 				<template v-else>
-					<div v-for="(item, i) in popup.items" :key="i"
-						class="app-popup-item"
-						:class="{ selected: item.selected, highlighted: item.highlighted, danger: item.danger, disabled: item.disabled, 'has-actions': item.actions && item.actions.length > 0 }"
-						@click="onPopupItemClick(item, i)">
-						<svg v-if="item.iconSvg" class="app-popup-item-icon-svg"><use :href="item.iconSvg"></use></svg>
-						<i v-else-if="item.icon" :class="[item.icon, 'app-popup-item-icon']"></i>
-						<div class="app-popup-item-body">
-							<span class="app-popup-item-label">{{ item.label }}</span>
-							<span v-if="item.description" class="app-popup-item-desc">{{ item.description }}</span>
-						</div>
-						<i v-if="item.selected" class="bi bi-check-lg app-popup-item-check"></i>
-						<div v-if="item.actions && item.actions.length > 0" class="app-popup-item-actions">
-							<button v-for="act in item.actions" :key="act.id" type="button"
-								class="app-popup-item-action-btn"
-								:class="{ danger: act.danger, 'show-on-hover': act.showOnHover }"
-								:title="act.title || ''"
-								@click.stop="onPopupItemActionClick(item, i, act)">
-								<svg v-if="act.iconSvg" class="menu-icon-svg"><use :href="act.iconSvg"></use></svg>
-								<i v-else :class="act.icon"></i>
-							</button>
+					<div v-for="(item, i) in popup.items" :key="i">
+						<div v-if="item.type === 'separator'" class="context-menu-separator"></div>
+						<div v-else
+							class="app-popup-item"
+							:class="{ selected: item.selected, highlighted: item.highlighted, danger: item.danger, disabled: item.disabled, 'has-actions': item.actions && item.actions.length > 0 }"
+							@click="onPopupItemClick(item, i)">
+							<span v-if="item.swatch" class="context-menu-color-dot app-popup-item-swatch" :style="{ background: item.swatch }"></span>
+							<svg v-else-if="item.iconSvg" class="app-popup-item-icon-svg"><use :href="item.iconSvg"></use></svg>
+							<i v-else-if="item.icon" :class="[popupIconClass(item.icon), 'app-popup-item-icon']"></i>
+							<div class="app-popup-item-body">
+								<span class="app-popup-item-label">{{ item.label }}</span>
+								<span v-if="item.description" class="app-popup-item-desc">{{ item.description }}</span>
+							</div>
+							<i v-if="item.selected" class="bi bi-check-lg app-popup-item-check"></i>
+							<div v-if="item.actions && item.actions.length > 0" class="app-popup-item-actions">
+								<button v-for="act in item.actions" :key="act.id" type="button"
+									class="app-popup-item-action-btn"
+									:class="{ danger: act.danger, 'show-on-hover': act.showOnHover }"
+									:title="act.title || ''"
+									@click.stop="onPopupItemActionClick(item, i, act)">
+									<svg v-if="act.iconSvg" class="menu-icon-svg"><use :href="act.iconSvg"></use></svg>
+									<i v-else :class="act.icon"></i>
+								</button>
+							</div>
 						</div>
 					</div>
 				</template>

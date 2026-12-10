@@ -7,7 +7,7 @@
 format: cms-package
 formatVersion: 1
 id: jp.mintjams.sheet
-version: 1.0.2
+version: 1.1.0
 title: Sheet
 description: A spreadsheet with cells, formulas, borders and colours, number formats, sorting, filters and find & replace. Workbooks are kept as files in the repository and can be shown as a table in a memo.
 vendor:
@@ -23,8 +23,6 @@ locales:
     title: Sheet
     description: セル、数式、罫線や色、表示形式、並べ替え、フィルター、検索と置換を備えた表計算です。ブックはリポジトリにファイルとして保存し、メモの中に表として表示することもできます。
 requires:
-  # The app is built against the Webtop of this platform release (its
-  # styles, components and icons, and the server API its memo block reads
-  # a sheet with), which is also the first release that installs bundled
-  # packages.
-  platform: ">=0.6.0"
+  # The app runs on the Webtop runtime, which comes with this platform
+  # release.
+  platform: ">=0.8.0"

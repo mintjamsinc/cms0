@@ -26,9 +26,11 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -152,35 +154,51 @@ public class SeedDeployer {
 		Map<String, String> applied = readAppliedManifest();
 		Path deployPath = getAssetsPath().resolve("deploy");
 
+		// The files are created and updated in one save: one journal
+		// transaction, which the search index takes in with one commit.
+		// A checked-in file cannot be part of it, as it is checked in again
+		// after its own save; those follow one by one.
 		int created = 0;
 		int updated = 0;
 		int unchanged = 0;
+		List<Resource> checkedInUpdates = new ArrayList<>();
 		for (Map.Entry<String, String> e : assets.entrySet()) {
 			String path = e.getKey();
 			Resource resource = fSession.getResource(path);
 			if (!resource.exists()) {
 				resource.createFile();
 				resource.write(deployPath.resolve(path.substring(1)));
-				fSession.commit();
 				created++;
 			} else if (!e.getValue().equals(applied.get(path))) {
-				// A checked-in file, or one under a checked-in folder, is read-only.
-				// The deployment checks it out for the update and checks it in
-				// again, so the seed's content is recorded as a new version and
-				// the file is left as read-only as it was found.
-				Resource checkedIn = CheckedInResource.of(resource);
-				if (checkedIn != null) {
-					checkedIn.checkout();
+				if (CheckedInResource.of(resource) != null) {
+					checkedInUpdates.add(resource);
+					continue;
 				}
 				resource.write(deployPath.resolve(path.substring(1)));
-				fSession.commit();
-				if (checkedIn != null) {
-					checkedIn.checkin();
-				}
 				updated++;
 			} else {
 				unchanged++;
 			}
+		}
+		if (created + updated > 0) {
+			fSession.commit();
+		}
+
+		for (Resource resource : checkedInUpdates) {
+			// A checked-in file, or one under a checked-in folder, is read-only.
+			// The deployment checks it out for the update and checks it in
+			// again, so the seed's content is recorded as a new version and
+			// the file is left as read-only as it was found.
+			Resource checkedIn = CheckedInResource.of(resource);
+			if (checkedIn != null) {
+				checkedIn.checkout();
+			}
+			resource.write(deployPath.resolve(resource.getPath().substring(1)));
+			fSession.commit();
+			if (checkedIn != null) {
+				checkedIn.checkin();
+			}
+			updated++;
 		}
 
 		Set<String> keptFolders = getAncestors(assets.keySet());

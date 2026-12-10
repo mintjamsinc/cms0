@@ -38,8 +38,8 @@ const handle = createMarkdownEditor({
 handle.getMarkdown();                 // the document as Markdown
 handle.setMarkdown(text);             // replace the document
 handle.insertImage(src, alt);
-handle.editor.chain().focus().toggleBold().run();   // the Tiptap editor itself, for a toolbar
-handle.editor.isActive('heading', { level: 2 });
+handle.run('bold');                   // a command at the selection, for the page's toolbar
+handle.isActive('heading', { level: 2 });
 handle.destroy();
 ```
 
@@ -48,6 +48,40 @@ the way in and out, so the Markdown keeps the names the site serves pictures
 by while the editor shows them from wherever the app can load them (the
 download servlet, for a repository file). Without `uploadImage`, dropped and
 pasted pictures are ignored.
+
+## Commands
+
+The editor is made with Tiptap, but a page never gets the Tiptap editor: it
+drives the editor by named commands on the handle, so it depends neither on
+the editor's library nor on its version. The Memo editor
+(`webtop-memo-editor.md`) has the same commands.
+
+| Method | What |
+| --- | --- |
+| `run(command, args?)` | Runs a command at the selection; `false` when it could not be done (or the editor is read-only) |
+| `can(command, args?)` | Whether the command could be done now — for a button's disabled state |
+| `isActive(format, attrs?)` | Whether the selection has the format — for a button's pressed state |
+| `attributes(format)` | The format's attributes at the selection: `{ href }` of a link, `{ level }` of a heading, `{ color }`, `{ align }` |
+
+| Command | Arguments |
+| --- | --- |
+| `bold`, `italic`, `underline`, `strike`, `code` | — (toggles) |
+| `link` | `{ href }`; `''` or `null` removes the link |
+| `color`, `highlight` | `{ color }`; `null` removes it |
+| `paragraph`, `heading` | `heading`: `{ level }` |
+| `bulletList`, `orderedList`, `taskList`, `blockquote`, `codeBlock` | — (toggles) |
+| `textAlign` | `{ align: 'left' | 'center' | 'right' | 'justify' }` |
+| `table` | `{ rows, cols, header }` (3 × 3 with a header row by default) |
+| `addColumn`, `addRow`, `deleteColumn`, `deleteRow`, `headerRow`, `deleteTable` | — (in a table) |
+| `horizontalRule`, `pageBreak` | — |
+| `image` | `{ src, alt }` |
+| `undo`, `redo` | — |
+
+`isActive` and `attributes` take the names of formats: the commands above
+that toggle or set something, and `table` and `image`. A command the
+editor does not have does nothing: the Markdown editor has no underline,
+colours, alignment, task lists or page breaks, since Markdown has no syntax
+for them, so `run` and `can` answer `false` for those.
 
 ## What the Markdown looks like
 
@@ -61,6 +95,7 @@ not offered by the editor.
 
 | Path | What |
 | --- | --- |
-| `webtop/src/webtop/ui/markdown-editor.ts` | the module: `createMarkdownEditor`, `initMarkdownEditorCss`, `Editor` |
+| `webtop/src/webtop/ui/markdown-editor.ts` | the module: `createMarkdownEditor`, `initMarkdownEditorCss` |
+| `webtop/src/webtop/ui/editor-commands.ts` | the named commands, shared with the Memo editor |
 | `webtop/src/webtop/ui/wt-markdown.css` | the document's stylesheet |
 | `webtop/rollup.config.js` (`webtop-markdown`) | the bundle target: `dist/webtop/ui/wt-markdown.esm.js` and the stylesheet beside it |

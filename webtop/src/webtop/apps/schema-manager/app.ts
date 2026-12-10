@@ -9,7 +9,7 @@ import {
 } from "../../composables/use-localization.js";
 // CodeMirror — script & structured-text property fields (既定値 / 検証 / 表示形式).
 // The stateless theme, highlight palette, structured-text formatter and language
-// resolution are shared with wt-inspector (lib/codemirror-helpers).
+// resolution match wt-inspector's (codemirror-helpers.ts, a copy of lib/codemirror-helpers.ts).
 import { EditorState, Compartment } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers, highlightActiveLine, drawSelection } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
@@ -21,7 +21,7 @@ import {
 	cmHighlight,
 	formatStructuredText,
 	getLanguageExtensionForEditorType,
-} from '../../lib/codemirror-helpers.js';
+} from './codemirror-helpers.js';
 
 // Constants
 const SCHEMAS_PATH = '/etc/metadata/schemas';
@@ -829,16 +829,17 @@ export const App = {
 
 			// Message listener
 			vm.messageListener = async (event: MessageEvent) => {
-				if (event.origin !== window.location.origin) return;
+				if (event.origin !== window.location.origin || event.source !== window.parent) return;
 				const { type, ...payload } = event.data || {};
 				if (handleLocalizationMessage(type, vm.localization, vm.instance)) return;
 				if (type === 'theme-changed') {
 					document.documentElement.dataset.theme = payload.theme;
 					return;
 				}
-				if (type === 'metadata-definitions-updated') {
-					// External change notification - could reload if no local changes
-					return;
+				// A schema file opened while the window is open (a singleton):
+				// select it, as on launch.
+				if (type === 'app-reopen') {
+					vm.selectSchemaAt(payload.options?.filePath || payload.options?.path);
 				}
 			};
 			window.addEventListener('message', vm.messageListener);
@@ -895,13 +896,7 @@ export const App = {
 				await vm.loadAllSchemas();
 
 				// If opened with a specific file path, select that schema
-				const openPath = options?.filePath || options?.path;
-				if (openPath) {
-					const targetSchema = vm.schemas.find((s: SchemaDefinition) => s._filePath === openPath);
-					if (targetSchema) {
-						vm.selectSchema(targetSchema._id);
-					}
-				}
+				vm.selectSchemaAt(options?.filePath || options?.path);
 
 				// Set window title
 				if (vm.instance) {
@@ -1091,6 +1086,13 @@ export const App = {
 			if (schema._isNew) return true;
 			if (schema._isDeleted) return true;
 			return schemaToJSON(schema) !== schema._originalJSON;
+		},
+
+		// Select the schema stored at the path, if it is one of those loaded.
+		selectSchemaAt(path: string | null | undefined) {
+			if (!path) return;
+			const schema = this.schemas.find((s: SchemaDefinition) => s._filePath === path);
+			if (schema) this.selectSchema(schema._id);
 		},
 
 		// Select a schema (shows schema form in right pane)
@@ -2304,12 +2306,6 @@ export const App = {
 						vm.selection = { schemaID: '', propertyID: '' };
 					}
 				}
-
-				// Notify parent
-				window.parent.postMessage({
-					type: 'schema-definitions-updated',
-					event: 'CHANGED',
-				}, window.location.origin);
 
 			} catch (error: any) {
 				vm.errorMessage = error?.message || String(error);

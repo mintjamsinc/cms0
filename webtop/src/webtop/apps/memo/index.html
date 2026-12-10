@@ -5,19 +5,21 @@
 	<meta charset="utf-8">
 	<meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0, user-scalable=no">
 	<title>Memo</title>
+	<!-- The Webtop runtime: its import map comes before any module script. -->
+	<script src="../../runtime/boot.js"></script>
 	<!-- The document <title> is intentionally left as a static literal: it is
 	     the browser/tab title, not app chrome, and is replaced by the shell. -->
 
 	<!-- Bootstrap Icons (bundled with webtop; see webtop/rollup.config.js) -->
-	<link rel="stylesheet" href="../../vendor/bootstrap-icons/bootstrap-icons.min.css?v=__BUILD_VERSION__">
+	<link rel="stylesheet" href="../../vendor/bootstrap-icons/bootstrap-icons.min.css">
 
 	<!-- Default CSS -->
 	<!-- The memo document and the formatting toolbar, shared with wt-memo.esm.js. -->
-	<link href="../../ui/wt-memo.css?v=__BUILD_VERSION__" rel="stylesheet" />
+	<link href="../../ui/wt-memo.css" rel="stylesheet" />
 	<link href="./assets/css/style.css?v=__BUILD_VERSION__" rel="stylesheet" />
-	<link href="../../assets/css/webtop-app.css?v=__BUILD_VERSION__" rel="stylesheet" />
-	<link rel="stylesheet" href="../../components/wt-inspector.css?v=__BUILD_VERSION__">
-	<link rel="stylesheet" href="../../components/wt-chat-thread.css?v=__BUILD_VERSION__" data-wt-chat-thread>
+	<link href="../../assets/css/webtop-app.css" rel="stylesheet" />
+	<link rel="stylesheet" href="../../components/wt-inspector.css">
+	<link rel="stylesheet" href="../../components/wt-chat-thread.css" data-wt-chat-thread>
 </head>
 
 <body>

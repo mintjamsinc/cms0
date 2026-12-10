@@ -59,8 +59,10 @@
 //     the list as an unsaved change ("Change" / "Add") or writes it to the
 //     server at once ("… and save"). Unsaved changes are saved or discarded
 //     with the bar at the top of the section.
+import { METADATA_DEFINITIONS_CHANGED } from '../services/metadata-cache.js';
 import { defineComponent } from '@mintjamsinc/ichigojs';
 import { isOfficeMimeType } from '../lib/file-handle.js';
+import { CONTENT_BROWSER_APP_ID, openApp } from '../lib/open-file.js';
 import { MimeTypes } from '../utils/mime-types.js';
 import { Encodings } from '../utils/encodings.js';
 import { Dates } from '../utils/dates.js';
@@ -1087,6 +1089,7 @@ defineComponent('wt-inspector', {
 				this.conversationApi = this.$markRaw({
 					chat: new ChatServiceGraphQL(createGraphQLClient(workspace)),
 					eventHub: this.api.eventHub,
+					systemEventHub: (window.parent as any)?.Webtop?.api?.systemEventHub,
 					content: this.api.content,
 					workspace,
 					userId: (window.parent as any)?.Webtop?.currentUser?.id || '',
@@ -1165,15 +1168,18 @@ defineComponent('wt-inspector', {
 			vm._.el = $ctx?.element || null;
 
 			vm._.messageListener = (e: MessageEvent) => {
-				if (e.origin !== window.location.origin) return;
+				if (e.origin !== window.location.origin || e.source !== window.parent) return;
 				const type = e.data?.type;
-				if (type === 'metadata-definitions-updated') {
-					vm.onSchemasUpdated();
-				} else if (type === 'i18n-bundles-updated') {
+				if (type === 'i18n-bundles-updated') {
 					vm._i18nTick = (vm._i18nTick || 0) + 1;
 				}
 			};
 			window.addEventListener('message', vm._.messageListener);
+			// The shell's schema cache was read again: the Inspector listens on
+			// the shell's document itself (the app windows are not told).
+			vm._.shellDocument = (window.parent as any)?.document || null;
+			vm._.definitionsListener = () => vm.onSchemasUpdated();
+			vm._.shellDocument?.addEventListener(METADATA_DEFINITIONS_CHANGED, vm._.definitionsListener);
 
 			// Close the open dialog or sub-view on Escape. The component owns
 			// that state, so it handles its own Escape and stops propagation
@@ -1228,6 +1234,10 @@ defineComponent('wt-inspector', {
 			if (vm._.messageListener) {
 				window.removeEventListener('message', vm._.messageListener);
 				vm._.messageListener = null;
+			}
+			if (vm._.definitionsListener) {
+				vm._.shellDocument?.removeEventListener(METADATA_DEFINITIONS_CHANGED, vm._.definitionsListener);
+				vm._.definitionsListener = null;
 			}
 			if (vm._.keydownListener) {
 				document.removeEventListener('keydown', vm._.keydownListener, true);
@@ -4187,11 +4197,7 @@ defineComponent('wt-inspector', {
 					initialPath = '/';
 				}
 			}
-			window.parent.postMessage({
-				type: 'open-app',
-				appId: '2468cf47-1a30-4053-b80a-9c5486954b08',
-				options: { initialPath },
-			}, window.location.origin);
+			openApp(CONTENT_BROWSER_APP_ID, { initialPath });
 		},
 		onRefDragOver(this: any, slotKey: string, event: DragEvent) {
 			if (!event.dataTransfer?.types.includes('application/x-webtop-file')) return;

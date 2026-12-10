@@ -1,8 +1,8 @@
-// Shared, stateless CodeMirror building blocks used by both the Inspector
-// (wt-inspector) property "Text Editor" and the Schema Manager property editor.
-// Extracting them here keeps a single source of truth for the editor theme,
-// syntax-highlight palette, linters, structured-text formatter and language
-// resolution, so the two editors look and behave identically.
+// Stateless CodeMirror building blocks for the Inspector (wt-inspector)
+// property "Text Editor". The Schema Manager property editor carries a copy
+// (apps/schema-manager/codemirror-helpers.ts), as it carries its own
+// CodeMirror. Keep the two the same, so that the two editors look and behave
+// alike.
 //
 // Everything here is pure / module-scoped state-free: no component (`vm`)
 // coupling. The stateful pieces (EditorView lifecycle, maximize overlay,

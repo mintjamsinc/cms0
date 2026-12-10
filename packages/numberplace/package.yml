@@ -7,7 +7,7 @@
 format: cms-package
 formatVersion: 1
 id: jp.mintjams.games.numberplace
-version: 1.0.2
+version: 1.1.0
 title: Number Place
 description: Number Place, played alone, against the computer, or with another user of the Webtop, solving one board together or against each other. Invitations are sent as chat messages.
 vendor:
@@ -23,7 +23,6 @@ locales:
     title: ナンバープレース
     description: 1 人で、コンピューターと、または Webtop の別のユーザーと、協力または対戦して遊べるナンバープレースです。対戦の招待はチャットのメッセージで届きます。
 requires:
-  # The app is built against the Webtop of this platform release (its
-  # styles, components and icons, and the chat it sends invitations
-  # through), which is also the first release that installs bundled packages.
-  platform: ">=0.6.0"
+  # The app runs on the Webtop runtime, which comes with this platform
+  # release.
+  platform: ">=0.8.0"

@@ -126,8 +126,8 @@ export interface ExtensionHostDeps {
 	locale: () => string | null;
 	/** The installed apps (window.parent.Webtop.apps). */
 	apps: () => any[];
-	/** Opens an app by relPath with launch options. */
-	openApp: (relPath: string, options: Record<string, unknown>) => void;
+	/** Opens an app by its id with launch options. */
+	openApp: (appId: string, options: Record<string, unknown>) => void;
 	openFolder: (path: string) => void;
 	select: (paths: string[]) => void;
 	notify: (text: string, tone: string) => void;
@@ -500,7 +500,7 @@ export class ExtensionHost {
 					if (!i18n || typeof i18n.format !== 'function') return fallback ?? id;
 					return i18n.format(id, params || undefined, fallback, undefined, relPath);
 				},
-				openApp: (launch?: Record<string, unknown>) => deps.openApp(relPath, launch || {}),
+				openApp: (launch?: Record<string, unknown>) => deps.openApp(String(app.id), launch || {}),
 				openFolder: (path: string) => deps.openFolder(path),
 				select: (paths: string[]) => deps.select(paths),
 				refresh: () => deps.refresh(),

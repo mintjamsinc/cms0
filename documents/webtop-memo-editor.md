@@ -6,14 +6,20 @@ first user is the Commerce package's shipping task form, which edits the memo
 of a ledger row; any app or BPMN form can import it the same way.
 
 What is written with it reads the same in the Memo app and the other way
-round, because both use one definition of the document:
+round, because both use the same definition of the document:
 
 - **`webtop/src/webtop/lib/memo-document.ts`** — the Tiptap extensions that
   make a memo (headings 1–3, bold, italic, underline, strike, code, text and
   highlight colours, links, alignment, bullet, numbered and task lists,
   quotes, code blocks, rules, tables, images, page breaks), the file format
   (`{ version: 1, type: 'tiptap', doc }`; a bare `{ type: 'doc' }` is read
-  too) and its MIME type. The Memo app builds its editor from it and adds
+  too) and its MIME type. The Memo app carries its own Tiptap, and so its
+  own copy of this file (`apps/memo/memo-document.ts`): Tiptap extensions
+  work only with the Tiptap they were made with. A build of the Memo app or
+  of this bundle stops when the two copies would make different documents
+  (`webtop/scripts/check-memo-document.mjs` compares their nodes, marks,
+  attributes, extension options and file format). The Memo app builds its
+  editor from its copy and adds
   what only the app does: the slash menu, dataset and conversation blocks,
   the blocks other apps add (`webtop-memo-blocks.md`), the drag handle,
   find & replace, dropping files.
@@ -45,13 +51,18 @@ const memo = createMemoEditor({
 });
 
 memo.getContent();        // the memo file's text, in the Memo app's envelope
-memo.getDocument();       // the document as Tiptap JSON
+memo.getDocument();       // the document as JSON
 memo.setContent(text);    // replace the document (no onUpdate)
 memo.setEditable(false);  // read-only: the toolbar greys out, the box gets is-readonly
 memo.isEmpty();
 memo.destroy();
-memo.editor;              // the Tiptap Editor, for anything else
+memo.run('bold');         // a command at the selection, for a page's own toolbar (toolbar: false)
+memo.isActive('bold');
 ```
+
+The page never gets the Tiptap editor itself; it drives the editor by named
+commands — `run`, `can`, `isActive`, `attributes` — the same as the
+Markdown editor's (`webtop-markdown-editor.md`, "Commands").
 
 | Option | Meaning |
 | --- | --- |

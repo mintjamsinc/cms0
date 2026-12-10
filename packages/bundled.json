@@ -9,6 +9,19 @@
 		{ "folder": "text-editor", "webtopApps": ["text-editor", "text-editor-preview"] },
 		{ "folder": "pdf-viewer", "webtopApps": ["pdf-viewer"] },
 		{ "folder": "radio", "webtopApps": ["radio"] },
-		{ "folder": "sticky-notes", "webtopApps": ["sticky-notes"] }
+		{ "folder": "sticky-notes", "webtopApps": ["sticky-notes"] },
+		{ "folder": "content-browser", "webtopApps": ["content-browser"], "catalog": false },
+		{ "folder": "tasks", "webtopApps": ["tasks"], "catalog": false },
+		{ "folder": "preferences", "webtopApps": ["preferences"], "catalog": false },
+		{ "folder": "chat", "webtopApps": ["chat"], "catalog": false },
+		{ "folder": "dashboard", "webtopApps": ["dashboard"], "catalog": false },
+		{ "folder": "identity-manager", "webtopApps": ["identity-manager"], "catalog": false },
+		{ "folder": "workspace-manager", "webtopApps": ["workspace-manager"], "workspaces": "system", "catalog": false },
+		{ "folder": "bpm-console", "webtopApps": ["bpm-console"], "catalog": false },
+		{ "folder": "bpmn-modeler", "webtopApps": ["bpmn-modeler"], "catalog": false },
+		{ "folder": "eip-console", "webtopApps": ["eip-console"], "catalog": false },
+		{ "folder": "eip-modeler", "webtopApps": ["eip-modeler"], "catalog": false },
+		{ "folder": "osgi-console", "webtopApps": ["osgi-console"], "catalog": false },
+		{ "folder": "schema-manager", "webtopApps": ["schema-manager"], "catalog": false }
 	]
 }

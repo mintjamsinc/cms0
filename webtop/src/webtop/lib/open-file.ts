@@ -1,8 +1,9 @@
 /**
- * Opening a repository file from inside an app: in the editor registered for
- * its type, or in the Content Browser at the place where it lies. Both go
- * through the shell, which owns the windows, with the same messages the
- * Content Browser itself sends for a double-click.
+ * Opening apps and files from inside an app: an app by its id (the UUID of
+ * its app.yml `identifier`), a repository file in the editor registered for
+ * its type, a folder in the Content Browser. All go through the shell, which
+ * owns the windows, with the `open-app` and `open-file-with-app` messages; this
+ * module is the one place that writes them.
  */
 
 interface ShellApp {
@@ -14,8 +15,11 @@ interface ShellApp {
 	fileHandles?: boolean;
 }
 
-const CONTENT_BROWSER = 'content-browser';
-const CHAT = 'chat';
+/** The Content Browser's app id. Its launch options: `initialPath` (the folder shown), `select` (a path selected in it). */
+export const CONTENT_BROWSER_APP_ID = '2468cf47-1a30-4053-b80a-9c5486954b08';
+
+/** The Chat app's id. Its launch options: `channelId` or `fileId` (the conversation shown). */
+export const CHAT_APP_ID = '32acb962-c97a-41cd-8e9f-7ae0b2e2e85a';
 
 function shellApps(): ShellApp[] {
 	return ((window.parent as any)?.Webtop?.apps || []) as ShellApp[];
@@ -45,9 +49,21 @@ export function openFileInEditor(path: string | null, mimeType: string | null | 
 	const editor = findEditorForMimeType(mimeType);
 	if (!editor) return false;
 	if (file && !editor.fileHandles) return false;
+	return openFileWithApp(editor.id, path, mimeType, file);
+}
+
+/**
+ * Opens the file in the app given by its id: the app gets `path`, `mimeType`
+ * and `file` as launch options. `file` (a FileRef of lib/file-handle.ts) names
+ * a cloud file or a URL file instead of a repository path. A singleton app
+ * already running is brought to the front and given the file. False when
+ * there is no such app.
+ */
+export function openFileWithApp(appId: string, path: string | null, mimeType: string | null | undefined, file?: Record<string, unknown> | null): boolean {
+	if (!shellApps().some((a) => a.id === appId)) return false;
 	window.parent.postMessage({
 		type: 'open-file-with-app',
-		appId: editor.id,
+		appId,
 		filePath: path,
 		mimeType: mimeType || '',
 		...(file ? { file } : {}),
@@ -60,16 +76,9 @@ export function openFileInEditor(path: string | null, mimeType: string | null | 
  * selected; a folder is opened itself. False when there is no Content Browser.
  */
 export function revealInContentBrowser(path: string, isCollection = false): boolean {
-	const browser = shellApps().find((app) => app.relPath === CONTENT_BROWSER);
-	if (!browser) return false;
 	const index = path.lastIndexOf('/');
 	const parent = index > 0 ? path.substring(0, index) : '/';
-	window.parent.postMessage({
-		type: 'open-app',
-		appId: browser.id,
-		options: isCollection ? { initialPath: path } : { initialPath: parent, select: path },
-	}, window.location.origin);
-	return true;
+	return openApp(CONTENT_BROWSER_APP_ID, isCollection ? { initialPath: path } : { initialPath: parent, select: path });
 }
 
 /**
@@ -78,20 +87,23 @@ export function revealInContentBrowser(path: string, isCollection = false): bool
  * conversation. False when there is no Chat app.
  */
 export function openConversationInChat(ref: { channelId?: string; fileId?: string }): boolean {
-	return openApp(CHAT, ref.channelId ? { channelId: ref.channelId } : { fileId: ref.fileId });
+	return openApp(CHAT_APP_ID, ref.channelId ? { channelId: ref.channelId } : { fileId: ref.fileId });
 }
 
 /**
- * Launches an app of the Webtop by the name of its folder (apps/<name>) with
- * launch options, which reach its appLaunch, or, for a singleton already
- * running, its window as an `app-reopen` message. False when there is no
- * such app.
+ * Launches an app of the Webtop by its id with launch options, which reach
+ * its appLaunch, or, for a singleton already running, its window as an
+ * `app-reopen` message. False when there is no such app.
  */
-export function openApp(relPath: string, options?: Record<string, unknown>): boolean {
-	const app = shellApps().find((a) => a.relPath === relPath);
-	if (!app) return false;
-	window.parent.postMessage({ type: 'open-app', appId: app.id, options: options || {} }, window.location.origin);
+export function openApp(appId: string, options?: Record<string, unknown>): boolean {
+	if (!shellApps().some((a) => a.id === appId)) return false;
+	window.parent.postMessage({ type: 'open-app', appId, options: options || {} }, window.location.origin);
 	return true;
+}
+
+/** The id of the app in the folder apps/<relPath>, for an API that names an app by its folder; null when there is none. */
+export function appIdOf(relPath: string): string | null {
+	return shellApps().find((a) => a.relPath === relPath)?.id ?? null;
 }
 
 /** The address a repository file is served from. */

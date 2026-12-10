@@ -29,6 +29,28 @@ built-in `jcr:mimeType`, `jcr:encoding`, `jcr:createdBy` and
 `jcr:lastModifiedBy` are dimensions too; `jcr:path`, `jcr:name` and
 `jcr:identifier` deliberately are not.
 
+## What the index leaves out
+
+The index keeps one structure per property name, decided by the first item
+that has the property: a string, a number or a date, or a boolean. It also
+has limits on a string value. Rather than refuse an item for good, the indexer
+leaves out what it cannot take and logs a warning that names the item and the
+property (`Not all of the properties of <path> (<id>) could be indexed as
+they are: …`):
+
+| Case | What is left out |
+| --- | --- |
+| The property is of another kind than the index has for its name (`status` a string on one item, a number on another) | The property, on the items of the other kind. A string value is still in the full text. |
+| A string value of more than 8,191 characters | Its facet. It is still matched exactly, and in the full text. |
+| A string value of more than 32,766 bytes in UTF-8 | Its exact match and its facet. It is still in the full text. |
+| A property whose name begins with `_` (the index keeps those names for its own fields) | The property. |
+
+The rest of the item is indexed as usual. To make such a property
+searchable, give the name one kind across the workspace, or keep long text
+out of String properties (in the file's content, which is full text), and
+rebuild the index (`documents/search-index-rebuild.md`) when the kind of a
+name that is already in it must change.
+
 ## Negation
 
 A predicate may be negative alone: `[not(jcr:like(@jcr:mimeType, 'image/%'))]`,

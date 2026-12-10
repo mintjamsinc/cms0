@@ -4,7 +4,9 @@ import commonjs from '@rollup/plugin-commonjs';
 import typescript from 'rollup-plugin-typescript2';
 import terser from '@rollup/plugin-terser';
 import copy from 'rollup-plugin-copy';
+import { rmSync } from 'node:fs';
 import { transformSync } from 'esbuild';
+import { RUNTIME_PREFIX, SHARED_PACKAGES, packageFile, runtimeModuleOf, runtimeModules } from './scripts/runtime-modules.mjs';
 
 // Build mode is selected via the BUILD env var.
 //   BUILD=development (default) -> unminified output, inline sourcemaps
@@ -34,14 +36,27 @@ function minifyCss(contents) {
   return transformSync(contents.toString(), { loader: 'css', minify: true }).code;
 }
 
-// Cache-busting version stamp. A single token is computed once per build
-// and substituted into both copied HTML files (via the copy plugin's
-// transform hook) and emitted JS chunks (via renderChunk below). Filenames
-// stay constant so rebuilds never leave orphan files behind; callers append
-// "?v=<BUILD_VERSION>" to asset URLs so browsers refetch after each build.
-// scripts/build.mjs runs one rollup process per target and passes the stamp
-// in BUILD_VERSION so every target of one build shares it; a bare `rollup -c`
-// makes its own.
+// Cache-busting version stamps. Filenames stay constant so rebuilds never
+// leave orphan files behind; a URL carries "?v=<stamp>" instead, and the
+// server lets a browser keep a file fetched with one for good.
+//
+// There are two kinds of stamp, and a file carries only its own kind:
+//
+//   - The Webtop's (BUILD_VERSION): the shell, runtime/, ui/, components/,
+//     vendor/ and assets/. One value per build, substituted here into copied
+//     HTML (the copy plugin's transform hook), CSS and emitted JS chunks
+//     (renderChunk below). scripts/build.mjs passes the same value to every
+//     target of one build; a bare `rollup -c` makes its own.
+//   - An app's: everything under apps/<folder>/. The app targets (app: true
+//     in makeConfig) leave the __BUILD_VERSION__ token as it is, and
+//     scripts/build.mjs replaces it afterwards with a value made from the
+//     folder's contents (scripts/stamp-apps.mjs), so an app whose files did
+//     not change is built to the same bytes. A bare `rollup -c` leaves the
+//     token in place.
+//
+// An app reaches a Webtop file with the Webtop's stamp through the runtime
+// (BUILD_VERSION of utils/build-version.js, resolved when the app runs), and
+// its own files with the literal token.
 const BUILD_VERSION = process.env.BUILD_VERSION || Date.now().toString(36);
 if (!process.env.BUILD_VERSION) console.log(`[rollup] BUILD_VERSION=${BUILD_VERSION}`);
 
@@ -91,6 +106,7 @@ function makeConfig({
   cssMinifyTargets = [],
   firstPlugins = [],
   onwarn,
+  app = false,
 }) {
   if (!include(name)) return null;
 
@@ -106,8 +122,9 @@ function makeConfig({
   }
 
   // Must run after terser so the literal __BUILD_VERSION__ in the
-  // emitted bundle is replaced with the build version stamp.
-  plugins.push(versionStampPlugin());
+  // emitted bundle is replaced with the build version stamp. An app's
+  // token is left for scripts/build.mjs.
+  if (!app) plugins.push(versionStampPlugin());
 
   // Asset copy always runs so a production-only build is self-contained
   // (previously production relied on the development build having copied
@@ -121,7 +138,8 @@ function makeConfig({
   // because the plain assets-directory copy above writes CSS verbatim and
   // never substitutes the version token, so CSS @import cache-busting would
   // otherwise be broken in development and the literal "__BUILD_VERSION__"
-  // would ship unsubstituted.
+  // would ship unsubstituted. An app's CSS is only minified: its token is
+  // left for scripts/build.mjs.
   //   dev  -> stamp only
   //   prod -> stamp, then minify
   // Stamp before minify so the minifier only sees a resolved query string.
@@ -130,9 +148,10 @@ function makeConfig({
   // finish after — and silently clobber — this output. closeBundle is
   // guaranteed to run after all writeBundle hooks complete.
   if (cssMinifyTargets.length) {
+    const stamp = app ? (contents) => contents.toString() : stampVersion;
     const stampCss = isProduction
-      ? (contents) => minifyCss(stampVersion(contents))
-      : stampVersion;
+      ? (contents) => minifyCss(stamp(contents))
+      : stamp;
     plugins.push(copy({
       targets: cssMinifyTargets.map(t => ({ ...t, transform: stampCss })),
       hook: 'closeBundle',
@@ -153,22 +172,133 @@ function makeConfig({
   };
 }
 
+// ---- the runtime -------------------------------------------------------------
+//
+// An app does not carry the Webtop's code: what it imports from outside its
+// own folder, and ichigo.js, are left out of app.js and loaded at run time
+// from runtime/, which the Webtop serves (scripts/runtime-modules.mjs says
+// what, and why no other library). Every other library is bundled into the
+// app. So a change of the Webtop leaves an app's files as they were.
+//
+// runtime/boot.js, which every app page loads first, writes the import map
+// that resolves those names to the files of runtime/, with the Webtop's
+// build stamp, so the Webtop's files are cached for good and fetched anew
+// after each Webtop build. The runtime's files import one another with the
+// same stamp, so a module has one URL and one instance in a window.
+
+// Rollup plugin for an app's page modules (not its Web Workers, which have no
+// import map): leaves the runtime's modules and ichigo.js out.
+function runtimeExternalsPlugin() {
+  const { packages } = runtimeModules();
+  return {
+    name: 'runtime-externals',
+    resolveId(source, importer) {
+      if (SHARED_PACKAGES.test(source)) {
+        if (!packages.includes(source)) {
+          this.error(`${source} is a library the runtime shares, but no app imports it, so the runtime does not serve it` +
+            (importer ? ` (imported by ${importer})` : '') + '. Import it in an app, or see scripts/runtime-modules.mjs.');
+        }
+        return { id: source, external: true };
+      }
+      const mod = runtimeModuleOf(source, importer);
+      return mod ? { id: RUNTIME_PREFIX + mod + '.js', external: true } : null;
+    },
+  };
+}
+
+// Rollup plugin for the runtime: every relative import between its files gets
+// the build stamp, the same URL the import map gives the entries.
+function runtimeImportStampPlugin() {
+  const RELATIVE = /(\bfrom\s*|\bimport\s*\(\s*|\bimport\s*)(["'])(\.\.?\/[^"'?]+?\.js)\2/g;
+  return {
+    name: 'runtime-import-stamp',
+    renderChunk(code) {
+      const stamped = code.replace(RELATIVE, (all, lead, q, spec) => `${lead}${q}${spec}?v=__BUILD_VERSION__${q}`);
+      return stamped === code ? null : { code: stamped, map: null };
+    },
+  };
+}
+
+// Rollup plugin for the runtime: writes boot.js, the import map of every entry.
+function runtimeBootPlugin(entries) {
+  return {
+    name: 'runtime-boot',
+    generateBundle() {
+      const imports = Object.fromEntries(entries.map(([name, file]) => [name, `${file}.js`]));
+      const source = `// The Webtop runtime: written by the build (rollup.config.js). An app page
+// loads this first, as a classic script, before its own module script.
+(function () {
+	var script = document.currentScript;
+	var version = ${JSON.stringify(BUILD_VERSION)};
+	var files = ${JSON.stringify(imports, null, '\t').replaceAll('\n', '\n\t')};
+	var imports = {};
+	for (var name in files) imports[name] = new URL(files[name] + '?v=' + version, script.src).href;
+	var map = document.createElement('script');
+	map.type = 'importmap';
+	map.textContent = JSON.stringify({ imports: imports });
+	script.after(map);
+})();
+`;
+      this.emitFile({ type: 'asset', fileName: 'boot.js', source });
+    },
+  };
+}
+
+const runtimeConfig = (() => {
+  if (!include('webtop')) return null;
+  const { modules, packages } = runtimeModules();
+  const input = {};
+  const entries = [];
+  for (const mod of modules) {
+    input[mod] = `src/webtop/${mod}.ts`;
+    entries.push([RUNTIME_PREFIX + mod + '.js', mod]);
+  }
+  for (const spec of packages) {
+    input[packageFile(spec)] = spec;
+    entries.push([spec, packageFile(spec)]);
+  }
+  const plugins = [
+    // The chunks' names carry a hash: a build starts from an empty folder so
+    // that no chunk of an earlier build is left to be deployed.
+    { name: 'runtime-clean', buildStart() { rmSync('dist/webtop/runtime', { recursive: true, force: true }); } },
+    resolve({ moduleDirectories: ['node_modules'] }),
+    commonjs(),
+    tsPlugin(),
+  ];
+  if (isProduction) plugins.push(terser());
+  plugins.push(runtimeImportStampPlugin(), versionStampPlugin(), runtimeBootPlugin(entries));
+  return {
+    input,
+    preserveEntrySignatures: 'strict',
+    output: {
+      dir: 'dist/webtop/runtime',
+      format: 'esm',
+      entryFileNames: '[name].js',
+      chunkFileNames: 'chunks/[name]-[hash].js',
+      sourcemap: isProduction ? true : 'inline',
+    },
+    plugins,
+  };
+})();
+
 // Standard webtop app config: src/webtop/apps/<name>/app.ts ->
 // dist/webtop/apps/<name>/app.js, with index.html/assets/app.yml and the
 // app-scoped i18n bundles copied, and any CSS under assets/css/ minified in
-// production builds. `extraCopyTargets` adds app-specific runtime files
+// production builds. Its stamp is left to scripts/build.mjs (see above).
+// `extraCopyTargets` adds app-specific runtime files
 // (e.g. a library's worker and data files) that cannot be bundled.
 // `firstPlugins` run before module resolution (see nodeEnvPlugin).
 function makeAppConfig(name, { extraCopyTargets = [], firstPlugins = [], outputExtra = {}, onwarn } = {}) {
   return makeConfig({
     name,
-    firstPlugins,
+    app: true,
+    firstPlugins: [...firstPlugins, runtimeExternalsPlugin()],
     outputExtra,
     onwarn,
     input: `src/webtop/apps/${name}/app.ts`,
     outputFile: `dist/webtop/apps/${name}/app.js`,
     copyTargets: [
-      { src: `src/webtop/apps/${name}/index.html`, dest: `dist/webtop/apps/${name}`, transform: stampVersion },
+      { src: `src/webtop/apps/${name}/index.html`, dest: `dist/webtop/apps/${name}` },
       { src: `src/webtop/apps/${name}/assets`, dest: `dist/webtop/apps/${name}` },
       { src: `src/webtop/apps/${name}/app.yml`, dest: `dist/webtop/apps/${name}` },
       // App-scoped message bundles (<app>/i18n/<locale>.json) deploy with the
@@ -370,9 +500,10 @@ const sheetConfig = makeAppConfig('sheet', {
 // library: the build fails if it does.
 const sheetMemoConfig = makeConfig({
   name: 'sheet',
+  app: true,
   input: 'src/webtop/apps/sheet/memo/table.ts',
   outputFile: 'dist/webtop/apps/sheet/memo/table.js',
-  firstPlugins: [{
+  firstPlugins: [runtimeExternalsPlugin(), {
     name: 'no-spreadsheet-library',
     resolveId(source) {
       if (/^@univerjs\//.test(source) || /^react(-dom)?(\/|$)/.test(source) || /^rxjs(\/|$)/.test(source)) {
@@ -414,6 +545,7 @@ const reversiConfigs = [
   makeAppConfig('reversi'),
   makeConfig({
     name: 'reversi',
+    app: true,
     input: 'src/webtop/apps/reversi/ai-worker.ts',
     outputFile: 'dist/webtop/apps/reversi/ai-worker.js',
   }),
@@ -426,6 +558,7 @@ const numberplaceConfigs = [
   makeAppConfig('numberplace'),
   makeConfig({
     name: 'numberplace',
+    app: true,
     input: 'src/webtop/apps/numberplace/gen-worker.ts',
     outputFile: 'dist/webtop/apps/numberplace/gen-worker.js',
   }),
@@ -437,12 +570,14 @@ const numberplaceConfigs = [
 const stickyNotesConfigs = [
   makeAppConfig('sticky-notes', {
     extraCopyTargets: [
-      { src: 'src/webtop/apps/sticky-notes/widget.html', dest: 'dist/webtop/apps/sticky-notes', transform: stampVersion },
+      { src: 'src/webtop/apps/sticky-notes/widget.html', dest: 'dist/webtop/apps/sticky-notes' },
     ],
   }),
   makeConfig({
     name: 'sticky-notes',
+    app: true,
     input: 'src/webtop/apps/sticky-notes/widget.ts',
+    firstPlugins: [runtimeExternalsPlugin()],
     outputFile: 'dist/webtop/apps/sticky-notes/widget.js',
   }),
 ];
@@ -454,7 +589,7 @@ const stickyNotesConfigs = [
 // numberplace);
 // the rest are plain makeAppConfig targets.
 const specialConfigs = {
-  'webtop': webtopCoreConfig,
+  'webtop': [webtopCoreConfig, runtimeConfig],
   'webtop-ui-standalone': uiStandaloneConfig,
   'webtop-markdown': markdownEditorConfig,
   'webtop-memo': memoEditorConfig,
@@ -500,6 +635,10 @@ export const TARGET_NAMES = [
   'minesweeper',
   'sticky-notes',
 ];
+
+// The targets that build an app, each into dist/webtop/apps/<target>/: every
+// target but the Webtop's own. scripts/build.mjs stamps their folders.
+export const APP_TARGETS = TARGET_NAMES.filter(name => name !== 'webtop' && !name.startsWith('webtop-'));
 
 if (targetFilter) {
   for (const name of targetFilter) {

@@ -42,6 +42,7 @@
  */
 
 import { VDOM } from '@mintjamsinc/ichigojs';
+import { revealInContentBrowser } from '../../lib/open-file.js';
 import { createUniver, LifecycleStages, LocaleType, mergeLocales } from '@univerjs/presets';
 import type { FUniver, IWorkbookData, Univer } from '@univerjs/presets';
 import { UniverSheetsCorePreset, ColumnHeaderLayout, RowHeaderLayout, ILayoutService } from '@univerjs/preset-sheets-core';
@@ -82,8 +83,8 @@ import {
 import {
 	SHEET_MIME, SHEET_EXTENSION, SheetFormatError, parseSheetDocument, serializeSheetDocument,
 	type SheetDisplay,
-} from "../../lib/sheet-document.js";
-import { buildSheetTable } from "../../lib/sheet-table.js";
+} from "./sheet-document.js";
+import { buildSheetTable } from "./sheet-table.js";
 import { webtopConfirmPlugin, type ConfirmRequest } from "./webtop-confirm.js";
 
 interface LaunchOptions {
@@ -135,10 +136,6 @@ const PRINT_ID = 'sheet-print';
 let printRestore: { title: string } | null = null;
 /** Answers the library's question on the screen (libraryConfirm). */
 let libraryConfirmResolve: ((yes: boolean) => void) | null = null;
-
-// Content Browser app id (see apps/content-browser/app.yml). The Inspector's
-// "Open Containing Folder" opens a Content Browser at the file's folder.
-const CONTENT_BROWSER_APP_ID = '2468cf47-1a30-4053-b80a-9c5486954b08';
 
 // The <template> of wt-inspector is put into <body> before the screen is
 // built, so the element finds it (as in the Memo app).
@@ -378,7 +375,7 @@ export const App = {
 			const vm = this;
 
 			vm.messageListener = (event: MessageEvent) => {
-				if (event.origin !== window.location.origin) return;
+				if (event.origin !== window.location.origin || event.source !== window.parent) return;
 				const { type, ...payload } = event.data || {};
 				if (type === 'theme-changed') {
 					document.documentElement.dataset.theme = payload.theme;
@@ -948,13 +945,7 @@ export const App = {
 		onInspectorRevealItem(target: any) {
 			const path = target?.path;
 			if (!path) return;
-			const idx = path.lastIndexOf('/');
-			const parent = idx > 0 ? path.substring(0, idx) : '/';
-			window.parent?.postMessage({
-				type: 'open-app',
-				appId: CONTENT_BROWSER_APP_ID,
-				options: { initialPath: parent },
-			}, window.location.origin);
+			revealInContentBrowser(path);
 		},
 		// The Inspector put an older version of the file back, or cancelled its
 		// checkout: the workbook is opened again from the file. (It asks first

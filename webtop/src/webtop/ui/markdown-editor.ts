@@ -15,20 +15,24 @@
 //         uploadImage: async (file) => await upload(file), // a dropped or pasted picture; returns its address, or null
 //         onUpdate: () => mark dirty,
 //     });
-//     handle.getMarkdown(); handle.setMarkdown(md); handle.editor.chain().focus().toggleBold().run();
+//     handle.getMarkdown(); handle.setMarkdown(md);
+//     handle.run('bold'); handle.isActive('bold');    // for the page's toolbar; see editor-commands.ts
 //
 // The stylesheet wt-markdown.css, deployed next to this bundle, styles the
 // document under .wt-markdown; initMarkdownEditorCss() appends it once.
 
-import { Editor, type Extensions, type JSONContent } from '@tiptap/core';
+import { Editor, type JSONContent } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import { Image } from '@tiptap/extension-image';
 import { Placeholder } from '@tiptap/extension-placeholder';
 import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table';
 import { Markdown } from '@tiptap/markdown';
 import { BUILD_VERSION } from '../utils/build-version.js';
+import { editorCommands, type EditorCommands } from './editor-commands.js';
 
-export { Editor };
+// Tiptap stays inside: neither the Tiptap editor nor its types are part of
+// what a page gets (editor-commands.ts).
+export type { EditorCommand, EditorCommands, EditorFormat, RichTextJSON } from './editor-commands.js';
 
 export interface MarkdownEditorOptions {
 	/** The element the editor is mounted in; it gets the class wt-markdown. */
@@ -54,12 +58,9 @@ export interface MarkdownEditorOptions {
 	 * or null to refuse it. Without this, dropped pictures are ignored.
 	 */
 	uploadImage?: (file: File) => Promise<string | null>;
-	/** Further Tiptap extensions. */
-	extensions?: Extensions;
 }
 
-export interface MarkdownEditorHandle {
-	readonly editor: Editor;
+export interface MarkdownEditorHandle extends EditorCommands {
 	/** The document as Markdown, images named as serializeImageSrc says. */
 	getMarkdown(): string;
 	/** Replaces the document; images are shown as resolveImageSrc says. */
@@ -145,7 +146,6 @@ export function createMarkdownEditor(options: MarkdownEditorOptions): MarkdownEd
 			TableCell,
 			Placeholder.configure({ placeholder: options.placeholder || '' }),
 			Markdown,
-			...(options.extensions || []),
 		],
 		editorProps: {
 			handleDrop(view, event) {
@@ -186,7 +186,7 @@ export function createMarkdownEditor(options: MarkdownEditorOptions): MarkdownEd
 	}
 
 	handle = {
-		editor,
+		...editorCommands(editor),
 		getMarkdown() {
 			const json = mapImageSrc(JSON.parse(JSON.stringify(editor.getJSON())), serialize);
 			return editor.markdown ? editor.markdown.serialize(json) : editor.getMarkdown();

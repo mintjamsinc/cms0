@@ -26,6 +26,12 @@ export interface ListAppsResult {
   total: number;
   hasMore: boolean;
   apps: Application[];
+  /**
+   * The apps whose files are in place but which are not listed yet: the
+   * listing follows the search index, which comes some seconds behind an
+   * installation (the bundled packages at the first start of a new image).
+   */
+  pending: number;
 }
 
 /**
@@ -243,6 +249,7 @@ interface AppNode {
   fileHandles?: boolean | null;
   minimumWidth?: number | null;
   minimumHeight?: number | null;
+  silent?: boolean | null;
   actions?: AppActionNode[] | null;
   widgets?: AppWidget[] | null;
   extensions?: AppExtension[] | null;
@@ -253,6 +260,7 @@ interface ListAppsQueryResult {
     edges: Array<{ node: AppNode; cursor: string }>;
     pageInfo: { hasNextPage: boolean; endCursor: string | null };
     totalCount: number;
+    pending: number;
   };
 }
 
@@ -280,6 +288,7 @@ export class WebtopServiceGraphQL {
    */
   async listApps(): Promise<ListAppsResult> {
     const apps: Application[] = [];
+    let pending = 0;
 
     try {
       let after: string | null = null;
@@ -293,6 +302,7 @@ export class WebtopServiceGraphQL {
         for (const edge of connection.edges) {
           apps.push(this.#toApplication(edge.node));
         }
+        pending = connection.pending ?? 0;
 
         after = connection.pageInfo.hasNextPage ? connection.pageInfo.endCursor : null;
       } while (after);
@@ -303,6 +313,7 @@ export class WebtopServiceGraphQL {
         total: apps.length,
         hasMore: false,
         apps,
+        pending,
       };
     } catch (error) {
       console.error('[WebtopServiceGraphQL] Failed to list apps:', error);
@@ -497,19 +508,9 @@ export class WebtopServiceGraphQL {
       customWindowControls: node.customWindowControls ?? undefined,
       fileHandles: node.fileHandles ?? undefined,
       singleton: node.singleton ?? undefined,
+      silent: node.silent ?? false,
       widgets: node.widgets ?? [],
       extensions: node.extensions ?? [],
     });
-  }
-
-  /**
-   * Broadcast a message to all app iframes and to the main window via CustomEvent.
-   */
-  postMessage(message: unknown): void {
-    for (const iframe of document.querySelectorAll('iframe')) {
-      iframe.contentWindow?.postMessage(message, window.location.origin);
-    }
-    // Allow the main window itself to react to broadcasted messages
-    document.dispatchEvent(new CustomEvent('webtop-message', { detail: message }));
   }
 }

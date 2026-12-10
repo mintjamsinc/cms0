@@ -47,7 +47,8 @@ import org.snakeyaml.engine.v2.common.FlowStyle;
  * <pre>
  * /etc/packages/&lt;id&gt;/package.yml     the manifest as it was in the package
  * /etc/packages/&lt;id&gt;/MANIFEST        every file placed, as "sha256  /path" lines
- * /etc/packages/&lt;id&gt;/install.yml     version, when, by whom, what it replaced
+ * /etc/packages/&lt;id&gt;/install.yml     version, when, by whom, what it replaced,
+ *                                     whether it was silent
  * </pre>
  *
  * <p>The MANIFEST uses the {@code sha256sum} line format the image seed also
@@ -206,9 +207,13 @@ public final class PackageRecords {
 
 	/**
 	 * Writes (or replaces) the record of an installation. Nothing is committed.
+	 *
+	 * @param silent whether the installation was silent (see
+	 *               {@link InstalledPackage#isSilent()}); recorded only when it
+	 *               was
 	 */
 	public void write(PackageManifest manifest, Map<String, String> files, String installedBy, String previousVersion,
-			String sourceFileName) throws IOException {
+			String sourceFileName, boolean silent) throws IOException {
 		try {
 			Resource folder = fSession.getResource(folderPath(manifest.getId()));
 			if (!folder.exists()) {
@@ -228,6 +233,9 @@ public final class PackageRecords {
 			}
 			if (sourceFileName != null) {
 				install.put("source", sourceFileName);
+			}
+			if (silent) {
+				install.put("silent", true);
 			}
 			writeFile(folder, INSTALL_FILE, new Dump(DumpSettings.builder()
 					.setDefaultFlowStyle(FlowStyle.BLOCK)
@@ -288,6 +296,7 @@ public final class PackageRecords {
 					string(install.get("installedBy")),
 					string(install.get("previousVersion")),
 					string(install.get("source")),
+					Boolean.TRUE.equals(install.get("silent")),
 					manifestText, files, imagesPath, licensePath);
 		} catch (ResourceException ex) {
 			throw Cause.create(ex).wrap(IOException.class);

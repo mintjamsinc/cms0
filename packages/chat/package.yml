@@ -1,0 +1,33 @@
+# The Chat app of the Webtop, a package bundled with MintJams CMS and
+# installed with it only (not offered in a catalog).
+#
+# Its server side (the Chat GraphQL schema, classes, routes and processes) is
+# part of the platform: the Webtop's Inspector, the memo's conversation block
+# and the games' invitations use it too. Only attachment.groovy, which serves
+# the app's attachments, comes with the app.
+#
+# The app (deploy/usr/share/webtop/apps/chat/) and images/icon.svg are
+# added from the built Webtop by scripts/build-bundled-packages.mjs; see
+# documents/packages.md, "Bundled packages".
+format: cms-package
+formatVersion: 1
+id: jp.mintjams.chat
+version: 1.0.0
+title: Chat
+description: Conversations in channels and direct messages. Every file and folder of the workspace has a conversation of its own, and messages for you arrive as notifications.
+vendor:
+  name: MintJams Inc.
+  url: https://www.mintjams.jp/
+license: MIT
+category: communication
+tags: [chat, messages]
+images:
+  icon: images/icon.svg
+locales:
+  ja:
+    title: チャット
+    description: チャネルとダイレクトメッセージで会話するアプリです。ワークスペースのファイルとフォルダーにもそれぞれの会話があり、自分宛てのメッセージは通知で届きます。
+requires:
+  # The app runs on the Webtop runtime, which comes with this platform
+  # release.
+  platform: ">=0.8.0"

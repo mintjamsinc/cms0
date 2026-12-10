@@ -18,6 +18,7 @@
 // document events listed in the template.
 import { defineComponent } from '@mintjamsinc/ichigojs';
 import { isFolderNode } from '../graphql/types.js';
+import { CONTENT_BROWSER_APP_ID, openApp, openFileInEditor } from '../lib/open-file.js';
 import { readSaveDrag, saveDropAllowedAt } from '../lib/save-drop.js';
 import {
 	DesktopLayoutStore,
@@ -585,38 +586,10 @@ defineComponent('wt-desktop-icons', {
 			if (item.isCollection) {
 				// Open folder in Content Browser. Content Browser reads
 				// launchOptions.initialPath to position itself.
-				window.postMessage({
-					type: 'open-app',
-					appId: '2468cf47-1a30-4053-b80a-9c5486954b08',
-					options: { initialPath: item.path },
-				}, window.location.origin);
+				openApp(CONTENT_BROWSER_APP_ID, { initialPath: item.path });
 				return;
 			}
-			const editor = this.findEditorForMimeType(item.mimeType || '');
-			if (!editor) return;
-			window.postMessage({
-				type: 'open-file-with-app',
-				appId: editor.id,
-				filePath: item.path,
-				mimeType: item.mimeType,
-			}, window.location.origin);
-		},
-		findEditorForMimeType(mimeType: string): any {
-			const apps = (window as any).Webtop?.apps || [];
-			for (const app of apps) {
-				if (!app.editor) continue;
-				const contentTypes = app.contentTypes || [];
-				for (const pattern of contentTypes) {
-					if (typeof pattern !== 'string') continue;
-					if (pattern.endsWith('/*')) {
-						const prefix = pattern.slice(0, -1);
-						if (mimeType.startsWith(prefix)) return app;
-					} else if (pattern === mimeType) {
-						return app;
-					}
-				}
-			}
-			return null;
+			openFileInEditor(item.path, item.mimeType || '');
 		},
 	},
 });

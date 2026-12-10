@@ -38,8 +38,8 @@ import {
 import type { ChartConfiguration, Plugin, TooltipItem } from 'chart.js';
 import type { DatasetProperty } from '../../graphql/types.js';
 import { SWATCH_COLOR_MAP } from '../../lib/color-palette.js';
-import { withAlpha } from '../../lib/chart-theme.js';
-import type { ChartTheme } from '../../lib/chart-theme.js';
+import { withAlpha } from './chart-theme.js';
+import type { ChartTheme } from './chart-theme.js';
 import { Dates } from '../../utils/dates.js';
 
 Chart.register(

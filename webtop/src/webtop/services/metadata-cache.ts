@@ -35,6 +35,9 @@ export interface SchemaDefinitionFile {
 const SCHEMAS_PATH = '/etc/metadata/schemas';
 const MIXINS_PATH  = '/etc/metadata/mixins';
 
+/** The CustomEvent on the shell's document after the definitions were read again. */
+export const METADATA_DEFINITIONS_CHANGED = 'metadata-definitions-changed';
+
 export class MetadataDefinitionCache {
 	// Resolved (mixin-expanded) schemas, keyed by schema key. This is the
 	// public-facing surface — downstream consumers see no mixins.
@@ -227,20 +230,12 @@ export class MetadataDefinitionCache {
 	}
 
 	/**
-	 * Broadcast update to all app iframes
+	 * Tells whoever reads this cache that it was read again: the CustomEvent
+	 * METADATA_DEFINITIONS_CHANGED on the shell's document. The readers are
+	 * parts of the Webtop (the Inspector, the Content Browser), which listen
+	 * on the shell's document themselves; the app windows are not told.
 	 */
 	#broadcastUpdate(): void {
-		const iframes = document.querySelectorAll<HTMLIFrameElement>('iframe');
-		const message = {
-			type: 'metadata-definitions-updated',
-			event: 'CHANGED',
-		};
-		for (const iframe of iframes) {
-			try {
-				iframe.contentWindow?.postMessage(message, window.location.origin);
-			} catch {
-				// Ignore cross-origin errors
-			}
-		}
+		document.dispatchEvent(new CustomEvent(METADATA_DEFINITIONS_CHANGED));
 	}
 }

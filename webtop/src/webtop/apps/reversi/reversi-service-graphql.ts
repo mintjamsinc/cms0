@@ -9,7 +9,7 @@
  * messages of every room it plays in.
  */
 
-import type { GraphQLClient } from '../graphql/client.js';
+import type { GraphQLClient } from '../../graphql/client.js';
 
 export type ReversiStatus = 'waiting' | 'lobby' | 'playing' | 'finished' | 'declined' | 'left' | 'cancelled';
 export type ReversiSide = 'black' | 'white';

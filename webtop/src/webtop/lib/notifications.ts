@@ -18,8 +18,10 @@
  *           key: 'chat:channel:' + id,
  *       ], [recipients: [peer]]);
  *
- *   - from an app, for something that happened in the browser only, with
- *     {@link notify}.
+ *   - kept for the reader on the server, so that the notification center
+ *     shows it on every desktop: published by a script
+ *     (webtop.notices.Notices.publish), or by an app for its own user,
+ *     now or at a set time (instance.api.notices.publish).
  *
  * `title` and `body` are text, or an i18n message to resolve for the reader
  * (`{ id, params, fallback }`), looked up in the scope of `app` first — the
@@ -34,8 +36,8 @@
  * (`actions`, each opening the app with launch options of its own), a time
  * limit (`until`), stay on the screen (`persistent`) and ring (`sound`; see
  * lib/notice-sound.ts). Anyone signed in may publish to the topic, so a
- * notice from it never stays or plays a sound: those come from scripts
- * (kept notices) and from the reader's own apps (`notify`).
+ * notice from it never stays or plays a sound: those come from kept
+ * notices only.
  */
 
 export const NOTIFICATIONS_TOPIC = 'webtop/notifications';
@@ -148,15 +150,6 @@ export function toNotice(payload: unknown): Notice | null {
 /** Whether the notice's time is up (`until` passed); a notice without `until` never is. */
 export function isExpired(notice: { until?: unknown }, now = Date.now()): boolean {
 	return typeof notice.until === 'string' && Date.parse(notice.until) <= now;
-}
-
-/**
- * Raises a notice from an app, for something that happened in this browser
- * only (a long job finished, a download is ready). The app is the sender's
- * unless `app` names another.
- */
-export function notify(notice: Notice): void {
-	window.parent.postMessage({ type: 'notify', ...notice }, window.location.origin);
 }
 
 /**

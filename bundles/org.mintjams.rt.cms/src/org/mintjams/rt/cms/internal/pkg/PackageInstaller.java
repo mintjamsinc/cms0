@@ -264,6 +264,22 @@ public final class PackageInstaller {
 	 */
 	public InstallResult install(PackageSource source, String installedBy, String expectedDigest, Monitor monitor)
 			throws IOException {
+		return install(source, installedBy, expectedDigest, monitor, false);
+	}
+
+	/**
+	 * Installs the given package, silently or not. A silent installation is
+	 * recorded so ({@link InstalledPackage#isSilent()}), and the Webtop does
+	 * not tell its users that the apps it places arrive, change or go: the
+	 * packages the image bundles are installed silently, at every start of a
+	 * new image. Anything else is installed by someone who wants it, and is
+	 * told.
+	 *
+	 * @param silent whether to install silently
+	 * @see #install(String, String, String, Monitor)
+	 */
+	public InstallResult install(PackageSource source, String installedBy, String expectedDigest, Monitor monitor,
+			boolean silent) throws IOException {
 		long started = System.currentTimeMillis();
 		ClusterLeaseStore.Lease lease = null;
 		ClusterLeaseStore leases = Adaptables.getAdapter(fSession.adaptTo(javax.jcr.Session.class), ClusterLeaseStore.class);
@@ -373,13 +389,13 @@ public final class PackageInstaller {
 			checkCancelled(monitor);
 			monitor.phase(PHASE_COMMITTING);
 			records.write(manifest, files, installedBy,
-					installed != null ? installed.getVersion() : null, inspection.getFileName());
+					installed != null ? installed.getVersion() : null, inspection.getFileName(), silent);
 			fSession.commit();
 
 			InstallResult result = new InstallResult(inspection.getAction(), manifest.getId(), manifest.getTitle(),
 					manifest.getVersion(), installed != null ? installed.getVersion() : null, counters[0], counters[1],
 					removed, descriptors.size(), System.currentTimeMillis() - started);
-			CmsService.getLogger(getClass()).info("Package installed by '" + installedBy + "' in workspace '"
+			CmsService.getLogger(getClass()).info("Package installed " + (silent ? "silently " : "") + "by '" + installedBy + "' in workspace '"
 					+ fSession.getWorkspace().getName() + "': " + result);
 			return result;
 		} catch (Throwable ex) {

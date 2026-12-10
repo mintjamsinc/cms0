@@ -1,14 +1,16 @@
-import { ApplicationInstance } from "../../services/webtop-service.js";
+import { ApplicationInstance, PopupAnchor } from "../../services/webtop-service.js";
+import { METADATA_DEFINITIONS_CHANGED } from '../../services/metadata-cache.js';
 import { type Node, type JobStatus, type ContentLengthEvent, type CloudEntry, type CloudLink, type CloudStorage, type CloudOrder, type CloudQuery, type CloudKind, type CloudFacet, CLOUD_LINK_MIME_TYPE, isFolderNode } from "../../graphql/types.js";
-import { isCloudPath, parseCloudPath, cloudPath, cloudProviderPath, CLOUD_MY_DRIVE, type CloudLocation } from "../../lib/cloud-location.js";
+import { isCloudPath, parseCloudPath, cloudPath, cloudProviderPath, CLOUD_MY_DRIVE, type CloudLocation } from "./cloud-location.js";
 import { opensAtProvider, type FileRef } from "../../lib/file-handle.js";
+import { openApp, openFileInEditor } from "../../lib/open-file.js";
 import { CloudSource, cloudLocationText, type CloudContentItem, type CloudCrumbs, type CloudItemInfo, type CloudLabels } from "./sources/cloud-source.js";
 import { RepositorySource } from "./sources/repository-source.js";
 import { isConsentRequired } from "../../services/cloud-service-graphql.js";
 import { readSaveDrag, isSaveDrag, clearSaveDrag, saveDropAllowedAt, writeSaveDrop, uploadBlobToCloud, SaveSourceError, type SaveDrag, type SaveTarget } from "../../lib/save-drop.js";
 import { isGraphQLError } from "../../graphql/client.js";
 import { deleteContentItems, type DeleteJobHandle, type DeleteJobProgress } from "../../services/content-delete.js";
-import { downloadContentAsZip, importContentArchive, type ArchiveJobHandle, type ArchiveJobProgress, type ImportArchiveProgress } from "../../services/content-archive.js";
+import { downloadContentAsZip, importContentArchive, type ArchiveJobHandle, type ArchiveJobProgress, type ImportArchiveProgress } from "./content-archive.js";
 import { IdpServiceGraphQL } from "../../services/idp-service-graphql.js";
 import { BUILD_VERSION } from "../../utils/build-version.js";
 import { Dates } from "../../utils/dates.js";
@@ -1527,16 +1529,10 @@ export const App = {
 
 			// register message listener
 			vm.messageListener = async (event: MessageEvent) => {
-				if (event.origin !== window.location.origin) return;
+				if (event.origin !== window.location.origin || event.source !== window.parent) return;
 				const { type, ...payload } = event.data || {};
 				if (type === 'theme-changed') {
 					document.documentElement.dataset.theme = payload.theme;
-					return;
-				}
-				if (type === 'theme-tick') {
-					for (const item of vm.items) {
-						item.attributes.displayDate = vm.displayDate(item);
-					}
 					return;
 				}
 				if (handleLocalizationMessage(type, vm.localization, vm.instance)) {
@@ -1547,19 +1543,6 @@ export const App = {
 							item.attributes.displayDate = vm.displayDate(item);
 						}
 					}
-					return;
-				}
-				if (type === 'context-menu-action') {
-					vm.handleContextMenuAction(payload.action);
-					return;
-				}
-				if (type === 'metadata-definitions-updated') {
-					vm.loadAvailableSchemas();
-					return;
-				}
-				if (type === 'i18n-bundles-updated') {
-					// Bump the reactive tick so validation computeds re-run
-					vm._i18nTick = (vm._i18nTick || 0) + 1;
 					return;
 				}
 				if (type === 'content-browser-preferences-changed') {
@@ -1595,6 +1578,15 @@ export const App = {
 				// Mark instance as raw (non-reactive) to prevent Proxy wrapping
 				// This is necessary because ApplicationInstance has private fields (#id, etc.)
 				vm.instance = this.$markRaw(instance);
+				// The friendly dates ("today", "5 minutes ago") follow the clock.
+				vm.unwatchClock = instance.onClockTick(() => {
+					for (const item of vm.items) {
+						if (item?.attributes) item.attributes.displayDate = vm.displayDate(item);
+					}
+				});
+				// The shell's schema cache was read again: the schemas offered change.
+				vm.definitionsListener = () => vm.loadAvailableSchemas();
+				(window.parent as any)?.document?.addEventListener(METADATA_DEFINITIONS_CHANGED, vm.definitionsListener);
 				// Handed to <wt-cloud-picker> / <wt-folder-picker> as props: class
 				// instances with private fields, which must not be read through a
 				// reactive proxy.
@@ -1697,6 +1689,14 @@ export const App = {
 			const vm = this;
 			// unregister message listener
 			window.removeEventListener('message', vm.messageListener);
+			if (vm.definitionsListener) {
+				(window.parent as any)?.document?.removeEventListener(METADATA_DEFINITIONS_CHANGED, vm.definitionsListener);
+				vm.definitionsListener = null;
+			}
+			if (vm.unwatchClock) {
+				vm.unwatchClock();
+				vm.unwatchClock = null;
+			}
 			// unregister keydown listener
 			if (vm.keydownListener) {
 				document.removeEventListener('keydown', vm.keydownListener);
@@ -1893,11 +1893,7 @@ export const App = {
 				userId: vm.instance.currentUser?.id || null,
 				locale: () => vm.localization.locale || null,
 				apps: () => (window.parent as any).Webtop?.apps || [],
-				openApp: (relPath, options) => {
-					const app = ((window.parent as any).Webtop?.apps || []).find((a: any) => a.relPath === relPath);
-					if (!app) return;
-					window.parent.postMessage({ type: 'open-app', appId: app.id, options }, window.location.origin);
-				},
+				openApp: (appId, options) => { openApp(appId, options); },
 				openFolder: (path) => { vm.navigateToPath(path); },
 				select: (paths) => {
 					const ids = (vm.items as any[]).filter((i: any) => paths.includes(i.path)).map((i: any) => i.id);
@@ -2303,15 +2299,7 @@ export const App = {
 				await this.openCloudLink(item);
 				return;
 			}
-			const editorApp = this.findEditorForMimeType(item.mimeType);
-			if (editorApp) {
-				window.parent.postMessage({
-					type: 'open-file-with-app',
-					appId: editorApp.id,
-					filePath: item.path,
-					mimeType: item.mimeType,
-				}, window.location.origin);
-			}
+			openFileInEditor(item.path, item.mimeType);
 		},
 		// ---- Cloud files: the user's Google Drive / OneDrive ----------------
 		//
@@ -2604,15 +2592,7 @@ export const App = {
 			}
 			// An editor that opens files through a file handle (lib/file-handle.ts)
 			// takes the cloud file as a repository file: the shell hands it `file`.
-			const editorApp = this.findEditorForMimeType(item.mimeType);
-			if (editorApp && editorApp.fileHandles) {
-				window.parent.postMessage({
-					type: 'open-file-with-app',
-					appId: editorApp.id,
-					filePath: item.path,
-					mimeType: item.mimeType,
-					file: this.cloudFileRef(item),
-				}, window.location.origin);
+			if (openFileInEditor(item.path, item.mimeType, this.cloudFileRef(item))) {
 				return;
 			}
 			// No app of the Webtop opens it: Google shows the file itself; a
@@ -2879,31 +2859,6 @@ export const App = {
 				vm.persistDetailPanelState();
 			}
 			vm.inspectorCommand = { action, nonce: ++vm._inspectorCmdSeq };
-		},
-		findEditorForMimeType(mimeType: string): any {
-			// Access apps from parent window's Webtop context
-			const apps = window.parent?.Webtop?.apps || [];
-
-			for (const app of apps) {
-				// Check if app is an editor
-				if (!app.editor) continue;
-
-				// Check if app supports this MIME type
-				const contentTypes = app.contentTypes || [];
-				for (const pattern of contentTypes) {
-					// Handle wildcard patterns like "text/*"
-					if (pattern.endsWith('/*')) {
-						const prefix = pattern.slice(0, -1); // "text/"
-						if (mimeType.startsWith(prefix)) {
-							return app;
-						}
-					} else if (pattern === mimeType) {
-						return app;
-					}
-				}
-			}
-
-			return null;
 		},
 		downloadFile(url: string, filename?: string) {
 			const a = document.createElement('a');
@@ -3937,19 +3892,7 @@ export const App = {
 			menuItems.push({ type: 'separator', id: '', label: '' });
 			menuItems.push({ id: 'delete', label: vm.t('app.content-browser.menu.delete', undefined, 'Delete'), icon: 'bi-trash', danger: true });
 
-			// iframeの位置を計算してスクリーン座標に変換
-			const iframeRect = document.body.getBoundingClientRect();
-			const screenX = event.clientX;
-			const screenY = event.clientY;
-
-			// 親ウィンドウにコンテキストメニュー表示をリクエスト
-			window.parent.postMessage({
-				type: 'show-context-menu',
-				x: screenX,
-				y: screenY,
-				items: menuItems,
-				sourceAppId: vm.instance?.id
-			}, window.location.origin);
+			vm.showMenu({ left: event.clientX, top: event.clientY }, menuItems);
 		},
 		/**
 		 * The menu of cloud rows: open, open at the provider, copy the link
@@ -3995,13 +3938,7 @@ export const App = {
 				menuItems.push({ type: 'separator', id: '', label: '' });
 				menuItems.push({ id: 'delete', label: vm.t('app.content-browser.menu.delete', undefined, 'Delete'), icon: 'bi-trash', danger: true });
 			}
-			window.parent.postMessage({
-				type: 'show-context-menu',
-				x: event.clientX,
-				y: event.clientY,
-				items: menuItems,
-				sourceAppId: vm.instance?.id,
-			}, window.location.origin);
+			vm.showMenu({ left: event.clientX, top: event.clientY }, menuItems);
 		},
 		// Context menu for empty area (background)
 		onBackgroundContextMenu(event: MouseEvent) {
@@ -4020,13 +3957,8 @@ export const App = {
 			// have nothing to make anything in. Uploads come in a later step.
 			if (vm.isCloudLocation) {
 				if (vm.isCloudVirtualLocation) return;
-				window.parent.postMessage({
-					type: 'show-context-menu',
-					x: event.clientX,
-					y: event.clientY,
-					items: [{ id: 'new-folder', label: vm.t('app.content-browser.menu.newFolder', undefined, 'New Folder'), icon: 'bi-folder-plus' }],
-					sourceAppId: vm.instance?.id,
-				}, window.location.origin);
+				vm.showMenu({ left: event.clientX, top: event.clientY },
+					[{ id: 'new-folder', label: vm.t('app.content-browser.menu.newFolder', undefined, 'New Folder'), icon: 'bi-folder-plus' }]);
 				return;
 			}
 
@@ -4052,16 +3984,14 @@ export const App = {
 				menuItems.push(...backgroundExtensionItems);
 			}
 
-			const screenX = event.clientX;
-			const screenY = event.clientY;
-
-			window.parent.postMessage({
-				type: 'show-context-menu',
-				x: screenX,
-				y: screenY,
-				items: menuItems,
-				sourceAppId: vm.instance?.id
-			}, window.location.origin);
+			vm.showMenu({ left: event.clientX, top: event.clientY }, menuItems);
+		},
+		/** Opens a menu at the point or under the element; the chosen id goes to handleContextMenuAction. */
+		showMenu(anchor: PopupAnchor | DOMRect, items: any[]) {
+			const vm = this;
+			vm.instance?.popup.open({ anchor, items }).result.then((id: string | number | null) => {
+				if (id != null) vm.handleContextMenuAction(String(id));
+			});
 		},
 		handleContextMenuAction(action: string) {
 			const vm = this;
@@ -7215,13 +7145,7 @@ export const App = {
 
 			// Below the button rather than at the pointer, like a dropdown.
 			const rect = (event.currentTarget as HTMLElement | null)?.getBoundingClientRect();
-			window.parent.postMessage({
-				type: 'show-context-menu',
-				x: rect ? rect.left : event.clientX,
-				y: rect ? rect.bottom + 4 : event.clientY,
-				items: menuItems,
-				sourceAppId: vm.instance?.id
-			}, window.location.origin);
+			vm.showMenu(rect || { left: event.clientX, top: event.clientY }, menuItems);
 		},
 		// Sorts as a header click would: a search result the index can order
 		// by is re-run in the new order, anything else is sorted in place.

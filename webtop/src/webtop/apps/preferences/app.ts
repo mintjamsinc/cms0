@@ -10,7 +10,7 @@ import { VDOM } from '@mintjamsinc/ichigojs';
 import { ApplicationInstance } from "../../services/webtop-service.js";
 import { IdpServiceGraphQL } from "../../services/idp-service-graphql.js";
 import { SecurityServiceGraphQL, createPasskey, isWebAuthnSupported } from "../../services/security-service-graphql.js";
-import { McpServiceGraphQL, mcpServerName } from "../../services/mcp-service-graphql.js";
+import { McpServiceGraphQL, mcpServerName } from "./mcp-service-graphql.js";
 import { CONNECTIONS_CHANNEL } from "../../services/connections-service-graphql.js";
 import type { LinkedAccount, LinkedAccountProvider, LinkedAccounts } from "../../graphql/types.js";
 
@@ -372,7 +372,7 @@ const App = {
 			const vm = this;
 
 			vm.messageListener = (event: MessageEvent) => {
-				if (event.origin !== window.location.origin) return;
+				if (event.origin !== window.location.origin || event.source !== window.parent) return;
 				const { type, ...payload } = event.data || {};
 				if (type === 'theme-changed') {
 					document.documentElement.dataset.theme = payload.theme;
@@ -387,18 +387,25 @@ const App = {
 					}
 				} else if (type === 'wallpaper-catalog-changed') {
 					vm.loadWallpaperCatalog().catch(e => console.warn('[Preferences] catalog reload failed:', e));
-				} else if (type === 'profile-changed') {
-					vm.loadProfile().catch(e => console.warn('[Preferences] profile reload failed:', e));
-				} else if (type === 'avatar-changed') {
-					if (vm.instance) {
-						vm.loadAvatarURL().catch(e => console.warn('[Preferences] avatar reload failed:', e));
-					}
 				}
 			};
 			window.addEventListener('message', vm.messageListener);
 
 			window.appLaunch = async (instance: ApplicationInstance) => {
 				vm.instance = this.$markRaw(instance);
+				// The profile and the photo, changed here or in another browser:
+				// the server tells every window (preferenceChanged, avatarChanged).
+				const me = instance.currentUser?.id;
+				if (me) {
+					vm.unwatchers = this.$markRaw([
+						instance.api.systemEventHub.watchPreferences(me, (event: { category?: string }) => {
+							if (event.category === 'profile') vm.loadProfile().catch((e: unknown) => console.warn('[Preferences] profile reload failed:', e));
+						}),
+						instance.api.systemEventHub.watchAvatar(me, () => {
+							vm.loadAvatarURL().catch((e: unknown) => console.warn('[Preferences] avatar reload failed:', e));
+						}),
+					]);
+				}
 				vm.idp = this.$markRaw(new IdpServiceGraphQL());
 				vm.securityService = this.$markRaw(new SecurityServiceGraphQL());
 				vm.mcpService = this.$markRaw(new McpServiceGraphQL());
@@ -442,6 +449,8 @@ const App = {
 			if (this.messageListener) {
 				window.removeEventListener('message', this.messageListener);
 			}
+			for (const unwatch of this.unwatchers || []) unwatch();
+			this.unwatchers = [];
 		},
 
 		// =====================================================================
@@ -619,10 +628,7 @@ const App = {
 					vm.localizationError = vm.t('app.preferences.msg.saveServerFailed', undefined, 'Failed to save to server');
 				}
 			}
-			vm.instance.api.webtop.postMessage({
-				type: 'localization-changed',
-				settings: loc.settings,
-			});
+			// loc.updateLocal has told every window (localization-changed).
 		},
 
 		// =====================================================================
@@ -650,10 +656,7 @@ const App = {
 					console.warn('[Preferences] Failed to save appearance to server:', e);
 				}
 			}
-			vm.instance.api.webtop.postMessage({
-				type: 'theme-changed',
-				theme: vm.instance.api.theme.currentTheme,
-			});
+			// applyTheme has told every window when the shown theme changed (theme-changed).
 		},
 
 		// =====================================================================
@@ -911,7 +914,6 @@ const App = {
 				} else {
 					vm.originalDisplayName = vm.displayName;
 					vm.showToast(vm.t('app.preferences.msg.displayNameUpdated', undefined, 'Display name updated.'));
-					vm.instance.api.webtop.postMessage({ type: 'profile-changed', displayName: vm.displayName });
 					vm.idp.updatePreferences({
 						username,
 						category: 'profile',
@@ -943,7 +945,16 @@ const App = {
 			vm.mail = user?.mail || '';
 			vm.mailVerifiedAt = user?.mailVerifiedAt || null;
 			vm.pendingMail = user?.pendingMail || null;
-			vm.instance.api.webtop.postMessage({ type: 'profile-changed', mail: vm.mail });
+			// Kept with the display name in the profile preferences, so that
+			// the server tells every window of it (preferenceChanged).
+			const username = vm.instance.currentUser?.id;
+			if (username) {
+				vm.idp.updatePreferences({
+					username,
+					category: 'profile',
+					data: { mail: vm.mail },
+				}).catch((e: unknown) => console.warn('[Preferences] Failed to sync the email address:', e));
+			}
 		},
 
 		openMailDialog() {
@@ -1227,8 +1238,7 @@ const App = {
 					const ts = avatarNode.modified ? new Date(avatarNode.modified).getTime() : Date.now();
 					vm.avatarURL = `${avatarNode.downloadUrl}?t=${ts}`;
 				}
-
-				vm.instance.api.webtop.postMessage({ type: 'avatar-changed' });
+				// The server tells every window of the new photo (avatarChanged).
 			} catch (e: any) {
 				vm.profileError = e.message || vm.t('app.preferences.msg.photoUploadFailed', undefined, 'Failed to upload photo.');
 			} finally {
@@ -1252,7 +1262,6 @@ const App = {
 					try {
 						await vm.instance.api.systemContent.deleteNode(`/home/users/${username}/avatar`);
 						vm.avatarURL = null;
-						vm.instance.api.webtop.postMessage({ type: 'avatar-changed' });
 					} catch (e: any) {
 						vm.profileError = e.message || vm.t('app.preferences.msg.photoRemoveFailed', undefined, 'Failed to remove photo.');
 					} finally {

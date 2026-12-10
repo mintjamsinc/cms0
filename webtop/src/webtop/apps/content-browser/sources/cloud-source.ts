@@ -15,7 +15,7 @@ import type { CloudServiceGraphQL } from '../../../services/cloud-service-graphq
 import type { CloudDrive, CloudEntry, CloudOrder, CloudQuery } from '../../../graphql/types.js';
 import type { InspectorTarget } from '../../../lib/inspector-target.js';
 import { mimeTypeByName } from '../../../lib/new-file-types.js';
-import { cloudPath, cloudProviderPath, cloudSharedPath, CLOUD_MY_DRIVE, type CloudLocation } from '../../../lib/cloud-location.js';
+import { cloudPath, cloudProviderPath, cloudSharedPath, CLOUD_MY_DRIVE, type CloudLocation } from '../cloud-location.js';
 
 /** The folders above a listed location, and the location itself, as names and paths. */
 export interface CloudCrumbs {

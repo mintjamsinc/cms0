@@ -4,10 +4,10 @@
  * @fontsource/m-plus-rounded-1c (see rollup.config.js); the per-weight
  * stylesheets are @import-ed as they are, and the browser fetches only the
  * unicode-range subsets the window actually shows. */
-@import url("../../../../vendor/m-plus-rounded-1c/400.css?v=__BUILD_VERSION__");
-@import url("../../../../vendor/m-plus-rounded-1c/500.css?v=__BUILD_VERSION__");
-@import url("../../../../vendor/m-plus-rounded-1c/700.css?v=__BUILD_VERSION__");
-@import url("../../../../vendor/m-plus-rounded-1c/800.css?v=__BUILD_VERSION__");
+@import url("../../../../vendor/m-plus-rounded-1c/400.css");
+@import url("../../../../vendor/m-plus-rounded-1c/500.css");
+@import url("../../../../vendor/m-plus-rounded-1c/700.css");
+@import url("../../../../vendor/m-plus-rounded-1c/800.css");
 
 /* ============================================================================
  * Number Place — layout, board and number pad

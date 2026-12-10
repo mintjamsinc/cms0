@@ -11,7 +11,7 @@
  * plays in.
  */
 
-import type { GraphQLClient } from '../graphql/client.js';
+import type { GraphQLClient } from '../../graphql/client.js';
 
 export type NumberPlaceStatus = 'waiting' | 'lobby' | 'playing' | 'finished' | 'declined' | 'left' | 'cancelled';
 /** Cooperation, or a race (time attack) or territory between the two. */

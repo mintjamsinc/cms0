@@ -236,7 +236,7 @@ defineComponent('eip-canvas', {
 			this.reparse();
 			// Track theme changes pushed from the shell (mirrors the modeler).
 			this._.messageHandler = (event: MessageEvent) => {
-				if (event.origin !== window.location.origin) return;
+				if (event.origin !== window.location.origin || event.source !== window.parent) return;
 				const { type, theme } = event.data || {};
 				if (type === 'theme-changed' && theme) this.theme = theme;
 			};

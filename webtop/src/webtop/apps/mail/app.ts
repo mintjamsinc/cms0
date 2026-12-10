@@ -33,7 +33,7 @@ import {
 	translate,
 } from "../../composables/use-localization.js";
 import { SWATCH_COLORS, SWATCH_COLOR_MAP } from "../../lib/color-palette.js";
-import { findEditorForMimeType } from "../../lib/open-file.js";
+import { findEditorForMimeType, openFileWithApp } from "../../lib/open-file.js";
 import { endSaveDrag, startSaveDrag } from "../../lib/drag-save.js";
 import {
 	MailApi,
@@ -490,16 +490,9 @@ const App = {
 			const vm = this;
 
 			vm.messageListener = (event: MessageEvent) => {
-				if (event.origin !== window.location.origin) return;
+				if (event.origin !== window.location.origin || event.source !== window.parent) return;
 				const { type, ...payload } = event.data || {};
 				if (handleLocalizationMessage(type, vm.localization, vm.instance)) {
-					return;
-				}
-				if (type === 'context-menu-action') {
-					const action = String(payload.action || '');
-					if (action.startsWith(COLOR_ACTION)) {
-						vm.chooseColor(action.slice(COLOR_ACTION.length));
-					}
 					return;
 				}
 				if (type === 'theme-changed') {
@@ -928,8 +921,7 @@ const App = {
 		},
 		/**
 		 * Raises the shell's swatch grid under the clicked button, as the EIP
-		 * Console's band colors and the Memo text colors do. The choice comes back
-		 * as a 'context-menu-action' message (see onMounted).
+		 * Console's band colors and the Memo text colors do.
 		 */
 		openColorMenu(target: 'current' | 'checked', event: MouseEvent) {
 			this.colorTarget = target;
@@ -947,18 +939,11 @@ const App = {
 				selected: target === 'current' && !current,
 			});
 			const button = (event.currentTarget as HTMLElement) || (event.target as HTMLElement);
-			const r = button.getBoundingClientRect();
-			try {
-				window.parent.postMessage({
-					type: 'show-context-menu',
-					x: r.left,
-					y: r.bottom + 4,
-					variant: 'swatch-grid',
-					columns: 6,
-					items,
-					sourceAppId: this.instance?.id,
-				}, window.location.origin);
-			} catch { /* parent unavailable */ }
+			this.instance?.popup.open({ anchor: button.getBoundingClientRect(), items, variant: 'swatch-grid', columns: 6 })
+				.result.then((id: string | number | null) => {
+					const action = id == null ? '' : String(id);
+					if (action.startsWith(COLOR_ACTION)) this.chooseColor(action.slice(COLOR_ACTION.length));
+				});
 		},
 		async chooseColor(key: string) {
 			const color = key === COLOR_NONE ? '' : key;
@@ -1157,19 +1142,13 @@ const App = {
 			if (!this.current) return;
 			const editor = findEditorForMimeType(a.mimeType);
 			if (editor && editor.fileHandles) {
-				window.parent.postMessage({
-					type: 'open-file-with-app',
-					appId: editor.id,
-					filePath: null,
+				openFileWithApp(editor.id, null, a.mimeType, {
+					kind: 'url',
+					url: new URL(attachmentUrl(this.current.id, { index: a.index, inline: true }), window.location.href).toString(),
+					name: a.name,
 					mimeType: a.mimeType,
-					file: {
-						kind: 'url',
-						url: new URL(attachmentUrl(this.current.id, { index: a.index, inline: true }), window.location.href).toString(),
-						name: a.name,
-						mimeType: a.mimeType,
-						readOnly: true,
-					},
-				}, window.location.origin);
+					readOnly: true,
+				});
 				return;
 			}
 			window.open(attachmentUrl(this.current.id, { index: a.index, inline: true }), '_blank', 'noopener');

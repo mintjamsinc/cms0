@@ -21,6 +21,7 @@
 //     memo.getContent();               // the memo file's text to write back
 //     memo.setContent(text);           // replace, without an update
 //     memo.setEditable(false);
+//     memo.run('bold'); memo.isActive('bold');   // for a page's own toolbar (toolbar: false); see editor-commands.ts
 //
 // What the Memo app alone does is left out: the slash menu, the drag handle,
 // find & replace, dropping files. A dataset or conversation block the memo
@@ -30,12 +31,15 @@
 // (lib/color-palette.ts) as in the Memo app; the colour and link pickers are
 // small panels of the editor's own, since a page is not the shell.
 
-import { Editor, Node as TiptapNode, type JSONContent } from '@tiptap/core';
+import { Editor, Node as TiptapNode } from '@tiptap/core';
 import { BUILD_VERSION } from '../utils/build-version.js';
 import { SWATCH_COLORS, SWATCH_HIGHLIGHT_COLORS, type SwatchColor } from '../lib/color-palette.js';
 import { memoDocumentExtensions, parseMemoDocument, serializeMemoDocument } from '../lib/memo-document.js';
+import { editorCommands, type EditorCommands, type RichTextJSON } from './editor-commands.js';
 
-export { Editor };
+// Tiptap stays inside: neither the Tiptap editor nor its types are part of
+// what a page gets (editor-commands.ts).
+export type { EditorCommand, EditorCommands, EditorFormat, RichTextJSON } from './editor-commands.js';
 export { MEMO_MIME, parseMemoDocument, serializeMemoDocument } from '../lib/memo-document.js';
 
 export type MemoTranslate = (key: string, fallback: string) => string;
@@ -57,12 +61,11 @@ export interface MemoEditorOptions {
 	onUpdate?: (handle: MemoEditorHandle) => void;
 }
 
-export interface MemoEditorHandle {
-	readonly editor: Editor;
+export interface MemoEditorHandle extends EditorCommands {
 	/** The memo file's text: the document in the Memo app's envelope. */
 	getContent(): string;
 	/** The document as JSON. */
-	getDocument(): JSONContent;
+	getDocument(): RichTextJSON;
 	/** Replaces the document with a memo file's text; no update is reported. */
 	setContent(text: string): void;
 	isEmpty(): boolean;
@@ -445,12 +448,12 @@ export function createMemoEditor(options: MemoEditorOptions): MemoEditorHandle {
 	refreshBar();
 
 	handle = {
-		editor,
+		...editorCommands(editor),
 		getContent() {
 			return serializeMemoDocument(editor.getJSON());
 		},
 		getDocument() {
-			return editor.getJSON();
+			return editor.getJSON() as RichTextJSON;
 		},
 		setContent(text: string) {
 			editor.commands.setContent(parseMemoDocument(text), { emitUpdate: false });

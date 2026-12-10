@@ -596,52 +596,52 @@ Delivery semantics and operational notes:
   transaction that changed a property of a file removed right after it:
   `An error occurred while writing the journal`, and what that transaction
   had to add to the search index was lost.)
-- **A transaction whose replay fails.** The replay stops at it, logs
-  `An error occurred while consuming the cluster journal.` with the
-  cause, and comes back to it at the next read of the journal, a few
-  seconds later. That is right for trouble that passes. A transaction
-  that fails every time must not hold the node up, though: nothing
-  committed after it on the other nodes would reach this node's caches,
-  search index or events. So the third failure is the last. The node logs
+- **A transaction whose replay fails.** The replay stops at it and comes
+  back to it after a pause, for as long as it takes. An item that cannot be
+  written to the search index stops the transaction there as well: the
+  items after it are not written, the index is not committed and no event
+  is posted, and the next attempt goes through the transaction from its
+  start. (The search index is committed once per transaction, after all of
+  it is written.) Each failure is logged:
   `The transaction '<id>' of another cluster node could not be replayed on
-  workspace '<name>' in 3 attempts, and is passed over, so that the
-  transactions after it are replayed.` and goes on. The line ends with
-  what this node now lacks:
-  - *Its events were posted here; this node's search index lacks what the
-    message below names.* One or more items could not be written to the
-    search index (the message names how many, and the first). The other
-    items of the transaction were written, and its events were posted,
-    once. The entries come right when those items change again, or with a
-    rebuild of the index (`documents/search-index-rebuild.md`).
-  - *Its events were not all posted here, and this node's search index may
-    lack what it changed.* The journal entries could not be turned into
-    events. What follows such events on a node — reloading a route, a
-    script or a configuration that the transaction changed — did not
-    happen on this one; restart the node when it must.
-  - *Its journal could not be read: this node's node cache was emptied
-    instead …* Not even what the transaction touched could be told, so
-    the node dropped everything it had cached rather than serve something
-    out of date. Otherwise as the case before.
+  workspace '<name>' (attempt <n>); it is tried again in <s> seconds.`
+  with the cause, which names the item the transaction stopped at. The
+  pause doubles from 5 seconds to a minute and stays there. When the
+  transaction goes through, the node logs that it was replayed at attempt
+  `<n>`, and the transactions after it follow in their order.
 
-  The node's caches are right in all three cases.
+  No transaction is passed over: one that is would lack its events and
+  index entries on this node for good, and so would what follows from
+  them (a route, a script or a configuration loaded again). Nothing in an
+  item's own content holds the replay up: what the search index cannot take
+  of a property is left out of the item's entry, with a warning (see
+  *What the index leaves out* in `documents/search-facets.md`). What
+  remains is trouble with the disk, the database or the memory: it passes,
+  or an administrator puts it right (frees the disk, removes or repairs the
+  item the log names), and the transaction goes through at the next
+  attempt.
 
-  The node that committed a transaction posts its events and updates its
-  own search index in the same way, and follows the same rule: a failure
-  is logged as `An error occurred while writing the journal: <id>` and
-  tried again 5 seconds later, and the third failure ends with
-  `The transaction '<id>' that this node committed could not be applied on
-  workspace '<name>' in 3 attempts, and is passed over, so that the
-  transactions after it are applied.` and one of the first two endings
-  above. This holds for a standalone node as well. The node's caches do
-  not depend on it: they are brought up to a transaction by the commit
-  itself.
+  The node that committed a transaction updates its own search index and
+  posts its events in the same way, and follows the same rule: a failure is
+  logged as `The transaction '<id>' could not be applied on workspace
+  '<name>' (attempt <n>); it is tried again in <s> seconds.`, and the
+  transactions this node commits after it wait for it. This holds for a
+  standalone node as well. The node's caches do not depend on it: they are
+  brought up to a transaction by the commit itself.
+
+  What a stopped attempt wrote before the item it stopped at is not taken
+  back: the search index can find those items while the transaction waits,
+  and the next attempt writes them again.
 
   (A transaction that failed every time used to be replayed again every
   few seconds for good, with the same line in the log each time and the
   replay standing still behind it. The node that had committed a
   transaction gave it up at the first failure. And on either, one item
-  that could not be indexed ended the transaction there: the items after
-  it were not indexed and their events not posted.)
+  that could not be indexed ended the transaction there for good: the
+  items after it were not indexed and their events not posted. Later, a
+  transaction was passed over after three attempts, with what the node
+  then lacked in the log; the cause was nearly always an item whose
+  properties the search index refused, every time.)
 - **Clock synchronization.** The stability window compares the marker's
   origin-node timestamp with the local clock; run the cluster nodes with
   NTP-synchronized clocks (standard practice).

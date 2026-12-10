@@ -24,6 +24,8 @@ package org.mintjams.rt.searchindex.internal;
 
 import java.io.Closeable;
 import java.io.IOException;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.function.UnaryOperator;
 
 import org.apache.lucene.analysis.Analyzer;
@@ -48,6 +50,7 @@ public class DocumentWriterImpl implements SearchIndex.DocumentWriter, Closeable
 	private final Closer fCloser = Closer.create();
 	private final IndexWriter fIndexWriter;
 	private final DirectoryTaxonomyWriter fTaxonomyWriter;
+	private final FieldSchema fSchema;
 	private Analyzer fAnalyzer;
 	// The bulk rebuild writes from several threads and commits once at the end,
 	// so this flag is read and written across threads; keep it visible.
@@ -62,18 +65,21 @@ public class DocumentWriterImpl implements SearchIndex.DocumentWriter, Closeable
 		indexWriterConfig.setRAMBufferSizeMB(Activator.getIndexWriterRAMBufferSizeMB());
 		fIndexWriter = fCloser.register(new IndexWriter(fSearchIndex.getDocumentIndexDirectory(), indexWriterConfig));
 		fTaxonomyWriter = fCloser.register(new DirectoryTaxonomyWriter(fSearchIndex.getDocumentTaxonomyDirectory()));
+		fSchema = FieldSchema.of(fIndexWriter);
 	}
 
 	@Override
 	public SearchIndex.DocumentWriter update(UnaryOperator<SearchIndex.Document> op) throws IOException {
 		try {
 			IndexableDocument indexableDocument = IndexableDocument.create(op);
-			Document doc = indexableDocument.asLuceneDocument();
+			Map<String, FieldSchema.Kind> kinds = new HashMap<>();
+			Document doc = indexableDocument.asLuceneDocument(fSchema, kinds);
 			for (String dimension : indexableDocument.getMultiValuedDimensions()) {
 				fSearchIndex.setMultiValuedDimensions(dimension, true);
 			}
 			fIndexWriter.updateDocument(new Term("_identifier", doc.get("_identifier")),
 					fSearchIndex.getFacetsConfig().build(fTaxonomyWriter, doc));
+			fSchema.record(kinds);
 			fHasChanges = true;
 		} catch (Throwable ex) {
 			throw Cause.create(ex).wrap(IOException.class);

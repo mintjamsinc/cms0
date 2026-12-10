@@ -5,15 +5,17 @@
 	<meta charset="utf-8">
 	<meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0, user-scalable=no">
 	<title>Number Place</title>
+	<!-- The Webtop runtime: its import map comes before any module script. -->
+	<script src="../../runtime/boot.js"></script>
 
 	<!-- Bootstrap Icons (bundled with webtop; see webtop/rollup.config.js) -->
-	<link rel="stylesheet" href="../../vendor/bootstrap-icons/bootstrap-icons.min.css?v=__BUILD_VERSION__">
+	<link rel="stylesheet" href="../../vendor/bootstrap-icons/bootstrap-icons.min.css">
 
 	<!-- Default CSS -->
 	<link href="./assets/css/style.css?v=__BUILD_VERSION__" rel="stylesheet" />
-	<link href="../../assets/css/webtop-app.css?v=__BUILD_VERSION__" rel="stylesheet" />
+	<link href="../../assets/css/webtop-app.css" rel="stylesheet" />
 	<!-- The room's chat (<wt-chat-thread>) -->
-	<link rel="stylesheet" href="../../components/wt-chat-thread.css?v=__BUILD_VERSION__">
+	<link rel="stylesheet" href="../../components/wt-chat-thread.css">
 </head>
 
 <body>

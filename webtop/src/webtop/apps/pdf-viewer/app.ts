@@ -1,5 +1,6 @@
 import { initUi } from "../../ui/index.js";
 import { ApplicationInstance } from "../../services/webtop-service.js";
+import { revealInContentBrowser } from '../../lib/open-file.js';
 import type { Node } from "../../graphql/types.js";
 import { BUILD_VERSION } from "../../utils/build-version.js";
 import { Bytes } from "../../utils/bytes.js";
@@ -41,7 +42,7 @@ import {
 // Resolved to absolute URLs because pdf.js fetches some of them from inside
 // its worker, where a relative URL would resolve against the worker script.
 const PDFJS_BASE = new URL('./vendor/pdfjs/', window.location.href).href;
-GlobalWorkerOptions.workerSrc = `${PDFJS_BASE}pdf.worker.min.js?v=${BUILD_VERSION}`;
+GlobalWorkerOptions.workerSrc = `${PDFJS_BASE}pdf.worker.min.js?v=__BUILD_VERSION__`;
 
 const DOCUMENT_OPTIONS = {
 	// CMaps are required to render CJK text in PDFs that do not embed them.
@@ -57,11 +58,6 @@ const DOCUMENT_OPTIONS = {
 // Scale presets understood by PDFViewer.currentScaleValue. A tab whose zoom is
 // a preset is re-fitted whenever the viewer area changes size.
 const SCALE_PRESETS = ['auto', 'page-fit', 'page-width', 'page-actual'];
-
-// Content Browser app id (see apps/content-browser/app.yml). The Inspector's
-// "Open Containing Folder" action launches a fresh Content Browser at the
-// file's parent folder, since the viewer has no folder list of its own.
-const CONTENT_BROWSER_APP_ID = '2468cf47-1a30-4053-b80a-9c5486954b08';
 
 interface OutlineNode {
 	id: string;
@@ -315,7 +311,7 @@ export const App = {
 			const vm = this;
 
 			vm.messageListener = async (event: MessageEvent) => {
-				if (event.origin !== window.location.origin) return;
+				if (event.origin !== window.location.origin || event.source !== window.parent) return;
 				const { type, ...payload } = event.data || {};
 				if (type === 'theme-changed') {
 					document.documentElement.dataset.theme = payload.theme;
@@ -1183,13 +1179,7 @@ export const App = {
 		onInspectorRevealItem(target: any) {
 			const path = target?.path;
 			if (!path) return;
-			const idx = path.lastIndexOf('/');
-			const parent = idx > 0 ? path.substring(0, idx) : '/';
-			window.parent?.postMessage({
-				type: 'open-app',
-				appId: CONTENT_BROWSER_APP_ID,
-				options: { initialPath: parent },
-			}, window.location.origin);
+			revealInContentBrowser(path);
 		},
 		// The Inspector reverted the node's stored content (version restore /
 		// cancel checkout): show the restored content.

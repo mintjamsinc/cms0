@@ -41,4 +41,46 @@
         </doTry>
     </route>
 
+    <!--
+        Publishes the notices held for a later time once they are due.
+
+        An app may publish a notice for its user at a later time
+        (webtopNoticePublish with `at`); it is kept in the user's list with
+        notice:due and left out of the list until then. Every minute this
+        route finds the held notices that have come due, with a query run
+        as the notice service user, and takes notice:due off; the desktops
+        watching the folder read the list again and raise the toast
+        (webtop.notices.Notices.releaseDue). A notice is published within a
+        minute or so of its time, the search index lagging a commit by
+        moments.
+
+        A pass publishes a bounded batch, the earliest due first; what is
+        left waits for the next minute. The timer fires on every node of a
+        cluster and needs no lock: releasing a notice is the same wherever
+        it runs and keeps its id, so a notice released by two nodes at once
+        is still one notice, toasted once.
+    -->
+    <route id="webtop-notices-release">
+        <routeProperty key="mi:history" value="failure"/>
+        <from id="webtop-notices-release-timer" uri="timer:webtop-notices-release?period=60000&amp;delay=60000"/>
+
+        <doTry id="webtop-notices-release-try">
+            <script id="webtop-notices-release-run">
+                <groovy>
+                <![CDATA[
+                    def summary = webtop.notices.Notices.releaseDue(ScriptAPI);
+                    if (summary.failed) {
+                        log.warn('Scheduled notices not released: ' + summary);
+                    }
+                ]]>
+                </groovy>
+            </script>
+
+            <doCatch id="webtop-notices-release-catch">
+                <exception>java.lang.Exception</exception>
+                <log id="webtop-notices-release-log" loggingLevel="WARN" message="Scheduled notices not released: ${exception.message}"/>
+            </doCatch>
+        </doTry>
+    </route>
+
 </camel>

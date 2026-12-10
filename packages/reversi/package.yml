@@ -7,7 +7,7 @@
 format: cms-package
 formatVersion: 1
 id: jp.mintjams.games.reversi
-version: 1.0.2
+version: 1.1.0
 title: Reversi
 description: Reversi against the computer (four levels), between two people at one desktop, or against another user of the Webtop. Invitations are sent as chat messages.
 vendor:
@@ -23,7 +23,6 @@ locales:
     title: リバーシ
     description: コンピューター（4 段階）、同じデスクトップの 2 人、または Webtop の別のユーザーと対戦できるリバーシです。対戦の招待はチャットのメッセージで届きます。
 requires:
-  # The app is built against the Webtop of this platform release (its
-  # styles, components and icons, and the chat it sends invitations
-  # through), which is also the first release that installs bundled packages.
-  platform: ">=0.6.0"
+  # The app runs on the Webtop runtime, which comes with this platform
+  # release.
+  platform: ">=0.8.0"

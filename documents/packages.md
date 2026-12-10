@@ -228,7 +228,7 @@ idempotent and harmless.
 | --- | --- |
 | `package.yml` | the manifest as it was in the package |
 | `MANIFEST` | every file placed, as `sha256  /path` lines (the `sha256sum` format the image seed also records) |
-| `install.yml` | `version`, `installedAt`, `installedBy`, `previousVersion`, `source` (the package file name) |
+| `install.yml` | `version`, `installedAt`, `installedBy`, `previousVersion`, `source` (the package file name), and `silent: true` for a silent installation (the [bundled packages](#bundled-packages)) |
 | `images/` | the images the manifest names, at their name under `images/` of the package (`images/icon.svg` → `images/icon.svg`); absent when the package names none |
 | `LICENSE.md` | the package's license text, as it was in the package; absent when the package ships none |
 
@@ -276,7 +276,11 @@ Webtop of each workspace lists the apps under its own
 there only. It appears without a reload: the Webtop watches that folder
 (the `nodeChanged` subscription) and reads the list again about a second
 after the installer's last write, then tells the user with a notice that
-the app is available, was updated or was removed. Windows already open
+the app is available, was updated or was removed — unless a silent
+installation placed it ([Bundled packages](#bundled-packages)). The list
+is read from the search index, which follows the commits, so an app can be
+listed some seconds after its files are in place; the `pending` field of
+`Query.apps` counts the apps not listed yet. Windows already open
 are left alone — an upgraded app runs its new version from its next
 launch. A removed app's window stays open, but its files are gone, so
 whatever it still requests from the server (scripts such as Groovy files
@@ -618,9 +622,14 @@ queued the same way (`PackageAPI.requestInstall`, then `jobProgress`).
 
 ## Bundled packages
 
-Some of the Webtop's apps come with MintJams CMS and are built as packages
-of their own, one per app, each with its own version, so that each can be
-listed in a catalog and updated by itself:
+Every app of the Webtop comes with MintJams CMS as a package of its own, one
+per app, each with its own version, so that each is updated by itself and a
+change of the Webtop alone changes none of them. The Webtop itself (the
+shell, the runtime, `ui/`, `components/`) is not a package; it comes with the
+image's assets.
+
+Some of the packages are also offered in a catalog, from which an
+installation of an older image can take a newer version:
 
 | Folder | Package | Webtop apps |
 | --- | --- | --- |
@@ -635,10 +644,29 @@ listed in a catalog and updated by itself:
 | `packages/radio/` | `jp.mintjams.radio` | `radio` |
 | `packages/sticky-notes/` | `jp.mintjams.sticky-notes` | `sticky-notes` |
 
-The other apps are part of the platform: those whose server side is Java
-(Content Browser, Tasks, Preferences, the consoles and modelers, and the
-rest), the Dashboard, whose cards other packages add, and Chat, whose server
-side the Webtop itself uses (the Inspector's Conversation tab, a memo's
+The others are the platform's own apps. They come with the image only and
+are updated with it (`"catalog": false` in `bundled.json`):
+
+| Folder | Package | Webtop apps |
+| --- | --- | --- |
+| `packages/content-browser/` | `jp.mintjams.content-browser` | `content-browser` |
+| `packages/tasks/` | `jp.mintjams.tasks` | `tasks` |
+| `packages/preferences/` | `jp.mintjams.preferences` | `preferences` |
+| `packages/chat/` | `jp.mintjams.chat` | `chat` |
+| `packages/dashboard/` | `jp.mintjams.dashboard` | `dashboard` |
+| `packages/identity-manager/` | `jp.mintjams.identity-manager` | `identity-manager` |
+| `packages/workspace-manager/` | `jp.mintjams.workspace-manager` | `workspace-manager` (the `system` workspace only) |
+| `packages/bpm-console/` | `jp.mintjams.bpm-console` | `bpm-console` |
+| `packages/bpmn-modeler/` | `jp.mintjams.bpmn-modeler` | `bpmn-modeler` |
+| `packages/eip-console/` | `jp.mintjams.eip-console` | `eip-console` |
+| `packages/eip-modeler/` | `jp.mintjams.eip-modeler` | `eip-modeler` |
+| `packages/osgi-console/` | `jp.mintjams.osgi-console` | `osgi-console` |
+| `packages/schema-manager/` | `jp.mintjams.schema-manager` | `schema-manager` |
+
+These packages carry the app only. Their server side stays part of the
+platform: what is Java (the file, BPM, identity, workspace and other APIs),
+the Dashboard's cards, which other packages add to, and Chat's server side,
+which the Webtop itself uses (the Inspector's Conversation tab, a memo's
 conversation block, the games' invitations).
 
 The image carries them in its seed: `scripts/assemble-seed.sh` builds them
@@ -650,11 +678,21 @@ earlier image bundled and this one does not; see
 "Bundled packages"). They can be updated like any package, from the portal
 say, but not uninstalled.
 
+The start installs them **silently** (`silent: true` in the record, `silent`
+on each of their apps in `Query.apps`): nobody asked for them, so the Webtop
+does not tell its users that their apps arrived, were updated or went. A
+package installed from the Tasks app or the portal, a newer version of a
+bundled one included, is announced as usual. At the first start of a new
+image the bundled apps are listed only once the search index has caught up
+with them (tens of seconds after a fresh installation); meanwhile the Webtop
+keeps its boot screen up and says it is getting the apps ready, for two
+minutes at most, so that nobody sees a desktop without its apps.
+
 ### Where a bundled package comes from
 
 | Source | What it gives |
 | --- | --- |
-| `packages/bundled.json` | the bundled packages: each one's folder under `packages/` and the Webtop apps it carries |
+| `packages/bundled.json` | the bundled packages: each one's folder under `packages/`, the Webtop apps it carries, and optionally `workspaces` (`"system"`: that workspace only; every workspace when not given) and `catalog` (`false`: not offered in a catalog) |
 | `packages/<app>/package.yml` | the manifest |
 | `packages/<app>/deploy/`, `provisioning/` | the server side (GraphQL, classes, EIP routes, descriptors), laid out as in any package |
 | `packages/<app>/images/` | optional; without it the package's icon is the first app's `assets/icons/icon.svg` |
@@ -681,10 +719,15 @@ beside the ZIPs: `<id> <version> <sha256 of the ZIP> <workspaces>` per line,
 where the workspaces are the entry's `workspaces` in `bundled.json` (`all`
 when not given) or the name of one workspace.
 
+The output marks a package with `"catalog": false` as "bundled only", and
+its last line lists the ZIPs for the catalog.
+
 The build stops, and writes no ZIP for the package, when the package:
 
 - has no `id`, `version` or `requires.platform`, or one of them is
   malformed;
+- states `requires.workspace: system` while its entry in `bundled.json`
+  does not say `"workspaces": "system"`;
 - comes from a development build of the Webtop;
 - has a `LICENSE.md` of its own in its folder (the build makes it), or
   bundles a package that ships no license file under a license without a
@@ -731,13 +774,16 @@ it states the oldest platform whose Webtop it works with. When in doubt, that
 is the platform release it is built for.
 
 **Contents that change need a new version.** The build takes a digest of
-the files of the ZIP and compares it with `packages/released.json`. The
-Webtop's cache-busting stamp (the `?v=…` every build changes) is left out,
-so a rebuild of unchanged sources has the same contents. Code an app shares
-with others (`webtop/src/webtop/lib/`, `services/`, the components bundled
-into it) is part of each app that includes it: a change there changes the
-contents of every such package, and the build names each one whose version
-has to be raised.
+the files of the ZIP, byte for byte, and compares it with
+`packages/released.json`. The cache-busting value in an app's files (the
+`?v=…` its page names its scripts and styles with) is made by the Webtop
+build from the app's own files (`webtop/scripts/stamp-apps.mjs`), not from
+the build: a rebuild of unchanged sources makes the same ZIP, and so does a
+build after a change of the Webtop alone (its shell, `runtime/`, `ui/`,
+`components/`), since an app takes the Webtop's code at run time rather than
+carrying it. What changes an app's files, and so the package, is a change in
+the app's folder or in a library bundled into it; the build names each
+package whose version has to be raised.
 
 **Releasing.** The packages are released with the platform release whose
 image carries them:
@@ -749,15 +795,15 @@ image carries them:
    ```
 
    It records the contents of each version not released before in
-   `packages/released.json`. Commit the file with the release. The contents
-   leave out the build stamp, so any build of the same sources records the
-   same contents.
+   `packages/released.json`. Commit the file with the release. Any build of
+   the same sources records the same contents.
 2. Build the image from that commit (`assemble-seed`, then `docker-build`).
    The packages built there pass the check against the record.
-3. Publish the ZIPs the image carries, `build/seed/packages/*.zip` (not
+3. Publish the ZIPs for the catalog, the ones the build's last line lists
+   from `build/seed/packages/` (not the "bundled only" ones, and not
    `PACKAGES`), once the platform release is out. They are the same files as
-   in the image; ZIPs from another Webtop build carry another stamp and
-   differ in their bytes. Published before the platform release, they would
+   in the image, and as any other build of the same sources makes. Published
+   before the platform release, they would
    be offered to platforms below their `requires.platform`, which cannot
    install them.
 

@@ -28,7 +28,8 @@
 import { VDOM } from '@mintjamsinc/ichigojs';
 import { initUi } from "../../ui/index.js";
 import { createGraphQLClient } from '../../graphql/client.js';
-import UrlUtils from '../../utils/url.js';
+import { openApp } from '../../lib/open-file.js';
+import UrlUtils from './url.js';
 import {
 	createLocalizationSnapshot,
 	refreshLocalization,
@@ -198,7 +199,7 @@ const App = {
 			const vm = this;
 
 			vm._messageListener = (event: MessageEvent) => {
-				if (event.origin !== window.location.origin) return;
+				if (event.origin !== window.location.origin || event.source !== window.parent) return;
 				const data: any = event.data || {};
 				// Localization changes (locale / time zone / bundle hot-reload)
 				// broadcast by the shell: the texts of the layout are resolved
@@ -285,9 +286,7 @@ const App = {
 		// `{ type: 'app-reopen', options }`.
 		open(link: { appId: string; options: Record<string, any> } | null) {
 			if (!link) return;
-			try {
-				window.parent?.postMessage({ type: 'open-app', appId: link.appId, options: link.options || {} }, window.location.origin);
-			} catch (_) { /* parent unavailable */ }
+			openApp(link.appId, link.options || {});
 		},
 
 		// The link of an `open` value ({ app, options }): `app` is the folder of

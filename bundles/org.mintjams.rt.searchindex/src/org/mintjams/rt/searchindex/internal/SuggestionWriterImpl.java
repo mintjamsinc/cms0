@@ -24,6 +24,8 @@ package org.mintjams.rt.searchindex.internal;
 
 import java.io.Closeable;
 import java.io.IOException;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.function.UnaryOperator;
 
 import org.apache.lucene.analysis.Analyzer;
@@ -45,6 +47,7 @@ public class SuggestionWriterImpl implements SearchIndex.SuggestionWriter, Close
 	private final SearchIndexImpl fSearchIndex;
 	private final Closer fCloser = Closer.create();
 	private final IndexWriter fIndexWriter;
+	private final FieldSchema fSchema;
 	private Analyzer fAnalyzer;
 	// The bulk rebuild writes from several threads and commits once at the end,
 	// so this flag is read and written across threads; keep it visible.
@@ -56,14 +59,21 @@ public class SuggestionWriterImpl implements SearchIndex.SuggestionWriter, Close
 		// default RAM buffer is plenty; only the document writer, which holds
 		// full extracted text, gets the enlarged bulk-rebuild buffer.
 		fIndexWriter = fCloser.register(new IndexWriter(fSearchIndex.getSuggestionIndexDirectory(), new IndexWriterConfig(getAnalyzer())));
+		fSchema = FieldSchema.of(fIndexWriter);
 	}
 
 	@Override
 	public SearchIndex.SuggestionWriter update(UnaryOperator<SearchIndex.Suggestion> op) throws IOException {
 		try {
 			IndexableSuggestion indexableSuggestion = IndexableSuggestion.create(op);
-			Document doc = indexableSuggestion.asLuceneDocument();
+			Map<String, FieldSchema.Kind> kinds = new HashMap<>();
+			Document doc = indexableSuggestion.asLuceneDocument(fSchema, kinds);
+			if (doc == null) {
+				// A suggestion too long to be one term is not a suggestion.
+				return this;
+			}
 			fIndexWriter.updateDocument(new Term("_suggestion", doc.get("_suggestion")), doc);
+			fSchema.record(kinds);
 			fHasChanges = true;
 		} catch (Throwable ex) {
 			throw Cause.create(ex).wrap(IOException.class);

@@ -33,7 +33,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -224,7 +223,7 @@ public class JournalObserver implements Adaptable, Closeable {
 		}
 
 		try {
-			updateSearchIndex(item, false, writers);
+			updateSearchIndex(item, writers);
 			// Count only the nodes actually indexed (nt:file), so the reported
 			// total matches the parallel rebuild's producer, which enqueues only
 			// nt:file nodes. updateSearchIndex is a no-op for anything else.
@@ -416,7 +415,7 @@ public class JournalObserver implements Adaptable, Closeable {
 			}
 			try {
 				Node item = workspace.getSession().getNodeByIdentifier(id);
-				updateSearchIndex(item, false, writers);
+				updateSearchIndex(item, writers);
 			} catch (ItemNotFoundException gone) {
 				writers.getDocumentWriter().delete(id);
 				writers.getSuggestionWriter().delete(id);
@@ -651,7 +650,7 @@ public class JournalObserver implements Adaptable, Closeable {
 
 					try {
 						Node item = workspace.getSession().getNodeByIdentifier(id);
-						updateSearchIndex(item, false, fWriters);
+						updateSearchIndex(item, fWriters);
 						if (fMonitor != null && fMonitor.getPathConsumer() != null) {
 							fMonitor.getPathConsumer().accept(item.getPath());
 						}
@@ -727,7 +726,9 @@ public class JournalObserver implements Adaptable, Closeable {
 	}
 
 	private void updateSearchIndex(Node item) throws RepositoryException, IOException {
-		updateSearchIndex(item, true, fLiveWriters);
+		// Uncommitted: processTransactionLocked commits once for the whole
+		// transaction (commitSearchIndex).
+		updateSearchIndex(item, fLiveWriters);
 		// While a staged rebuild runs, remember every item the live pipeline
 		// (re)indexed; the rebuild's catch-up re-reads them and indexes their
 		// then-current state into the staging index, so nothing that changed
@@ -739,16 +740,14 @@ public class JournalObserver implements Adaptable, Closeable {
 	}
 
 	/**
-	 * Writes {@code item} to the given index writers. When {@code commit} is
-	 * {@code true} the document and suggestion writers are committed before
-	 * returning (the behaviour used for live, per-transaction updates). When it
-	 * is {@code false} the write is left uncommitted so a bulk rebuild can commit
-	 * everything once at the end; in that mode a failure must not roll back the
-	 * shared writers (that would discard every other node written so far, and
-	 * Lucene's rollback closes the writer), so the caller is expected to log and
-	 * skip the offending node.
+	 * Writes {@code item} to the given index writers, uncommitted: the live
+	 * pipeline commits once per transaction (commitSearchIndex), a bulk rebuild
+	 * once at its end. A failure leaves the writers as they are and is the
+	 * caller's to handle: rolling them back would discard everything else
+	 * written since the last commit, and Lucene's rollback closes the writer,
+	 * after which nothing could be written any more.
 	 */
-	private void updateSearchIndex(Node item, boolean commit, IndexWriters writers) throws RepositoryException, IOException {
+	private void updateSearchIndex(Node item, IndexWriters writers) throws RepositoryException, IOException {
 		NodeType type = item.getPrimaryNodeType();
 		if (!type.isNodeType(NodeType.NT_FILE)) {
 			return;
@@ -857,6 +856,13 @@ public class JournalObserver implements Adaptable, Closeable {
 									|| property.getName().equals(JcrProperty.JCR_LAST_MODIFIED_BY_NAME)) {
 								continue;
 							}
+							if (property.getName().startsWith("_")) {
+								// The search index keeps the names that begin
+								// with an underscore for its own fields.
+								Activator.getDefault().getLogger(getClass()).warn("The property '" + property.getName() + "' of " +
+										item.getPath() + " is not indexed: a name that begins with '_' is reserved by the search index.");
+								continue;
+							}
 
 							if (property.isMultiple()) {
 								for (Value value : property.getValues()) {
@@ -883,19 +889,7 @@ public class JournalObserver implements Adaptable, Closeable {
 					throw Cause.create(ex).wrap(IllegalStateException.class);
 				}
 			});
-			if (commit) {
-				documentWriter.commit();
-			}
 		} catch (Throwable ex) {
-			// Only roll back when we own the whole transaction (commit == true).
-			// During a deferred bulk rebuild the writer is shared across nodes and
-			// threads, and Lucene's rollback would discard every node written so
-			// far and close the writer; leave it untouched and let the caller skip.
-			if (commit) {
-				try {
-					documentWriter.rollback();
-				} catch (Throwable ignore) {}
-			}
 			throw Cause.create(ex).wrap(IOException.class);
 		}
 
@@ -1020,6 +1014,9 @@ public class JournalObserver implements Adaptable, Closeable {
 											|| property.getName().equals(JcrProperty.JCR_LAST_MODIFIED_BY_NAME)) {
 										continue;
 									}
+									if (property.getName().startsWith("_")) {
+										continue;
+									}
 
 									if (property.isMultiple()) {
 										for (Value value : property.getValues()) {
@@ -1045,17 +1042,7 @@ public class JournalObserver implements Adaptable, Closeable {
 					});
 				}
 			}
-			if (commit) {
-				suggestionWriter.commit();
-			}
 		} catch (Throwable ex) {
-			// See the note on the document writer above: never roll back the
-			// shared writer during a deferred bulk rebuild.
-			if (commit) {
-				try {
-					suggestionWriter.rollback();
-				} catch (Throwable ignore) {}
-			}
 			throw Cause.create(ex).wrap(IOException.class);
 		}
 	}
@@ -1336,9 +1323,11 @@ public class JournalObserver implements Adaptable, Closeable {
 	/**
 	 * Removes the index entries of the given removed items — the documents and
 	 * suggestions of the plain items, plus, for each removed folder, everything
-	 * the index still holds under the folder's path — with one document commit
-	 * and one suggestion commit for the whole batch. The path-prefix expansion
-	 * also harvests the matched documents' identifiers so the suggestions of a
+	 * the index still holds under the folder's path. Nothing is committed here:
+	 * the removals are committed with the rest of the transaction
+	 * (commitSearchIndex). The path-prefix expansion reads the index through
+	 * its near-real-time reader, which sees the deletes made so far, and also
+	 * harvests the matched documents' identifiers so the suggestions of a
 	 * removed folder's descendants are cleaned up as well.
 	 */
 	private void removeSearchIndexBatch(List<AdaptableMap<String, Object>> folderEvents, List<String> itemIds)
@@ -1368,11 +1357,7 @@ public class JournalObserver implements Adaptable, Closeable {
 					suggestionIds.addAll(Arrays.asList(ids));
 				}
 			}
-			documentWriter.commit();
 		} catch (Throwable ex) {
-			try {
-				documentWriter.rollback();
-			} catch (Throwable ignore) {}
 			throw Cause.create(ex).wrap(IOException.class);
 		}
 
@@ -1388,12 +1373,29 @@ public class JournalObserver implements Adaptable, Closeable {
 		SearchIndex.SuggestionWriter suggestionWriter = adaptTo(SearchIndex.class).getSuggestionWriter();
 		try {
 			suggestionWriter.delete(suggestionIds.toArray(String[]::new));
-			suggestionWriter.commit();
 		} catch (Throwable ex) {
-			try {
-				suggestionWriter.rollback();
-			} catch (Throwable ignore) {}
 			throw Cause.create(ex).wrap(IOException.class);
+		}
+	}
+
+	/**
+	 * Commits what has been written to the live search index: once per
+	 * transaction, after its updates and removals and before its events. A
+	 * commit costs an fsync of every index it writes (the documents, their
+	 * taxonomy, the suggestions), so a transaction of many files pays it once
+	 * rather than once per file. The search itself does not wait for it: it
+	 * reads through the writers' near-real-time readers, which see what is
+	 * written before it is committed.
+	 */
+	private void commitSearchIndex() throws IOException {
+		SearchIndex searchIndex = adaptTo(SearchIndex.class);
+		SearchIndex.DocumentWriter documentWriter = searchIndex.getDocumentWriter();
+		if (documentWriter.hasChanges()) {
+			documentWriter.commit();
+		}
+		SearchIndex.SuggestionWriter suggestionWriter = searchIndex.getSuggestionWriter();
+		if (suggestionWriter.hasChanges()) {
+			suggestionWriter.commit();
 		}
 	}
 
@@ -1410,68 +1412,68 @@ public class JournalObserver implements Adaptable, Closeable {
 	 *
 	 * <p>The search index comes first, all of it, and the events after it:
 	 * whoever is told of a change and looks the item up in the index finds
-	 * the index up to it.
+	 * the index up to it. The index is committed once for the transaction,
+	 * when everything it changed has been written.
 	 *
-	 * <p>An item whose index entry cannot be written does not keep the other
-	 * items of the transaction from theirs, nor the events from being posted:
-	 * the transaction is gone through to its end, and then reported with an
-	 * {@link IndexUpdateException}. Any other failure ends it where it
-	 * happened.
+	 * <p>An item whose index entry cannot be written stops the transaction
+	 * there: nothing more is written for it, nothing is committed for it and
+	 * no event is posted, and the caller tries the whole transaction again
+	 * after a pause, for as long as it takes. What the stopped attempt wrote
+	 * stays in the writers, and the next attempt writes it again (an entry is
+	 * replaced by its identifier). Nothing in an item's own content stops it
+	 * for good: what the search index cannot take of a property is left out
+	 * of its entry and logged. What remains is trouble with the disk, the
+	 * database or the memory, which passes, or which an administrator puts
+	 * right; then the transaction goes through, and those after it follow.
 	 *
-	 * @param nodeId     the identifier of the cluster node that committed the
-	 *                   transaction, posted with each event as {@code node_id}
-	 * @param postEvents {@code false} when the events of the transaction were
-	 *                   posted by an earlier attempt, and only the search index
-	 *                   is still to be brought up to it
+	 * @param nodeId the identifier of the cluster node that committed the
+	 *               transaction, posted with each event as {@code node_id}
 	 */
-	private void processTransaction(JcrWorkspace workspace, String transactionId, String nodeId, boolean postEvents)
+	private void processTransaction(JcrWorkspace workspace, String transactionId, String nodeId)
 			throws IOException, SQLException, RepositoryException {
 		// Read side of the pipeline lock: a staged rebuild's final catch-up and
 		// swap (the write side) wait for the transaction being applied here and
 		// briefly hold back the next one.
 		fPipelineLock.readLock().lock();
 		try {
-			processTransactionLocked(workspace, transactionId, nodeId, postEvents);
+			processTransactionLocked(workspace, transactionId, nodeId);
 		} finally {
 			fPipelineLock.readLock().unlock();
 		}
 	}
 
 	/**
-	 * A transaction whose events were all posted, and whose changes did not
-	 * all reach the search index.
+	 * The pause before a transaction that failed is tried again: it doubles
+	 * from the first to the longest, and stays there. The transactions after
+	 * it wait meanwhile, by the pipeline of this node's own commits and by the
+	 * replay of the other nodes'; none is passed over, as one that is would
+	 * lack its events and index entries for good.
 	 */
-	private static final class IndexUpdateException extends IOException {
+	private static final long RETRY_PAUSE_MILLIS = 5000L;
+	private static final long RETRY_PAUSE_MAX_MILLIS = 60000L;
+
+	/** A transaction of another cluster node that could not be replayed. */
+	private static final class ReplayException extends IOException {
 		private static final long serialVersionUID = 1L;
 
-		private IndexUpdateException(String message, Throwable cause) {
+		private final String fTransactionId;
+
+		private ReplayException(String transactionId, String message, Throwable cause) {
 			super(message, cause);
+			fTransactionId = transactionId;
 		}
 	}
 
-	/**
-	 * How often a transaction is tried before it is passed over, by the
-	 * pipeline of this node's own commits and by the replay of the other
-	 * nodes'. The transactions after it wait meanwhile: one that fails every
-	 * time must not hold them up for good, and one that failed for trouble
-	 * that passes should not lose its events and index entries for it.
-	 */
-	private static final int TRANSACTION_ATTEMPTS = 3;
-
-	/** What this node lacks of a transaction that was passed over after the given failure. */
-	private static String lacking(Throwable ex) {
-		return (ex instanceof IndexUpdateException) ?
-				"Its events were posted here; this node's search index lacks what the message below names." :
-				"Its events were not all posted here, and this node's search index may lack what it changed.";
+	/** The pause after the given number of failed attempts in a row. */
+	private static long retryPause(int attempts) {
+		long pause = RETRY_PAUSE_MILLIS;
+		for (int i = 1; i < attempts && pause < RETRY_PAUSE_MAX_MILLIS; i++) {
+			pause *= 2;
+		}
+		return Math.min(pause, RETRY_PAUSE_MAX_MILLIS);
 	}
 
-	/** What is known of a transaction of another cluster node whose replay has failed. */
-	private static final class FailedReplay {
-		private int fAttempts;
-		private boolean fEventsPosted;
-	}
-
-	private void processTransactionLocked(JcrWorkspace workspace, String transactionId, String nodeId, boolean postEvents)
+	private void processTransactionLocked(JcrWorkspace workspace, String transactionId, String nodeId)
 			throws IOException, SQLException, RepositoryException {
 		WorkspaceQuery workspaceQuery = Adaptables.getAdapter(workspace, WorkspaceQuery.class);
 		try (Query.Result result = workspaceQuery.journal().listJournal(transactionId)) {
@@ -1652,85 +1654,47 @@ public class JournalObserver implements Adaptable, Closeable {
 			// the others.
 			List<String> removedDocumentIds = new ArrayList<>();
 			List<AdaptableMap<String, Object>> removedFolderEvents = new ArrayList<>();
-			Throwable failure = null;
-			// The items whose index entry could not be written, and what the
-			// first of them failed with.
-			List<String> unwritten = new ArrayList<>();
-			Throwable unwrittenCause = null;
-			try {
-				for (String id : events.keySet()) {
-					AdaptableMap<String, Object> event = events.get(id);
-					try {
-						if (!updateSearchIndex(workspace, event)) {
-							// Gone: its entries leave the index with the batch below.
-							if (isFolderType(event.getString("primary_type"), workspace)) {
-								removedFolderEvents.add(event);
-							} else {
-								removedDocumentIds.add(event.getString("item_id"));
-							}
+			for (String id : events.keySet()) {
+				AdaptableMap<String, Object> event = events.get(id);
+				try {
+					if (!updateSearchIndex(workspace, event)) {
+						// Gone: its entries leave the index with the batch below.
+						if (isFolderType(event.getString("primary_type"), workspace)) {
+							removedFolderEvents.add(event);
+						} else {
+							removedDocumentIds.add(event.getString("item_id"));
 						}
-					} catch (Throwable ex) {
-						// One item's entry could not be written. The other items
-						// of the transaction still get theirs, and the events are
-						// posted all the same; the transaction is reported as
-						// failed at the end.
-						if (unwrittenCause == null) {
-							unwrittenCause = ex;
-						}
-						unwritten.add(event.getString("item_path"));
-						// A statement that failed leaves the database transaction
-						// of this session unusable on some databases. Nothing is
-						// pending in it: start a new one for the next item.
-						try {
-							workspace.getSession().refresh(false);
-						} catch (Throwable ignore) {}
 					}
-					workspace.getSession().refresh(true);
+				} catch (Throwable ex) {
+					// Stop the transaction here; it is tried again from its
+					// start after a pause.
+					throw new IOException("The search index entry of " + event.getString("item_path") +
+							" could not be written; the transaction '" + transactionId + "' on workspace '" +
+							fWorkspaceProvider.getWorkspaceName() + "' is stopped there and tried again.", ex);
 				}
-			} catch (Throwable ex) {
-				failure = ex;
+				workspace.getSession().refresh(true);
 			}
-			// The removals collected so far must reach the index even when a later
-			// item failed: a transaction that fails is passed over in the end,
-			// and its deleted files would otherwise stay searchable forever.
-			Throwable removalFailure = null;
+			removeSearchIndexBatch(removedFolderEvents, removedDocumentIds);
+			// One commit for the whole transaction.
 			try {
-				removeSearchIndexBatch(removedFolderEvents, removedDocumentIds);
+				commitSearchIndex();
 			} catch (Throwable ex) {
-				removalFailure = ex;
-			}
-			if (failure != null) {
-				if (removalFailure != null) {
-					Activator.getDefault().getLogger(getClass())
-							.error("An error occurred while removing search index entries.", removalFailure);
-				}
-				throw Cause.create(failure).wrap(IOException.class);
+				throw new IOException("The search index changes of the transaction '" + transactionId +
+						"' on workspace '" + fWorkspaceProvider.getWorkspaceName() +
+						"' could not be committed; the transaction is tried again.", ex);
 			}
 
-			// The events, whatever became of the index: a change that could not
-			// be indexed has happened all the same, and those who act on it (a
-			// route or a script to load again) are not to miss it.
-			if (postEvents) {
-				for (AdaptableMap<String, Object> event : events.values()) {
+			// The index has all of the transaction: the events go out, once.
+			// One that cannot be posted is logged; the transaction is applied
+			// all the same, as trying it again would post the others twice.
+			for (AdaptableMap<String, Object> event : events.values()) {
+				try {
 					postEvent(event, nodeId);
+				} catch (Throwable ex) {
+					Activator.getDefault().getLogger(getClass()).error("The event of " + event.getString("item_path") +
+							" in the transaction '" + transactionId + "' could not be posted.", ex);
 				}
 			}
-
-			if (unwritten.isEmpty() && removalFailure == null) {
-				return;
-			}
-			// Every event is out; what is missing is in the search index.
-			if (unwritten.isEmpty()) {
-				throw new IndexUpdateException("The search index entries of the items that the transaction '" +
-						transactionId + "' removed could not be removed.", removalFailure);
-			}
-			if (removalFailure != null) {
-				Activator.getDefault().getLogger(getClass())
-						.error("An error occurred while removing search index entries.", removalFailure);
-			}
-			throw new IndexUpdateException("The search index could not be updated for " + unwritten.size() +
-					" of the " + events.size() + " items of the transaction '" + transactionId + "' (the first: " +
-					unwritten.get(0) + ").", unwrittenCause);
 		}
 	}
 
@@ -1759,27 +1723,20 @@ public class JournalObserver implements Adaptable, Closeable {
 		}
 
 		/**
-		 * Posts the events of a transaction this node committed, and brings the
-		 * search index up to it. A failure is tried again after a pause, like
-		 * the replay of another node's transaction: trouble that passes should
-		 * not cost the transaction its events and index entries. The events
-		 * are posted once: when only the search index failed, the next attempt
-		 * is at the index alone. After the last attempt the transaction is
-		 * passed over, and the log says what this node lacks of it. An attempt
-		 * counts once the transaction has been begun; while not even a session
-		 * can be had (the database is out of reach), no other transaction
-		 * could be applied either, and this one waits.
+		 * Brings the search index up to a transaction this node committed, and
+		 * posts its events. A failure is tried again after a pause, like the
+		 * replay of another node's transaction, until the transaction goes
+		 * through or the observer is closed: the transactions after it wait
+		 * for it, so that none of them is applied without its events and
+		 * index entries. Each failure is logged, with the item it stopped at.
 		 */
 		private void apply(String transactionId) {
 			int attempts = 0;
-			boolean postEvents = true;
 			String nodeId = adaptTo(JcrRepository.class).getConfiguration().getClusterNodeId();
 			while (!fCloseRequested) {
-				boolean begun = false;
 				boolean applied = false;
 				try (JcrWorkspace workspace = fWorkspaceProvider.createSession(new SystemPrincipal())) {
-					begun = true;
-					processTransaction(workspace, transactionId, nodeId, postEvents);
+					processTransaction(workspace, transactionId, nodeId);
 					applied = true;
 				} catch (Throwable ex) {
 					if (applied) {
@@ -1787,26 +1744,22 @@ public class JournalObserver implements Adaptable, Closeable {
 						Activator.getDefault().getLogger(JournalObserver.class).error("An error occurred while writing the journal: " + transactionId, ex);
 						return;
 					}
-					if (begun) {
-						attempts++;
-						if (ex instanceof IndexUpdateException) {
-							postEvents = false;
-						}
-					}
-					if (attempts >= TRANSACTION_ATTEMPTS) {
-						Activator.getDefault().getLogger(JournalObserver.class).error("The transaction '" + transactionId +
-								"' that this node committed could not be applied on workspace '" +
-								fWorkspaceProvider.getWorkspaceName() + "' in " + TRANSACTION_ATTEMPTS + " attempts, and is" +
-								" passed over, so that the transactions after it are applied. " + lacking(ex), ex);
-						return;
-					}
-					Activator.getDefault().getLogger(JournalObserver.class).error("An error occurred while writing the journal: " + transactionId, ex);
+					attempts++;
+					long pause = retryPause(attempts);
+					Activator.getDefault().getLogger(JournalObserver.class).error("The transaction '" + transactionId +
+							"' could not be applied on workspace '" + fWorkspaceProvider.getWorkspaceName() +
+							"' (attempt " + attempts + "); it is tried again in " + (pause / 1000) + " seconds.", ex);
 					if (!fCloseRequested) {
 						try {
-							Thread.sleep(5000);
+							Thread.sleep(pause);
 						} catch (InterruptedException ignore) {}
 					}
 					continue;
+				}
+				if (attempts > 0) {
+					Activator.getDefault().getLogger(JournalObserver.class).info("The transaction '" + transactionId +
+							"' was applied on workspace '" + fWorkspaceProvider.getWorkspaceName() + "' at attempt " +
+							(attempts + 1) + ".");
 				}
 				return;
 			}
@@ -1831,8 +1784,9 @@ public class JournalObserver implements Adaptable, Closeable {
 		private static final int PROCESSED_CACHE_SIZE = 4096;
 
 		private final Set<String> fProcessed = new LinkedHashSet<>();
-		/** The transactions whose replay has failed and is tried again. */
-		private final Map<String, FailedReplay> fFailed = new HashMap<>();
+		/** The transaction the replay stopped at, and how many times in a row. */
+		private String fFailedTransactionId;
+		private int fFailedAttempts;
 
 		@Override
 		public void run() {
@@ -1930,16 +1884,9 @@ public class JournalObserver implements Adaptable, Closeable {
 						try {
 							invalidate(workspace, transactionId);
 						} catch (Throwable ex) {
-							if (!isLastAttempt(transactionId, ex)) {
-								throw ex;
-							}
-							// What it changed cannot be told, so nothing cached
-							// is trusted any more.
-							adaptTo(NodeCache.class).invalidateAll();
-							adaptTo(AccessControlStore.class).markStale();
-							passOver(workspace, transactionId, "Its journal could not be read: this node's node cache was" +
-									" emptied instead, its events were not posted here, and this node's search index" +
-									" lacks what it changed.", ex);
+							throw new ReplayException(transactionId, "The journal of the transaction '" + transactionId +
+									"' of another cluster node could not be read on workspace '" +
+									fWorkspaceProvider.getWorkspaceName() + "'", ex);
 						}
 					}
 
@@ -1953,17 +1900,20 @@ public class JournalObserver implements Adaptable, Closeable {
 
 						String transactionId = marker.getString("transaction_id");
 						if (!fProcessed.contains(transactionId)) {
-							FailedReplay failed = fFailed.get(transactionId);
 							try {
-								processTransaction(workspace, transactionId, marker.getString("node_id"),
-										failed == null || !failed.fEventsPosted);
-								fFailed.remove(transactionId);
-								setProcessed(transactionId);
+								processTransaction(workspace, transactionId, marker.getString("node_id"));
 							} catch (Throwable ex) {
-								if (!isLastAttempt(transactionId, ex)) {
-									throw ex;
-								}
-								passOver(workspace, transactionId, lacking(ex), ex);
+								throw new ReplayException(transactionId, "The transaction '" + transactionId +
+										"' of another cluster node could not be replayed on workspace '" +
+										fWorkspaceProvider.getWorkspaceName() + "'", ex);
+							}
+							setProcessed(transactionId);
+							if (transactionId.equals(fFailedTransactionId)) {
+								Activator.getDefault().getLogger(JournalObserver.class).info("The transaction '" +
+										transactionId + "' of another cluster node was replayed on workspace '" +
+										fWorkspaceProvider.getWorkspaceName() + "' at attempt " + (fFailedAttempts + 1) + ".");
+								fFailedTransactionId = null;
+								fFailedAttempts = 0;
 							}
 							// Real remote activity this cycle: keep polling at the floor.
 							appliedRemoteChange = true;
@@ -1987,11 +1937,26 @@ public class JournalObserver implements Adaptable, Closeable {
 						consumed = newConsumed;
 					}
 				} catch (Throwable ex) {
-					Activator.getDefault().getLogger(JournalObserver.class)
-							.error("An error occurred while consuming the cluster journal.", ex);
+					// The replay stops where it failed, and comes back to it
+					// after a pause, for as long as it takes: the transactions
+					// after it wait, so that none is replayed without the one
+					// before it.
+					String transactionId = (ex instanceof ReplayException) ? ((ReplayException) ex).fTransactionId : null;
+					if (transactionId == null || !transactionId.equals(fFailedTransactionId)) {
+						fFailedTransactionId = transactionId;
+						fFailedAttempts = 0;
+					}
+					fFailedAttempts++;
+					long pause = retryPause(fFailedAttempts);
+					String message = (ex instanceof ReplayException) ? ex.getMessage() :
+							"An error occurred while consuming the cluster journal on workspace '" +
+									fWorkspaceProvider.getWorkspaceName() + "'";
+					Activator.getDefault().getLogger(JournalObserver.class).error(message + " (attempt " + fFailedAttempts +
+							"); it is tried again in " + (pause / 1000) + " seconds.",
+							(ex instanceof ReplayException) ? ex.getCause() : ex);
 					if (!fCloseRequested) {
 						try {
-							Thread.sleep(5000);
+							Thread.sleep(pause);
 						} catch (InterruptedException ignore) {}
 					}
 					continue;
@@ -2006,44 +1971,6 @@ public class JournalObserver implements Adaptable, Closeable {
 				i.next();
 				i.remove();
 			}
-		}
-
-		/**
-		 * Counts a failed attempt at the transaction, and returns whether it
-		 * was the last one: {@code false} means that the replay stops here and
-		 * comes back to the transaction at the next read of the journal.
-		 */
-		private boolean isLastAttempt(String transactionId, Throwable ex) {
-			FailedReplay failed = fFailed.get(transactionId);
-			if (failed == null) {
-				failed = new FailedReplay();
-				fFailed.put(transactionId, failed);
-			}
-			failed.fAttempts++;
-			if (ex instanceof IndexUpdateException) {
-				failed.fEventsPosted = true;
-			}
-			return (failed.fAttempts >= TRANSACTION_ATTEMPTS);
-		}
-
-		/**
-		 * Gives the transaction up, so that the transactions after it are
-		 * replayed. A transaction whose replay fails every time would otherwise
-		 * be tried again for ever, and nothing committed after it on the other
-		 * nodes would reach this node's caches, search index or event bus.
-		 */
-		private void passOver(JcrWorkspace workspace, String transactionId, String lost, Throwable ex) {
-			fFailed.remove(transactionId);
-			setProcessed(transactionId);
-			Activator.getDefault().getLogger(JournalObserver.class).error("The transaction '" + transactionId +
-					"' of another cluster node could not be replayed on workspace '" +
-					fWorkspaceProvider.getWorkspaceName() + "' in " + TRANSACTION_ATTEMPTS + " attempts, and is passed" +
-					" over, so that the transactions after it are replayed. " + lost, ex);
-			// A statement that failed leaves the database transaction of this
-			// session unusable on some databases. Nothing is pending in it.
-			try {
-				workspace.getSession().refresh(false);
-			} catch (Throwable ignore) {}
 		}
 
 		/**

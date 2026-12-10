@@ -16,8 +16,8 @@
 // moved or renamed. Nothing of the sheet is copied into the memo: the block
 // reads the file each time it is shown, and again whenever the file changes.
 
-import { parseSheetDocument, SHEET_MIME, SHEET_EXTENSION, EMPTY_SHEET_CONTENT, type SheetDocument } from '../../../lib/sheet-document.js';
-import { buildSheetTable, sheetNames, parseSheetRange, formatSheetRange } from '../../../lib/sheet-table.js';
+import { parseSheetDocument, SHEET_MIME, SHEET_EXTENSION, EMPTY_SHEET_CONTENT, type SheetDocument } from '../sheet-document.js';
+import { buildSheetTable, sheetNames, parseSheetRange, formatSheetRange } from '../sheet-table.js';
 
 interface Attrs {
 	file: string;

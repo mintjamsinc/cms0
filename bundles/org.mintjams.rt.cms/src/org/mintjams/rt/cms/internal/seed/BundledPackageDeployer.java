@@ -351,7 +351,9 @@ public final class BundledPackageDeployer {
 		if (!digest.equalsIgnoreCase(e.getDigest())) {
 			throw new IOException("The file " + e.getFileName() + " does not match its SHA-256 in " + PACKAGES_FILE + ".");
 		}
-		return installer.install(source, by, digest, PackageInstaller.Monitor.NONE);
+		// Silently: what the image brings is the platform's own, and nobody
+		// asked for it, so the Webtop does not announce its apps to its users.
+		return installer.install(source, by, digest, PackageInstaller.Monitor.NONE, true);
 	}
 
 	/**

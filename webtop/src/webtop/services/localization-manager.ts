@@ -1,4 +1,5 @@
 import { WebtopAPI } from './webtop-api.js';
+import { broadcastToFrames } from './frame-broadcast.js';
 
 const APP_ID = 'webtop';
 const LOCALE_KEY = 'localization.locale';
@@ -90,9 +91,13 @@ export class LocalizationManager {
 		this.#loaded = true;
 	}
 
-	/** Update one or more settings locally (IndexedDB). */
+	/**
+	 * Update one or more settings locally (IndexedDB). When a setting changed,
+	 * every window is told (`localization-changed`), whoever made the change.
+	 */
 	async updateLocal(patch: Partial<LocalizationSettings>): Promise<void> {
 		const userID = this.#getUserID();
+		const before = JSON.stringify(this.#settings);
 		if (patch.locale != null) {
 			this.#settings.locale = patch.locale;
 			await this.#api.db.setUserSetting(userID, APP_ID, LOCALE_KEY, patch.locale);
@@ -109,9 +114,10 @@ export class LocalizationManager {
 			this.#settings.currency = patch.currency;
 			await this.#api.db.setUserSetting(userID, APP_ID, CURRENCY_KEY, patch.currency);
 		}
+		if (JSON.stringify(this.#settings) !== before) this.#announce();
 	}
 
-	/** Replace all settings from a remote payload (used by subscription handler). */
+	/** Replace all settings from a remote payload (used by subscription handler); every window is told of a change. */
 	async applyRemote(patch: Partial<LocalizationSettings>): Promise<boolean> {
 		let changed = false;
 		const userID = this.#getUserID();
@@ -127,7 +133,13 @@ export class LocalizationManager {
 		await apply('timezone', TIMEZONE_KEY, patch.timezone);
 		await apply('numberFormat', NUMBER_FORMAT_KEY, patch.numberFormat);
 		await apply('currency', CURRENCY_KEY, patch.currency);
+		if (changed) this.#announce();
 		return changed;
+	}
+
+	/** Tells every window the settings changed; the settings go with it. */
+	#announce(): void {
+		broadcastToFrames({ type: 'localization-changed', settings: this.settings });
 	}
 
 	#getUserID(): string {

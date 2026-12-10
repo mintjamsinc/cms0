@@ -1,0 +1,31 @@
+# The Dashboard app of the Webtop, a package bundled with MintJams CMS and
+# installed with it only (not offered in a catalog).
+#
+# Its server side (dashboardCards and the providers of its own cards) is part
+# of the platform, where other packages add their cards.
+#
+# The app (deploy/usr/share/webtop/apps/dashboard/) and images/icon.svg are
+# added from the built Webtop by scripts/build-bundled-packages.mjs; see
+# documents/packages.md, "Bundled packages".
+format: cms-package
+formatVersion: 1
+id: jp.mintjams.dashboard
+version: 1.0.0
+title: Dashboard
+description: Gathers what needs your attention in one place, such as your own tasks and your team's queue. What it shows comes from the server and updates in place.
+vendor:
+  name: MintJams Inc.
+  url: https://www.mintjams.jp/
+license: MIT
+category: tool
+tags: [dashboard]
+images:
+  icon: images/icon.svg
+locales:
+  ja:
+    title: ダッシュボード
+    description: 自分のタスクやチームの状況など、対応が必要なことを 1 つの画面にまとめるアプリです。表示はサーバーから届く情報で、その場で更新されます。
+requires:
+  # The app runs on the Webtop runtime, which comes with this platform
+  # release.
+  platform: ">=0.8.0"

@@ -8,11 +8,11 @@
     them to build/seed and adds the parts that are build output rather than
     sources, from one built Webtop:
 
-      assets/system/deploy/usr/share/webtop/     the Webtop, without the
-                                                 apps of the bundled packages
+      assets/system/deploy/usr/share/webtop/     the Webtop, without its
+                                                 apps: every app is a
+                                                 bundled package
       assets/workspace/deploy/usr/share/webtop/  the same for the other
-                                                 workspaces, also without
-                                                 $SystemOnlyApps
+                                                 workspaces
       assets/workspace/deploy/etc/i18n/          the global message bundles,
                                                  copied from assets/system
       packages/                                  the bundled packages, one ZIP
@@ -43,9 +43,6 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-
-# Apps that only make sense in the system workspace.
-$SystemOnlyApps = @("workspace-manager")
 
 $RepoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
 Set-Location $RepoRoot
@@ -111,18 +108,28 @@ function Copy-Tree([string]$Source, [string]$Destination) {
 
 Copy-Tree $WebtopDist "$SeedAssets/system/deploy/usr/share/webtop"
 Copy-Tree $WebtopDist "$SeedAssets/workspace/deploy/usr/share/webtop"
-foreach ($app in $SystemOnlyApps) {
-    $appPath = "$SeedAssets/workspace/deploy/usr/share/webtop/apps/$app"
-    if (Test-Path $appPath) {
-        Remove-Item -Recurse -Force $appPath
-    }
-}
 foreach ($app in $PackagedApps) {
     foreach ($Assets in @("system", "workspace")) {
         $appPath = "$SeedAssets/$Assets/deploy/usr/share/webtop/apps/$app"
         if (Test-Path $appPath) {
             Remove-Item -Recurse -Force $appPath
         }
+    }
+}
+# Every app comes as a package: an app the Webtop build made that no bundled
+# package carries would be shipped in the assets, with no package to own it.
+$AppsDir = "$SeedAssets/system/deploy/usr/share/webtop/apps"
+if (Test-Path $AppsDir) {
+    $Unpackaged = @(Get-ChildItem -Path $AppsDir | ForEach-Object { $_.Name })
+    if ($Unpackaged.Count -gt 0) {
+        Write-Error "The Webtop build has apps that no bundled package carries (add them to packages/bundled.json): $($Unpackaged -join ', ')"
+        exit 1
+    }
+}
+foreach ($Assets in @("system", "workspace")) {
+    $appsPath = "$SeedAssets/$Assets/deploy/usr/share/webtop/apps"
+    if (Test-Path $appsPath) {
+        Remove-Item -Recurse -Force $appsPath
     }
 }
 Copy-Tree "$SeedAssets/system/deploy/etc/i18n" "$SeedAssets/workspace/deploy/etc/i18n"

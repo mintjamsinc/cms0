@@ -50,6 +50,8 @@ interface ChatViewAttrs {
 export interface ChatThreadApi {
 	chat: ChatServiceGraphQL;
 	eventHub: unknown;
+	/** For the reader's own photo, shown anew when it changes. */
+	systemEventHub?: unknown;
 	content: { getNode(path: string): Promise<{ id: string } | null> };
 	workspace: string;
 	userId: string;

@@ -25,7 +25,10 @@
 //                targets when none is given
 //
 // Every target of one invocation shares the same BUILD_VERSION cache-busting
-// stamp, as a single-process build did.
+// stamp for the Webtop's own files. The app targets leave their stamp token,
+// and once they are built each app folder is stamped with a value made from
+// its contents (scripts/stamp-apps.mjs), so an unchanged app is built to the
+// same bytes whatever else changed.
 import { spawn } from 'node:child_process';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -60,7 +63,7 @@ process.env.BUILD_VERSION = buildVersion;
 
 // The target names come from rollup.config.js itself, so a target added
 // there is built here without a second list to keep in sync.
-const { TARGET_NAMES } = await import(pathToFileURL(resolve(root, 'rollup.config.js')).href);
+const { TARGET_NAMES, APP_TARGETS } = await import(pathToFileURL(resolve(root, 'rollup.config.js')).href);
 const unknown = targets.filter(t => !TARGET_NAMES.includes(t));
 if (unknown.length) fail(`Unknown target(s): ${unknown.join(', ')}\nKnown targets: ${TARGET_NAMES.join(', ')}`);
 const selected = targets.length ? TARGET_NAMES.filter(t => targets.includes(t)) : TARGET_NAMES.slice();
@@ -79,6 +82,19 @@ if (check) {
 	console.log(`[build] type check passed (${elapsed(started)})`);
 }
 
+// ---- memo document ----
+
+// The Memo app and the embeddable memo editor (wt-memo.esm.js) each carry a
+// copy of the memo document; a build of either stops when the copies would
+// make different documents (scripts/check-memo-document.mjs).
+if (selected.some(t => t === 'memo' || t === 'webtop-memo')) {
+	const started = Date.now();
+	const { checkMemoDocument } = await import(pathToFileURL(resolve(root, 'scripts', 'check-memo-document.mjs')).href);
+	const diffs = await checkMemoDocument();
+	if (diffs.length) fail(`[build] the two memo documents differ:\n  ${diffs.join('\n  ')}`);
+	console.log(`[build] memo documents match (${elapsed(started)})`);
+}
+
 // ---- targets ----
 
 const failures = [];
@@ -89,6 +105,17 @@ await Promise.all(Array.from({ length: Math.min(jobs, queue.length) }, worker));
 if (failures.length) {
 	fail(`[build] FAILED: ${failures.join(', ')} (${elapsed(startedAll)})`);
 }
+
+// ---- app stamps ----
+
+{
+	const { stampApp } = await import(pathToFileURL(resolve(root, 'scripts', 'stamp-apps.mjs')).href);
+	for (const target of selected.filter(t => APP_TARGETS.includes(t))) {
+		const value = stampApp(resolve(root, 'dist', 'webtop', 'apps', target));
+		console.log(`[build] ${target}: ${value ? `stamped ${value}` : 'no stamp to replace'}`);
+	}
+}
+
 console.log(`[build] done: ${selected.length} target(s) in ${elapsed(startedAll)}`);
 
 async function worker() {

@@ -98,6 +98,7 @@ import org.mintjams.rt.cms.internal.job.archive.ArchiveJob;
 import org.mintjams.rt.cms.internal.job.archive.ImportArchiveJob;
 import org.mintjams.rt.cms.internal.pkg.InstalledPackage;
 import org.mintjams.rt.cms.internal.pkg.PackageRecords;
+import org.mintjams.rt.cms.internal.pkg.SilentInstallations;
 import org.mintjams.rt.cms.internal.script.PackageAPI;
 import org.mintjams.rt.cms.internal.script.WorkspaceScriptContext;
 import org.mintjams.rt.cms.internal.script.resource.JcrAction;
@@ -868,7 +869,9 @@ public final class PlatformWiringContributor implements WiringContributor {
 		int start = startPosition(environment.getArgument("after"));
 
 		if (!session.nodeExists(appsPath)) {
-			return connection(new ArrayList<>(), false, false, 0L);
+			Map<String, Object> empty = connection(new ArrayList<>(), false, false, 0L);
+			empty.put("pending", 0);
+			return empty;
 		}
 		String xpath = "/jcr:root" + appsPath + "//element(app.yml,nt:file)";
 		NodeIterator iterator = session.getWorkspace().getQueryManager()
@@ -876,23 +879,69 @@ public final class PlatformWiringContributor implements WiringContributor {
 		// The apps offered to the caller: an app.yml may name the roles it is
 		// for (AppRoles). Positions and the count are those of this list, so a
 		// page never reveals how many apps were left out.
+		Set<String> listed = new HashSet<>();
 		List<Node> descriptorNodes = new ArrayList<>();
 		List<Map<String, Object>> descriptors = new ArrayList<>();
 		while (iterator.hasNext()) {
 			Node appYmlNode = iterator.nextNode();
+			listed.add(appYmlNode.getPath());
 			Map<String, Object> data = parseAppDescriptor(appYmlNode);
 			if (AppRoles.isOffered(session, data.get("roles"))) {
 				descriptorNodes.add(appYmlNode);
 				descriptors.add(data);
 			}
 		}
+		Set<String> silent = SilentInstallations.placedFiles(session);
 		List<Map<String, Object>> edges = new ArrayList<>();
 		int position = start;
 		while (position < descriptorNodes.size() && edges.size() < first) {
-			edges.add(edge(appNode(descriptorNodes.get(position), descriptors.get(position), appsPath), position));
+			Map<String, Object> app = appNode(descriptorNodes.get(position), descriptors.get(position), appsPath);
+			app.put("silent", silent.contains(descriptorNodes.get(position).getPath()));
+			edges.add(edge(app, position));
 			position++;
 		}
-		return connection(edges, position < descriptorNodes.size(), start > 0, (long) descriptorNodes.size());
+		Map<String, Object> connection = connection(edges, position < descriptorNodes.size(), start > 0, (long) descriptorNodes.size());
+		connection.put("pending", pendingApps(session, appsPath, listed));
+		return connection;
+	}
+
+	/** How deep below the apps root an app folder is looked for: an app, or a folder of apps. */
+	private static final int APP_FOLDER_DEPTH = 2;
+
+	/**
+	 * The apps offered to the caller whose descriptor is in the repository but
+	 * not yet in the search index, which the listing reads: the search index
+	 * follows the commits, and a package installed a moment ago, or the
+	 * bundled ones at the first start of a new image, are listed some seconds
+	 * after their files are in place. The app folders are read straight from
+	 * the repository: a folder holding an {@code app.yml} is an app, and is
+	 * not looked into further.
+	 */
+	private static int pendingApps(Session session, String appsPath, Set<String> listed) throws RepositoryException {
+		int[] pending = { 0 };
+		collectPendingApps(session, session.getNode(appsPath), listed, 1, pending);
+		return pending[0];
+	}
+
+	private static void collectPendingApps(Session session, Node folder, Set<String> listed, int depth, int[] pending)
+			throws RepositoryException {
+		for (NodeIterator i = folder.getNodes(); i.hasNext();) {
+			Node child = i.nextNode();
+			if (!child.isNodeType("nt:folder")) {
+				continue;
+			}
+			if (child.hasNode("app.yml")) {
+				Node appYmlNode = child.getNode("app.yml");
+				if (!listed.contains(appYmlNode.getPath())
+						&& AppRoles.isOffered(session, parseAppDescriptor(appYmlNode).get("roles"))) {
+					pending[0]++;
+				}
+				continue;
+			}
+			if (depth < APP_FOLDER_DEPTH) {
+				collectPendingApps(session, child, listed, depth + 1, pending);
+			}
+		}
 	}
 
 	/** Builds an App node map from an {@code app.yml} node and its parsed text (mirrors QueryExecutor.toAppNode). */

@@ -16,14 +16,23 @@
 //   folder ...             the packages to build, by their folder under
 //                          packages/; every package when none is given
 //
+// An entry of bundled.json with "catalog": false is a package the image
+// installs and no catalog offers (an app of the platform itself). It is built
+// and checked like the others; the output marks it "bundled only", and the
+// list of ZIPs for the catalog printed at the end leaves it out.
+//
 // The build stops when a package
 //   - has no id, version or requires.platform in its manifest, or one of them
 //     is malformed;
+//   - is for the system workspace only (requires.workspace: system) but its
+//     entry in bundled.json does not say "workspaces": "system";
 //   - has the version of a released package but other contents (raise the
 //     version), or a version older than one already released.
-// "Contents" are the files of the ZIP; the Webtop build stamp (the
-// ?v=<BUILD_VERSION> every build changes) is left out of the comparison, so
-// a rebuild of unchanged sources has the same contents.
+// "Contents" are the files of the ZIP, byte for byte. The Webtop build stamps
+// an app's files with a value made from the app's own contents
+// (webtop/scripts/stamp-apps.mjs), not with the stamp of the Webtop's files,
+// so a rebuild of unchanged sources has the same contents, and so does a
+// build after a change of the Webtop alone.
 //
 // Each package gets a LICENSE.md made here: the package's own license (MIT,
 // the repository's LICENSE), then every third-party package bundled into its
@@ -42,7 +51,7 @@
 // written only when every package has its ZIP in the output folder.
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deflateRawSync } from 'node:zlib';
 import { packageLicense } from '../webtop/scripts/third-party-licenses.mjs';
@@ -50,6 +59,8 @@ import { packageLicense } from '../webtop/scripts/third-party-licenses.mjs';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const packagesDir = join(root, 'packages');
 const releasedPath = join(packagesDir, 'released.json');
+// The stamp token as the Webtop's rollup config leaves it in an app's files.
+const UNSTAMPED = Buffer.from('__BUILD_VERSION__', 'latin1');
 
 // ---- arguments ----
 
@@ -99,13 +110,16 @@ function main() {
 	for (const b of built) {
 		const size = (b.size / 1024 / 1024).toFixed(1);
 		const license = (b.licenseSize / 1024).toFixed(0);
-		console.log(`OK: ${relative(root, b.archive)}  ${b.files} files, ${size} MiB, LICENSE.md ${license} KiB, ${b.status}, contents ${b.digest.slice(0, 12)}`);
+		const where = b.catalog ? '' : ', bundled only';
+		console.log(`OK: ${relative(root, b.archive)}  ${b.files} files, ${size} MiB, LICENSE.md ${license} KiB, ${b.status}${where}, contents ${b.digest.slice(0, 12)}`);
 	}
 	if (problems.length) {
 		console.error(`\nERROR: ${problems.length} package(s) not built:`);
 		for (const p of problems) console.error(`  ${p}`);
 		process.exit(1);
 	}
+	const forCatalog = built.filter(b => b.catalog).map(b => basename(b.archive));
+	console.log(`\nFor the catalog (${forCatalog.length}): ${forCatalog.join(' ') || 'none'}`);
 
 	if (release) {
 		let added = 0;
@@ -170,6 +184,15 @@ function buildPackage(pkg) {
 	if (!Semver.isValidConstraint(manifest.platform)) {
 		throw new PackageProblem(`requires.platform "${manifest.platform}" is not a version constraint`);
 	}
+	if (pkg.catalog !== undefined && typeof pkg.catalog !== 'boolean') {
+		throw new PackageProblem(`"catalog" in packages/bundled.json is true or false, not ${JSON.stringify(pkg.catalog)}`);
+	}
+	if (manifest.workspace && manifest.workspace !== 'system') {
+		throw new PackageProblem(`requires.workspace "${manifest.workspace}" is not "system", the only value there is`);
+	}
+	if (manifest.workspace === 'system' && pkg.workspaces !== 'system') {
+		throw new PackageProblem('package.yml says requires.workspace: system, so its entry in packages/bundled.json must say "workspaces": "system" (every other workspace refuses the package)');
+	}
 
 	// The entries of the ZIP, by entry name: a file to read, or the bytes.
 	const entries = new Map();
@@ -192,9 +215,6 @@ function buildPackage(pkg) {
 		add(`images/${toEntry(relative(join(folder, 'images'), file))}`, file);
 	}
 
-	// The build stamp of each app (an app built on its own has a stamp of its
-	// own), by the entry prefix of the app's folder.
-	const stamps = new Map();
 	for (const app of pkg.webtopApps) {
 		const appDir = join(webtopDist, 'apps', app);
 		if (!existsSync(join(appDir, 'app.yml'))) throw new PackageProblem(`the Webtop build has no app ${app} (${relative(root, appDir)})`);
@@ -202,10 +222,11 @@ function buildPackage(pkg) {
 		if (existsSync(appJs) && readFileSync(appJs, 'latin1').includes('sourceMappingURL=data:')) {
 			throw new PackageProblem(`${app} is a development build; build the Webtop with npm run build:prod`);
 		}
-		const stamp = findStamp(appDir);
-		if (!stamp) throw new PackageProblem(`no build stamp (?v=...) found in ${relative(root, join(appDir, 'index.html'))}`);
-		stamps.set(`deploy/usr/share/webtop/apps/${app}/`, stamp);
 		for (const file of listFiles(appDir)) {
+			// rollup on its own leaves the stamp token for webtop/scripts/build.mjs.
+			if (readFileSync(file).includes(UNSTAMPED)) {
+				throw new PackageProblem(`${relative(root, file)} carries no build stamp; build the Webtop with npm run build:prod`);
+			}
 			add(`deploy/usr/share/webtop/apps/${app}/${toEntry(relative(appDir, file))}`, file);
 		}
 	}
@@ -242,17 +263,8 @@ function buildPackage(pkg) {
 		return { name, data: Buffer.isBuffer(source) ? source : readFileSync(source) };
 	});
 
-	// The digest the version check compares: every entry, with the build
-	// stamp of the Webtop's files put back to its placeholder.
-	const lines = contents.map(({ name, data }) => {
-		let bytes = data;
-		const stamp = [...stamps].find(([prefix]) => name.startsWith(prefix))?.[1];
-		if (stamp && /\.(html|js|mjs|css|json|map|svg|yml)$/.test(name)) {
-			const text = data.toString('latin1');
-			if (text.includes(stamp)) bytes = Buffer.from(text.replaceAll(stamp, '__BUILD_VERSION__'), 'latin1');
-		}
-		return `${sha256(bytes)}  ${name}\n`;
-	});
+	// The digest the version check compares: every entry, as it is.
+	const lines = contents.map(({ name, data }) => `${sha256(data)}  ${name}\n`);
 	const digest = sha256(Buffer.from(lines.join(''), 'utf8'));
 
 	// The version check.
@@ -281,17 +293,18 @@ function buildPackage(pkg) {
 	const zip = writeZip(contents);
 	writeFileSync(archive, zip);
 
-	return { id: manifest.id, version: manifest.version, digest, archive, files: contents.length, size: zip.length, licenseSize: licenseBytes.length, status };
+	return { id: manifest.id, version: manifest.version, digest, archive, files: contents.length, size: zip.length, licenseSize: licenseBytes.length, status, catalog: pkg.catalog !== false };
 }
 
 // ---- manifest ----
 
 // Reads the values the build needs from package.yml: the top-level id,
-// version and title, and requires.platform. The installer reads the whole
-// manifest; this only has to find these, in the layout the package.yml
-// files here use (top-level keys, "platform" indented under "requires").
+// version and title, and requires.platform and requires.workspace. The
+// installer reads the whole manifest; this only has to find these, in the
+// layout the package.yml files here use (top-level keys, "platform" and
+// "workspace" indented under "requires").
 function readManifest(text) {
-	const result = { id: null, version: null, title: null, platform: null };
+	const result = { id: null, version: null, title: null, platform: null, workspace: null };
 	let inRequires = false;
 	for (const line of text.split(/\r?\n/)) {
 		if (/^\s*(#.*)?$/.test(line)) continue;
@@ -305,6 +318,7 @@ function readManifest(text) {
 		}
 		const nested = /^\s+([A-Za-z][\w-]*):\s*(.*)$/.exec(line);
 		if (inRequires && nested && nested[1] === 'platform') result.platform = scalar(nested[2]);
+		if (inRequires && nested && nested[1] === 'workspace') result.workspace = scalar(nested[2]);
 	}
 	return result;
 }
@@ -400,20 +414,6 @@ function toEntry(path) {
 function readText(path) {
 	if (!existsSync(path)) throw new PackageProblem(`no ${relative(root, path)}`);
 	return readFileSync(path, 'utf8');
-}
-
-// The stamp a build writes into every ?v= of an app's pages: the value that
-// occurs most often in its index.html.
-function findStamp(appDir) {
-	const page = join(appDir, 'index.html');
-	if (!existsSync(page)) return null;
-	const counts = new Map();
-	for (const m of readFileSync(page, 'utf8').matchAll(/[?&]v=([0-9a-z]+)/g)) {
-		counts.set(m[1], (counts.get(m[1]) ?? 0) + 1);
-	}
-	let best = null;
-	for (const [value, n] of counts) if (!best || n > counts.get(best)) best = value;
-	return best;
 }
 
 function sha256(data) {

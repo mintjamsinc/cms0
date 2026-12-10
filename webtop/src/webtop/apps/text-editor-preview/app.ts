@@ -14,7 +14,7 @@ import { marked } from "marked";
 // Text Editor Preview — companion window for text-editor.
 //
 // Hidden from the Start Menu (enableStartMenu: false). The text-editor app
-// launches this window via the shell's 'open-app' postMessage, passing a
+// launches this window through lib/open-file.ts openApp, passing a
 // previewKey (the editor instance ID). Communication is over a
 // BroadcastChannel named 'webtop-text-preview'.
 //
@@ -28,10 +28,18 @@ import { marked } from "marked";
 //     - 'preview-ping'   editor announcing it is alive (used so the
 //                        preview can detect editor closures via ping
 //                        timeout).
+//     - 'preview-unpinned'  the tab this window is pinned to was closed:
+//                        drop the pin and follow the active tab.
 //   preview → editor:
 //     - 'preview-ready'   sent on mount so editor can send initial state.
 //     - 'preview-closed'  sent before unmount so editor can clear its
 //                        open-state flag.
+//     - 'preview-pin'     { filePath } keep showing this file whichever
+//                        tab is active.
+//     - 'preview-unpin'   follow the active tab again.
+//     - 'preview-set-extension'  { filePath, extension } the output
+//                        extension chosen for a templated file, kept on
+//                        its tab for later preview-state messages.
 //
 // MIME → extension hint for the templated-preview header.
 // =============================================================================
@@ -320,7 +328,7 @@ export const App = {
 			const vm = this;
 
 			vm.messageListener = (event: MessageEvent) => {
-				if (event.origin !== window.location.origin) return;
+				if (event.origin !== window.location.origin || event.source !== window.parent) return;
 				const { type, ...payload } = event.data || {};
 				if (handleLocalizationMessage(type, vm.localization, vm.instance)) {
 					return;

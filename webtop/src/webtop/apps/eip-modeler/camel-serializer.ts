@@ -14,7 +14,7 @@ import {
 	CamelModelStore,
 	CamelProcessorSemantic,
 	CamelFlowSemantic,
-} from './model.js';
+} from '../../lib/camel/model.js';
 
 /**
  * Render an expression element, keeping the attributes it was read with.

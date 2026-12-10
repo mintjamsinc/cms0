@@ -7,7 +7,7 @@
 format: cms-package
 formatVersion: 1
 id: jp.mintjams.sticky-notes
-version: 1.0.0
+version: 1.1.0
 title: Sticky Notes
 description: Sticky notes on the Webtop desktop, with a window that lists every note so that one hidden under other windows can be found.
 vendor:
@@ -23,7 +23,6 @@ locales:
     title: 付箋
     description: Webtop のデスクトップに付箋を貼ります。すべての付箋をウィンドウに一覧で表示するので、ほかのウィンドウに隠れた付箋も見つけられます。
 requires:
-  # The app is built against the Webtop of this platform release (its
-  # styles, components and icons), which is also the first release that
-  # installs bundled packages.
-  platform: ">=0.6.0"
+  # The app runs on the Webtop runtime, which comes with this platform
+  # release.
+  platform: ">=0.8.0"

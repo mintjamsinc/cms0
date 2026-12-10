@@ -4,10 +4,9 @@
 # The seed's sources in docker/seed are never changed: the script copies them
 # to build/seed and adds the parts that are build output rather than sources,
 # from one built Webtop:
-#   assets/system/deploy/usr/share/webtop/     the Webtop, without the apps of
-#                                              the bundled packages
-#   assets/workspace/deploy/usr/share/webtop/  the same for the other workspaces,
-#                                              also without SYSTEM_ONLY_APPS
+#   assets/system/deploy/usr/share/webtop/     the Webtop, without its apps:
+#                                              every app is a bundled package
+#   assets/workspace/deploy/usr/share/webtop/  the same for the other workspaces
 #   assets/workspace/deploy/etc/i18n/          the global message bundles, copied
 #                                              from assets/system
 #   packages/                                  the bundled packages, one ZIP each,
@@ -24,9 +23,6 @@
 # run left there is removed.
 
 set -euo pipefail
-
-# Apps that only make sense in the system workspace.
-SYSTEM_ONLY_APPS=(workspace-manager)
 
 WEBTOP_DIST="webtop/dist/webtop"
 
@@ -110,13 +106,23 @@ copy_tree() {
 
 copy_tree "${WEBTOP_DIST}" "${SEED_ASSETS}/system/deploy/usr/share/webtop"
 copy_tree "${WEBTOP_DIST}" "${SEED_ASSETS}/workspace/deploy/usr/share/webtop"
-for app in "${SYSTEM_ONLY_APPS[@]}"; do
-    rm -rf "${SEED_ASSETS}/workspace/deploy/usr/share/webtop/apps/${app}"
-done
 for app in "${PACKAGED_APPS[@]}"; do
     for assets in system workspace; do
         rm -rf "${SEED_ASSETS}/${assets}/deploy/usr/share/webtop/apps/${app}"
     done
+done
+# Every app comes as a package: an app the Webtop build made that no bundled
+# package carries would be shipped in the assets, with no package to own it.
+UNPACKAGED=()
+for dir in "${SEED_ASSETS}/system/deploy/usr/share/webtop/apps"/*; do
+    [[ -e "${dir}" ]] && UNPACKAGED+=("$(basename "${dir}")")
+done
+if [[ ${#UNPACKAGED[@]} -gt 0 ]]; then
+    echo "ERROR: the Webtop build has apps that no bundled package carries (add them to packages/bundled.json): ${UNPACKAGED[*]}" >&2
+    exit 1
+fi
+for assets in system workspace; do
+    rm -rf "${SEED_ASSETS}/${assets}/deploy/usr/share/webtop/apps"
 done
 copy_tree "${SEED_ASSETS}/system/deploy/etc/i18n" "${SEED_ASSETS}/workspace/deploy/etc/i18n"
 # webtop

@@ -202,7 +202,7 @@ function load(host: ExtensionBlockHost, use: string): Promise<Hooks | null> {
 					if (!i18n || typeof i18n.format !== 'function') return fallback ?? id;
 					return i18n.format(id, params || undefined, fallback, undefined, relPath);
 				},
-				openApp: (options?: Record<string, unknown>) => openApp(relPath, options || {}),
+				openApp: (options?: Record<string, unknown>) => openApp(String(app.id), options || {}),
 				openFile: (path: string, mimeType?: string) => openFileInEditor(String(path), mimeType || null),
 			});
 			if (!hooks || typeof hooks !== 'object') throw new Error('the module returned no hooks');

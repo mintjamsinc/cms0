@@ -627,13 +627,12 @@ clustered deployment.
 building it (`cd webtop && npm run build:prod`), run
 `./scripts/assemble-seed.sh` (or `.\scripts\assemble-seed.ps1`; both need
 Node.js). It copies the sources in `docker/seed/` to `build/seed/`, lays the
-Webtop into `build/seed/assets/` (every app for the system workspace, every
-app except `workspace-manager` for the others) and builds the bundled
+Webtop into `build/seed/assets/`, without its apps, and builds the bundled
 packages from the same Webtop into `build/seed/packages/`, with their list
 `PACKAGES` (sources in `packages/<app>/`, see
-[`documents/packages.md`](../documents/packages.md#bundled-packages)). The
-apps of the bundled packages are left out of the assets: each is placed by
-its package. `docker/seed/` itself is never changed, and `build/seed/` is
+[`documents/packages.md`](../documents/packages.md#bundled-packages)). Every
+app is placed by its package: the script stops when the Webtop build has an
+app that no bundled package carries. `docker/seed/` itself is never changed, and `build/seed/` is
 assembled anew on every run, so no Webtop from another build is shipped. The
 image and the ZIP are built from `build/seed/`; the image build fails when the
 Webtop or the packages are missing there, or when a package does not match
