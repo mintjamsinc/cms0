@@ -12,7 +12,7 @@
 format: cms-package
 formatVersion: 1
 id: jp.mintjams.chat
-version: 1.0.0
+version: 1.1.0
 title: Chat
 description: Conversations in channels and direct messages. Every file and folder of the workspace has a conversation of its own, and messages for you arrive as notifications.
 vendor:
@@ -28,6 +28,7 @@ locales:
     title: チャット
     description: チャネルとダイレクトメッセージで会話するアプリです。ワークスペースのファイルとフォルダーにもそれぞれの会話があり、自分宛てのメッセージは通知で届きます。
 requires:
-  # The app runs on the Webtop runtime, which comes with this platform
-  # release.
-  platform: ">=0.8.0"
+  # The app runs on the Webtop runtime, which comes with the platform; 1.1.0
+  # opens files and folders with the runtime's open request (lib/open-file),
+  # which the runtime serves from 0.9.0.
+  platform: ">=0.9.0"

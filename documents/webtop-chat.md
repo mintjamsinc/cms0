@@ -310,8 +310,8 @@ through `window.parent.ChatCardHost.connect(window)`, which gives it:
 | `translate(id, params, fallback)` | A message in the reader's language: the design's own (`i18n/<locale>.json`), then the Webtop's. |
 | `subscribe(listener)` | Told of `theme`, `localization` (also when the messages change) and, in the preview, `card` (`{ fields }`) as they change. |
 | `resize()` | Fits the frame to the page again, for a page that changes height without growing. |
-| `openFile(path)`, `openConversation(ref)` | Opens a file in its editor, or a conversation in the Chat app. |
-| `openApp(app, options)` | Launches an app of the Webtop (the name of its folder under `apps/`) with launch options: how a card leads into the app that posted it, as the Reversi invitation opens the game. |
+| `openFile(path)`, `openConversation(ref)` | Opens a file in its editor, or a conversation in the Chat app. Resolves to whether it opened. |
+| `openApp(app, options)` | Launches an app of the Webtop (the name of its folder under `apps/`) with launch options: how a card leads into the app that posted it, as the Reversi invitation opens the game. Resolves to false when there is no such app. |
 | `preview` | True in the message box. |
 
 A page sets no height of its own: the frame takes the height of the document.

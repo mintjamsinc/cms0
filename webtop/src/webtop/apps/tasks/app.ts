@@ -25,7 +25,7 @@
 import { initUi } from "../../ui/index.js";
 import { createShellPopupAdapter } from "../../ui/shell-popup-adapter.js";
 import { ApplicationInstance, type Application } from "../../services/webtop-service.js";
-import { openApp as openAppById, openFileWithApp } from "../../lib/open-file.js";
+import { open as openInShell, openApp as openAppById, openUrlOf } from "../../lib/open-file.js";
 import { BpmServiceGraphQL } from "../../services/bpm-service-graphql.js";
 import { IdpServiceGraphQL } from "../../services/idp-service-graphql.js";
 import { ContentServiceGraphQL } from "../../services/content-service-graphql.js";
@@ -1844,9 +1844,9 @@ export const App = {
 				// Open another webtop app from a form — the drill-down a review
 				// step usually wants ("show me the order this approval is
 				// about"). The shell owns window creation; these methods only
-				// resolve and validate the request, then hand it over through
-				// the same `open-app` / `open-file-with-app` messages Content
-				// Browser uses for a double-click.
+				// validate the request, then hand it to the shell as the
+				// window's own open request (instance.open), the one Content
+				// Browser makes for a double-click.
 				//
 				// `options` arrives at the target app as the second argument of
 				// its `window.appLaunch(instance, options)`. For a SINGLETON app
@@ -1904,29 +1904,28 @@ export const App = {
 				// type from the node itself, the app from the editor registered
 				// for that type. Pass `appId` to force a specific editor, or
 				// `mimeType` to skip the node lookup when the form already knows
-				// it. Async only because of those lookups — it resolves once the
-				// request has been handed to the shell, not when the app is up.
+				// it. The shell does both (instance.open); this resolves once the
+				// app's window is opened, or throws when nothing opens the file.
 				async openFile(path: string, opts?: { appId?: string; mimeType?: string }): Promise<void> {
 					const p = String(path ?? '').trim();
 					if (!p) throw new Error('path is required');
 					const o = opts || {};
-					let appId = String(o.appId ?? '').trim();
-					let mimeType = String(o.mimeType ?? '').trim();
-					if (!mimeType) {
-						const node = await vm.cms!.getNode(p);
-						if (!node) throw new Error(`Node not found: ${p}`);
-						mimeType = node.mimeType || '';
+					const appId = String(o.appId ?? '').trim();
+					const mimeType = String(o.mimeType ?? '').trim();
+					if (appId && !vm.findApp(appId)) throw new Error(`App not found: ${appId}`);
+					const result = await openInShell({
+						...(appId ? { appId } : {}),
+						path: openUrlOf(p),
+						mimeType: mimeType || null,
+					});
+					if (result.opened) return;
+					const failure = result as { reason: string; mimeType?: string };
+					switch (failure.reason) {
+						case 'not-found': throw new Error(`Node not found: ${p}`);
+						case 'unknown-app': throw new Error(`App not found: ${appId}`);
+						case 'no-app': throw new Error(`No editor is registered for ${failure.mimeType || 'this content type'}: ${p}`);
+						default: throw new Error(`Not opened (${failure.reason}): ${p}`);
 					}
-					if (!appId) {
-						const editor = vm.findEditorForMimeType(mimeType);
-						if (!editor) {
-							throw new Error(`No editor is registered for ${mimeType || 'this content type'}: ${p}`);
-						}
-						appId = editor.id;
-					} else if (!vm.findApp(appId)) {
-						throw new Error(`App not found: ${appId}`);
-					}
-					openFileWithApp(appId, p, mimeType);
 				},
 
 				// ----- Drag to save -----
@@ -2281,25 +2280,6 @@ export const App = {
 
 		findApp(appId: string): Application | null {
 			return this.shellApps().find((a: Application) => a.id === appId) || null;
-		},
-
-		// The app registered as an editor for a MIME type, `text/*` wildcards
-		// included. Mirrors Content Browser's resolution so a form and a
-		// double-click open the same file in the same app.
-		findEditorForMimeType(mimeType: string): Application | null {
-			const mt = String(mimeType || '');
-			if (!mt) return null;
-			for (const app of this.shellApps()) {
-				if (!app.editor) continue;
-				for (const pattern of app.contentTypes || []) {
-					if (pattern.endsWith('/*')) {
-						if (mt.startsWith(pattern.slice(0, -1))) return app;
-					} else if (pattern === mt) {
-						return app;
-					}
-				}
-			}
-			return null;
 		},
 
 		// ----- Operation guards -----

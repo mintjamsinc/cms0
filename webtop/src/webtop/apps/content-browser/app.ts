@@ -4,6 +4,7 @@ import { type Node, type JobStatus, type ContentLengthEvent, type CloudEntry, ty
 import { isCloudPath, parseCloudPath, cloudPath, cloudProviderPath, CLOUD_MY_DRIVE, type CloudLocation } from "./cloud-location.js";
 import { opensAtProvider, type FileRef } from "../../lib/file-handle.js";
 import { openApp, openFileInEditor } from "../../lib/open-file.js";
+import { locationOf } from "../../lib/open-request.js";
 import { CloudSource, cloudLocationText, type CloudContentItem, type CloudCrumbs, type CloudItemInfo, type CloudLabels } from "./sources/cloud-source.js";
 import { RepositorySource } from "./sources/repository-source.js";
 import { isConsentRequired } from "../../services/cloud-service-graphql.js";
@@ -1653,8 +1654,9 @@ export const App = {
 				vm.isReady = true;
 
 				// Use initialPath from launch options if provided (e.g. opened for reference browsing)
+				// A place may be named as instance.open names it (`jcr:///…`).
 				if (options?.initialPath) {
-					vm.currentPath = options.initialPath;
+					vm.currentPath = locationOf(options.initialPath);
 				}
 
 				// Load available schemas (non-blocking)
@@ -1667,7 +1669,7 @@ export const App = {
 				// `select` names an item to open the browser on: its folder is shown
 				// (whatever initialPath says) with the item selected.
 				if (options?.select) {
-					await vm.onInspectorRevealItem({ path: options.select });
+					await vm.onInspectorRevealItem({ path: locationOf(options.select) });
 				}
 
 				// Allow server sync after initialization
@@ -2592,7 +2594,7 @@ export const App = {
 			}
 			// An editor that opens files through a file handle (lib/file-handle.ts)
 			// takes the cloud file as a repository file: the shell hands it `file`.
-			if (openFileInEditor(item.path, item.mimeType, this.cloudFileRef(item))) {
+			if (await openFileInEditor(item.path, item.mimeType, this.cloudFileRef(item))) {
 				return;
 			}
 			// No app of the Webtop opens it: Google shows the file itself; a

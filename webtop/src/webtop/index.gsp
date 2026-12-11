@@ -400,6 +400,34 @@
 				</div>
 			</div>
 
+			<!-- instance.open with choose: the apps that open the file, centred on the window that asked -->
+			<div v-if="openChooser.visible" class="session-overlay open-chooser-overlay" @mousedown.self="cancelOpenChooser" @keydown="onOpenChooserKeydown">
+				<div class="dialog-frame open-chooser" ref="openChooserFrame" :style="openChooser.style" role="dialog" aria-modal="true" :aria-label="t('webtop.open.choose.title')">
+					<div class="island p-2">
+						<div class="dialog-header">
+							<h3>{{ t('webtop.open.choose.title') }}</h3>
+						</div>
+						<div class="dialog-body">
+							<div class="mb-2 open-chooser-desc">{{ t('webtop.open.choose.desc', { name: openChooser.name }) }}</div>
+							<div class="session-list open-chooser-list" ref="openChooserList" role="listbox" tabindex="0" :aria-activedescendant="openChooser.selectedId ? 'open-chooser-' + openChooser.selectedId : null">
+								<div v-for="item in openChooser.items" :key="item.id" :id="'open-chooser-' + item.id"
+									class="session-item open-chooser-item" :class="{ selected: openChooser.selectedId === item.id }"
+									role="option" :aria-selected="openChooser.selectedId === item.id ? 'true' : 'false'"
+									@click="openChooser.selectedId = item.id" @dblclick="confirmOpenChooser(item.id)">
+									<img v-if="item.icon" class="open-chooser-icon" :src="item.icon" alt="">
+									<i v-else class="bi bi-app open-chooser-icon"></i>
+									<span class="text-truncate">{{ item.title }}</span>
+								</div>
+							</div>
+						</div>
+						<div class="dialog-footer">
+							<button class="wt" @click="cancelOpenChooser">{{ t('common.cancel') }}</button>
+							<button class="wt wt-primary" :disabled="!openChooser.selectedId" @click="confirmOpenChooser(openChooser.selectedId)">{{ t('webtop.open.choose.open') }}</button>
+						</div>
+					</div>
+				</div>
+			</div>
+
 			<!-- Desktop rename dialog -->
 			<div v-if="desktopRenameDialog.visible" class="session-overlay">
 				<div class="dialog-frame" style="max-width: 30rem;">

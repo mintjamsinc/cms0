@@ -93,7 +93,7 @@ export default function (ctx) {
 | `userId`, `locale` | the signed-in user and the display language |
 | `t(id, params, fallback)` | a message of the declaring app's own bundles |
 | `openApp(options)` | opens the declaring app with launch options |
-| `openFile(path, mimeType)` | opens a repository file in the editor registered for its type |
+| `openFile(path, mimeType)` | opens a repository file in the editor registered for its type; resolves to whether it opened |
 
 | `block` | |
 |---|---|

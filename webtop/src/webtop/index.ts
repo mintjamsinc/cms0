@@ -33,7 +33,9 @@ import {
 import { deleteContentItems, type DeleteJobHandle, type DeleteJobProgress } from './services/content-delete.js';
 import { readSaveDrag, clearSaveDrag, saveDropAllowedAt, writeSaveDrop, SaveSourceError, type SaveDrag } from './lib/save-drop.js';
 import { NEW_FILE_TYPES, withExtension, type NewFileType } from './lib/new-file-types.js';
-import { CONTENT_BROWSER_APP_ID } from './lib/open-file.js';
+import { CONTENT_BROWSER_APP_ID, openUrlOf } from './lib/open-file.js';
+import { parseOpenPath, candidatesFor, nameOfUrl, type Candidates, type OpenRequest, type OpenResult, type OpenTarget } from './lib/open-request.js';
+import { MimeTypes } from './utils/mime-types.js';
 import { type JobStatus, type TopicMessageEvent, isFolderNode } from './graphql/types.js';
 import { notificationStore, notificationActions, type Notification, type NotificationText } from './stores/notification-store.js';
 import { NOTIFICATIONS_TOPIC, toNotice, isExpired, type Notice, type NoticeAction } from './lib/notifications.js';
@@ -277,6 +279,16 @@ const WtDesktop = {
 				newName: '',
 				isLoading: false,
 				errorMessage: '',
+			},
+			// The list to pick the app that opens a file (instance.open with
+			// choose). Items are plain { id, title, icon }: the apps themselves
+			// hold private fields a reactive proxy cannot reach.
+			openChooser: {
+				visible: false,
+				name: '',
+				items: [] as { id: string; title: string; icon: string }[],
+				selectedId: '',
+				style: '',
 			},
 			// New Folder / New File dialogs for the empty-area menu. Both
 			// create in the Desktop folder, like Content Browser's do in the
@@ -721,6 +733,16 @@ const WtDesktop = {
 			window.addEventListener('resize', widgetResizeHandler);
 			widgetPageHideHandler = () => { widgetStore?.flush(); };
 			window.addEventListener('pagehide', widgetPageHideHandler);
+
+			// instance.open / widget.open (services/webtop-service.ts): the
+			// request comes as a CustomEvent, the answer settles its Promise.
+			document.addEventListener('webtop-open', (e: Event) => {
+				const d = (e as CustomEvent).detail || {};
+				vm.openRequest(d.request || {}, d.source || null).then(
+					(result: OpenResult) => { if (typeof d.resolve === 'function') d.resolve(result); },
+					(error: unknown) => { if (typeof d.reject === 'function') d.reject(error); },
+				);
+			});
 
 			// Messages from the windows to the shell (open-app, open-file-with-app,
 			// app-context). Taken only from the shell itself and from the frames
@@ -1637,12 +1659,16 @@ const WtDesktop = {
 			const items = this.popup.items;
 			return items.length > 0 && items[0] && 'items' in items[0];
 		},
-		async openAppWithOptions(payload: { appId: string; options?: Record<string, any> }) {
+		// Opens the app's window with the launch options (or, for a singleton
+		// already running, brings it to the front and re-targets it). False
+		// when there is no such app. Every way of opening ends here: the
+		// open-app and open-file-with-app messages, instance.open, the desktop.
+		async openAppWithOptions(payload: { appId: string; options?: Record<string, any> }): Promise<boolean> {
 			const vm = this;
 			const app = window.Webtop.apps.find((a: Application) => a.id === payload.appId);
 			if (!app) {
 				console.warn(`[Webtop] App not found: ${payload.appId}`);
-				return;
+				return false;
 			}
 			// Singleton apps must not spawn a second window when re-launched with
 			// options (e.g. a dashboard drill-down into an already-open operator
@@ -1656,7 +1682,7 @@ const WtDesktop = {
 						vm.retargetApp(existing, payload.options);
 					}
 					vm.restoreWindow(existing);
-					return;
+					return true;
 				}
 			}
 			const instance = new ApplicationInstance(app, window.Webtop);
@@ -1678,6 +1704,198 @@ const WtDesktop = {
 				(instance as any).launchOptions = payload.options;
 			}
 			vm.appInstances.push(vm.$markRaw(instance));
+			return true;
+		},
+		/**
+		 * instance.open / widget.open (lib/open-request.ts): opens the app
+		 * named, or the app for the type of what `path` names, or the one the
+		 * user picks (`choose`). A folder opens in the Content Browser.
+		 */
+		async openRequest(request: OpenRequest, source: { kind: 'window' | 'widget'; id: string } | null): Promise<OpenResult> {
+			const vm = this as any;
+			const apps: Application[] = window.Webtop.apps || [];
+			const options: Record<string, any> = { ...(request.options || {}) };
+			const readOnly = options.readOnly === true;
+			const target: OpenTarget | null = request.path ? parseOpenPath(request.path) : null;
+			let app: Application | null = null;
+			if (request.appId) {
+				app = apps.find((a) => a.id === request.appId) || null;
+				if (!app) return { opened: false, reason: 'unknown-app' };
+			}
+			if (!target) {
+				if (!app) throw new TypeError('open: give appId or path.');
+				await vm.openAppWithOptions({ appId: app.id, options });
+				return { opened: true, appId: app.id };
+			}
+			const found = await vm.lookUpOpenTarget(target, request);
+			if (!found) return { opened: false, reason: 'not-found' };
+			const location = target.kind === 'repository' ? target.path : target.kind === 'cloud' ? target.location : null;
+			if (found.folder) {
+				// Only the Content Browser opens a folder: no list to choose from.
+				if (!app) app = apps.find((a) => a.id === CONTENT_BROWSER_APP_ID) || null;
+				if (!app) return { opened: false, reason: 'no-app', mimeType: found.mimeType };
+				const launch = app.id === CONTENT_BROWSER_APP_ID
+					? { ...options, initialPath: location }
+					: { path: location, mimeType: found.mimeType, ...options };
+				await vm.openAppWithOptions({ appId: app.id, options: launch });
+				return { opened: true, appId: app.id };
+			}
+			if (!app) {
+				// A file that is read-only, in cloud storage or at a URL is opened only
+				// by the apps that open files through lib/file-handle.ts.
+				const fileHandlesOnly = readOnly || target.kind !== 'repository';
+				const candidates = candidatesFor(apps, found.mimeType, fileHandlesOnly,
+					(a) => vm.appTitle(a), vm.localization?.locale || undefined);
+				if (!candidates.apps.length) return { opened: false, reason: 'no-app', mimeType: found.mimeType };
+				if (request.choose) {
+					app = await vm.chooseAppToOpen(candidates, found, source);
+					if (!app) return { opened: false, reason: 'cancelled' };
+				} else {
+					app = candidates.pick;
+				}
+			}
+			if (!app) return { opened: false, reason: 'no-app', mimeType: found.mimeType };
+			if (app.id === CONTENT_BROWSER_APP_ID && location) {
+				// A file in the Content Browser: its folder, with the file selected.
+				await vm.openAppWithOptions({ appId: app.id, options: { select: location, ...options } });
+				return { opened: true, appId: app.id };
+			}
+			let file: Record<string, unknown> | null = null;
+			if (target.kind === 'url') {
+				file = { kind: 'url', url: target.url, name: found.name, mimeType: found.mimeType, readOnly: true };
+			} else if (readOnly && target.kind === 'cloud') {
+				file = {
+					kind: 'cloud', location: target.location, provider: target.cloud.provider,
+					driveId: target.cloud.driveId, id: target.cloud.id,
+					name: found.name, mimeType: found.mimeType, readOnly: true,
+				};
+			} else if (readOnly) {
+				file = { kind: 'repository', location, name: found.name, mimeType: found.mimeType, readOnly: true };
+			}
+			await vm.openAppWithOptions({
+				appId: app.id,
+				options: { path: location, mimeType: found.mimeType, ...(file ? { file } : {}), ...options },
+			});
+			return { opened: true, appId: app.id };
+		},
+		/**
+		 * What a request's path names: whether it is a folder, its type and
+		 * its name; null when there is nothing there (or nothing the user can
+		 * read). The type is the one the request gives, else the node's (the
+		 * cloud entry's), else the one its name's extension stands for.
+		 */
+		async lookUpOpenTarget(target: OpenTarget, request: OpenRequest): Promise<{ folder: boolean; mimeType: string; name: string } | null> {
+			const given = typeof request.mimeType === 'string' && request.mimeType ? request.mimeType : '';
+			const typeOf = (name: string, known?: string | null) => given || known || MimeTypes.detectType(name || '', 'application/octet-stream');
+			if (target.kind === 'url') {
+				const name = (typeof request.name === 'string' && request.name) || nameOfUrl(target.url) || 'file';
+				return { folder: false, mimeType: typeOf(name), name };
+			}
+			if (target.kind === 'cloud') {
+				const { provider, driveId, id } = target.cloud;
+				// The listings above a drive's folders, and a drive's root, are folders.
+				if (!driveId || !id) return { folder: true, mimeType: given, name: '' };
+				const entry = await window.Webtop.api.cloud.getFile(provider, driveId, id).catch(() => null);
+				if (!entry) return null;
+				return { folder: !!entry.folder, mimeType: entry.folder ? given : typeOf(entry.name, entry.mimeType), name: entry.name || '' };
+			}
+			const node = await window.Webtop.api.content.getNode(target.path).catch(() => null);
+			if (!node) return null;
+			const folder = isFolderNode(node);
+			return { folder, mimeType: folder ? given : typeOf(node.name, node.mimeType), name: node.name || '' };
+		},
+		/**
+		 * The list to pick the app from (`choose`), centred on the window or
+		 * widget that asked (on the screen when it cannot be found). The apps
+		 * come in the order of their names, the preselected one chosen. A
+		 * list already open for another request is cancelled. Resolves to the
+		 * app picked, or null when the list is closed.
+		 */
+		chooseAppToOpen(candidates: Candidates<Application>, found: { name: string }, source: { kind: 'window' | 'widget'; id: string } | null): Promise<Application | null> {
+			const vm = this as any;
+			vm.settleOpenChooser(null);
+			const byId = new Map(candidates.apps.map((a) => [a.id, a]));
+			vm.openChooser.items = candidates.apps.map((a) => ({ id: a.id, title: vm.appTitle(a), icon: vm.iconURL(a) }));
+			vm.openChooser.selectedId = candidates.preselect ? candidates.preselect.id : '';
+			vm.openChooser.name = found.name || '';
+			vm.openChooser.style = vm.openChooserPlacement(source);
+			vm.openChooser.visible = true;
+			vm.$nextTick(() => {
+				vm.keepOpenChooserOnScreen();
+				const list = vm.$refs.openChooserList as HTMLElement | undefined;
+				list?.focus();
+				list?.querySelector('.open-chooser-item.selected')?.scrollIntoView({ block: 'nearest' });
+			});
+			return new Promise((resolve) => {
+				vm._openChooserSettle = (id: string | null) => resolve(id ? byId.get(id) || null : null);
+			});
+		},
+		/** Where the list goes: centred on the window or widget that asked, or '' (the middle of the screen). */
+		openChooserPlacement(source: { kind: 'window' | 'widget'; id: string } | null): string {
+			if (!source?.id) return '';
+			const selector = source.kind === 'widget' ? '.widget[data-id]' : '.window[data-id]';
+			const el = Array.from(document.querySelectorAll(selector))
+				.find((e) => (e as HTMLElement).dataset.id === source.id) as HTMLElement | undefined;
+			const rect = el?.getBoundingClientRect();
+			if (!rect || rect.width < 1 || rect.height < 1) return '';
+			const x = Math.round(rect.left + rect.width / 2);
+			const y = Math.round(rect.top + rect.height / 2);
+			return `position: fixed; left: ${x}px; top: ${y}px; transform: translate(-50%, -50%);`;
+		},
+		/** Moves the list into the screen when the window it is centred on is partly off it. */
+		keepOpenChooserOnScreen() {
+			const vm = this as any;
+			const frame = vm.$refs.openChooserFrame as HTMLElement | undefined;
+			if (!frame || !vm.openChooser.style) return;
+			const r = frame.getBoundingClientRect();
+			const margin = 8;
+			const left = Math.min(Math.max(r.left, margin), Math.max(margin, window.innerWidth - r.width - margin));
+			const top = Math.min(Math.max(r.top, margin), Math.max(margin, window.innerHeight - r.height - margin));
+			if (left !== r.left || top !== r.top) {
+				vm.openChooser.style = `position: fixed; left: ${Math.round(left)}px; top: ${Math.round(top)}px;`;
+			}
+		},
+		/** Closes the list and answers the request waiting on it. */
+		settleOpenChooser(id: string | null) {
+			const vm = this as any;
+			const settle = vm._openChooserSettle;
+			vm._openChooserSettle = null;
+			vm.openChooser.visible = false;
+			vm.openChooser.items = [];
+			vm.openChooser.selectedId = '';
+			if (typeof settle === 'function') settle(id);
+		},
+		confirmOpenChooser(id: string) {
+			if (id) (this as any).settleOpenChooser(id);
+		},
+		cancelOpenChooser() {
+			(this as any).settleOpenChooser(null);
+		},
+		/** Up and down move the choice, Home and End go to the ends, Enter opens, Escape closes. */
+		onOpenChooserKeydown(event: KeyboardEvent) {
+			const vm = this as any;
+			const items = vm.openChooser.items as { id: string }[];
+			const index = items.findIndex((i) => i.id === vm.openChooser.selectedId);
+			let next = -1;
+			switch (event.key) {
+				case 'Escape': event.preventDefault(); event.stopPropagation(); vm.cancelOpenChooser(); return;
+				case 'Enter':
+					if ((event.target as HTMLElement)?.tagName === 'BUTTON') return;
+					event.preventDefault(); vm.confirmOpenChooser(vm.openChooser.selectedId); return;
+				case 'ArrowDown': next = index < 0 ? 0 : Math.min(items.length - 1, index + 1); break;
+				case 'ArrowUp': next = index < 0 ? items.length - 1 : Math.max(0, index - 1); break;
+				case 'Home': next = 0; break;
+				case 'End': next = items.length - 1; break;
+				default: return;
+			}
+			event.preventDefault();
+			if (next >= 0 && items[next]) {
+				vm.openChooser.selectedId = items[next].id;
+				vm.$nextTick(() => {
+					(vm.$refs.openChooserList as HTMLElement | undefined)
+						?.querySelector('.open-chooser-item.selected')?.scrollIntoView({ block: 'nearest' });
+				});
+			}
 		},
 		// Deliver fresh launch options to an already-running app (singleton
 		// re-launch). The app receives `{ type: 'app-reopen', options }` in its
@@ -2586,16 +2804,13 @@ const WtDesktop = {
 			if (cb.mode === 'cut') vm._clearDesktopClipboard();
 		},
 		// Open a desktop icon the way a double-click does: a folder in the
-		// Content Browser, a file in its editor app.
+		// Content Browser, a file in the app for its type (as instance.open).
 		async openDesktopItem(item: any) {
 			const vm = this as any;
-			if (item.isCollection) {
-				vm.openAppWithOptions({ appId: CONTENT_BROWSER_APP_ID, options: { initialPath: item.path } });
-				return;
-			}
-			const editor = vm._findDesktopEditor(item.mimeType || '');
-			if (editor) {
-				await vm.openFileWithApp({ appId: editor.id, filePath: item.path, mimeType: item.mimeType });
+			try {
+				await vm.openRequest({ path: openUrlOf(item.path), mimeType: item.isCollection ? null : (item.mimeType || null) }, null);
+			} catch (error) {
+				console.warn('[Webtop] The desktop item was not opened:', error);
 			}
 		},
 		// Routes Ctrl+C / Ctrl+X / Ctrl+V / F2 / Delete / Enter to the desktop.
@@ -2615,7 +2830,8 @@ const WtDesktop = {
 				|| vm.desktopNewFolderDialog.visible || vm.desktopNewFileDialog.visible
 				|| vm.desktopConflictDialog.visible || vm.desktopAlert.visible
 				|| vm.desktopUploadMonitor || vm.desktopDeleteMonitor
-				|| vm.popup.visible || vm.restoringSession || vm.showSessionPicker) {
+				|| vm.popup.visible || vm.restoringSession || vm.showSessionPicker
+				|| vm.openChooser.visible) {
 				return;
 			}
 
@@ -3185,23 +3401,6 @@ const WtDesktop = {
 			}
 			vm.desktopDeleteMonitor = null;
 			vm.desktopSelectedIds = [];
-		},
-		_findDesktopEditor(mimeType: string): any {
-			const apps = (window as any).Webtop?.apps || [];
-			for (const app of apps) {
-				if (!app.editor) continue;
-				const contentTypes = app.contentTypes || [];
-				for (const pattern of contentTypes) {
-					if (typeof pattern !== 'string') continue;
-					if (pattern.endsWith('/*')) {
-						const prefix = pattern.slice(0, -1);
-						if (mimeType.startsWith(prefix)) return app;
-					} else if (pattern === mimeType) {
-						return app;
-					}
-				}
-			}
-			return null;
 		},
 		_downloadDesktopFile(url: string, filename: string) {
 			const a = document.createElement('a');

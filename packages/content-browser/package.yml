@@ -10,7 +10,7 @@
 format: cms-package
 formatVersion: 1
 id: jp.mintjams.content-browser
-version: 1.0.0
+version: 1.1.0
 title: Content Browser
 description: 'Works with the files and folders of the repository: drag and drop to place them, colours and tags as labels, and search with filters that reaches into the documents.'
 vendor:
@@ -26,6 +26,7 @@ locales:
     title: コンテンツブラウザー
     description: リポジトリのファイルとフォルダーを扱うアプリです。ドラッグ＆ドロップでの配置、色とタグのラベル、文書の中身まで対象にした検索と絞り込みに対応します。
 requires:
-  # The app runs on the Webtop runtime, which comes with this platform
-  # release.
-  platform: ">=0.8.0"
+  # The app runs on the Webtop runtime, which comes with the platform; 1.1.0
+  # reads lib/open-request (the `jcr:///` form of initialPath and select),
+  # which the runtime serves from 0.9.0.
+  platform: ">=0.9.0"

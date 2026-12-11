@@ -3204,6 +3204,8 @@ export class MimeTypes {
 			'aso': 'application/vnd.accpac.simply.aso',
 			'sfd': 'application/vnd.font-fontforge-sfd',
 			'txt': 'text/plain',
+			'md': 'text/markdown',
+			'markdown': 'text/markdown',
 			'x_t': 'model/vnd.parasolid.transmit.text',
 			'kfo': 'application/vnd.kde.kformula',
 			'ez': 'application/andrew-inset',

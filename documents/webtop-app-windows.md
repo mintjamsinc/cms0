@@ -158,7 +158,7 @@ window.appLaunch = async (instance, options) => {
 - `instance` is the window's `ApplicationInstance`
   (`webtop/src/webtop/services/webtop-service.ts`): `id`, `app`,
   `currentUser`, `api` (GraphQL, the event hubs, content, i18n, the local
-  database, notices), `popup` and `onClockTick` (below), `windowTitle`, and
+  database, notices), `popup`, `onClockTick` and `open` (below), `windowTitle`, and
   the window's controls (below).
 - `options` are the **launch options**: what `open-app` was given, a
   notice's `options` or a button's, `{ path, mimeType }` for a file opened
@@ -229,6 +229,85 @@ window closes — leaving a call, releasing something held — is sent with
 and on the top window too (closing the browser tab ends both), and the
 server still clears, after a while, what an app stopped keeping alive.
 
+## Opening apps and files
+
+`instance.open(request)` opens another app, or a file or folder in an app.
+A widget has the same (`widget.open`). It returns a promise of the result.
+
+```js
+const result = await instance.open({
+	path: 'jcr:///content/docs/readme.md',
+	options: { readOnly: true },
+});
+if (!result.opened && result.reason === 'no-app') {
+	// nothing on this Webtop opens result.mimeType
+}
+```
+
+| Field | What it is |
+|---|---|
+| `appId` | The app that opens it (`identifier` in its `app.yml`). Without it, the shell picks the app for the type. |
+| `path` | What is opened, always as a URL: `jcr:///content/…` (a node of the workspace the Webtop shows), `cloud://<provider>/<driveId>/<id>` (a cloud file or folder), `https://…` (a file served at a URL, opened read-only). Needed unless `appId` is given. |
+| `mimeType` | The type. When it is not given, the shell reads the node's (the cloud file's) type, or else takes the one the name's extension stands for. |
+| `name` | The name of a file at a URL, when the URL does not tell it (a mail attachment). |
+| `choose` | `true` lets the user pick the app from a list (below). |
+| `options` | The launch options of the app that opens it. The shell reads `readOnly` and `initialWindowState` and hands every option to the app. |
+
+**The app the shell picks.** It looks at the apps with `editor: true` whose
+`contentTypes` match the type. An app that lists the type itself
+(`text/markdown`) comes before one that matches through a wildcard
+(`text/*`). Among the ones that match equally, the first in the order of
+their names (in the user's language) is taken. A file that is read-only
+(`options.readOnly`), in cloud storage or at a URL is opened only by the apps
+that open files through `lib/file-handle.ts` (`fileHandles: true`).
+
+**The list** (`choose`) is drawn by the shell over the window (or widget)
+that asked, kept on the screen. It shows the apps the shell would pick from,
+in the order of their names. An app that lists the type itself is chosen
+beforehand, and so is the only app when there is one; otherwise the user
+chooses before **Open** can be pressed. The list is shown even for a single
+app. Up and down, Enter and Escape work in it, a double click opens, a click
+outside closes it. When no app opens the type, no list is shown and the
+result is `no-app`. A second request with `choose` closes a list still open
+(that request is `cancelled`).
+
+**A folder** opens in the Content Browser, on that folder (`initialPath`).
+`options.select` selects an item in it. A file opened with the Content
+Browser's id is shown selected in its folder. The Content Browser takes
+`initialPath` and `select` as `jcr:///…` URLs too.
+
+**What the app receives** is what it always received: `{ path, mimeType,
+file?, ...options }`. `path` is the repository path (no scheme) or the
+`cloud://` location; `file` is the `FileRef` the shell makes for a
+read-only file and for a file at a URL (`path` is then `null`).
+
+| Result | When |
+|---|---|
+| `{ opened: true, appId }` | The window was opened, or a singleton's window brought to the front and given the options. The app's start is not awaited. |
+| `{ opened: false, reason: 'no-app', mimeType }` | No app opens the type. |
+| `{ opened: false, reason: 'cancelled' }` | The user closed the list (`choose`). |
+| `{ opened: false, reason: 'not-found' }` | Nothing is at the path, or the user cannot read it. |
+| `{ opened: false, reason: 'unknown-app' }` | No app has the id, or the user does not see it. |
+
+A request that names neither `appId` nor `path`, a `path` without a scheme or
+with one the shell does not know, and options that cannot be copied (a
+function) are mistakes in the app: the promise is rejected with a
+`TypeError`.
+
+An app that uses `instance.open` states the platform that has it in
+`requires.platform`. The messages below open apps and files as before.
+
+Code with no `instance` at hand — the UI components, the modules of an
+app — makes the same request with `open(request)` of the runtime's
+`lib/open-file.js`, for the window or widget whose frame it runs in (a frame
+nested in an app's page is refused). Its helpers resolve to whether the item
+opened: `openFileInEditor(path, mimeType, file?)`, `openFileWithApp(appId,
+path, mimeType?, file?)`, `revealInContentBrowser(path)` (a file selected in
+its folder, a folder itself), `openApp(appId, options?)` and
+`openConversationInChat(ref)`. They take repository paths; `openUrlOf(path)`
+makes the `jcr:///…` URL `open` takes. The built-in apps open what they open
+this way, the desktop's icons included.
+
 ## What the app and the shell tell each other
 
 Besides the instance, an app asks the shell with messages
@@ -243,9 +322,11 @@ the window that sent it.
 | `{ type: 'open-file-with-app', appId, filePath, mimeType, file? }` | opens a file in the app: a window of its own, or the open window of a singleton app | the same (`openFile`) |
 | `{ type: 'app-context', key }` | says what the window is showing, so that a notice about it is held back | [webtop-notifications.md](webtop-notifications.md) |
 
-The built-in apps send the first two through `lib/open-file.ts` (`openApp`,
-`openFileWithApp`, `openFileInEditor`, `revealInContentBrowser`), which also
-holds the ids of the Content Browser and of Chat.
+Both end where `instance.open` does: a singleton app already open is given
+the options, and `open-file-with-app` opens the app named without looking
+the file up. The built-in apps no longer send them: they use
+`lib/open-file.ts` (above), which also holds the ids of the Content Browser
+and of Chat.
 
 The shell tells the app, as messages from `window.parent` (an app checks
 `event.source === window.parent`):
@@ -303,7 +384,8 @@ desktop handlers ([desktop-apps.md](desktop-apps.md)).
 ## Related code
 
 - `webtop/src/webtop/components/wt-window.html`, `wt-window.ts` — the window: the frame and its `allow`, launching, size, the drag region
-- `webtop/src/webtop/services/webtop-service.ts` — `ApplicationInstance`
+- `webtop/src/webtop/services/webtop-service.ts` — `ApplicationInstance`, `open`
+- `webtop/src/webtop/lib/open-request.ts` — what `open` is asked and how the shell reads it: the URL of `path`, the apps for a type; `index.ts` `openRequest` does the opening
 - `webtop/rollup.config.js`, `webtop/scripts/runtime-modules.mjs` — the runtime and `boot.js`; what an app build leaves as imports
 - `webtop/src/webtop/lib/frame-drag.ts` — `window-drag-region`
 - `webtop/src/webtop/index.ts` — the messages the shell takes, the singleton rule, where a window is placed

@@ -686,16 +686,16 @@ const App = {
 		onThreadPosted() {
 			if (this.currentFileId && !this.isFollowingFile) this.loadThreads();
 		},
-		openCurrentFile() {
+		async openCurrentFile() {
 			const f = this.currentFile as ChatFile | null;
 			if (!f) return;
-			if (f.isCollection || !openFileInEditor(f.path, f.mimeType)) {
-				revealInContentBrowser(f.path, f.isCollection);
+			if (f.isCollection || !(await openFileInEditor(f.path, f.mimeType))) {
+				await revealInContentBrowser(f.path);
 			}
 		},
 		revealCurrentFile() {
 			const f = this.currentFile as ChatFile | null;
-			if (f) revealInContentBrowser(f.path, f.isCollection);
+			if (f) revealInContentBrowser(f.path);
 		},
 		/** Adds the open file's conversation to the sidebar, or takes it out. */
 		async toggleFollowFile() {

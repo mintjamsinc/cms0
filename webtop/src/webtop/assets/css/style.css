@@ -1751,6 +1751,47 @@ body {
 	border-color: var(--primary-color);
 }
 
+/* The list to pick the app that opens a file (instance.open with choose):
+   placed over the window that asked, which stays in sight behind it. */
+.open-chooser-overlay {
+	backdrop-filter: none;
+	background-color: rgb(0 0 0 / 0.2);
+}
+
+.open-chooser.dialog-frame {
+	width: calc(100% - 2rem);
+	max-width: 24rem;
+	max-height: calc(100% - 2rem);
+}
+
+.open-chooser-desc {
+	overflow-wrap: anywhere;
+}
+
+.open-chooser-list:focus-visible {
+	outline: none;
+}
+
+.open-chooser-list:focus-visible .open-chooser-item.selected {
+	box-shadow: 0 0 0 2px var(--focus-ring-color, var(--primary-color));
+}
+
+.open-chooser-item {
+	display: flex;
+	align-items: center;
+	gap: 0.625rem;
+	min-width: 0;
+}
+
+.open-chooser-icon {
+	flex: 0 0 auto;
+	width: 1.75rem;
+	height: 1.75rem;
+	border-radius: 0.375rem;
+	font-size: 1.5rem;
+	line-height: 1;
+}
+
 .session-restoring {
 	color: #fff;
 	font-size: 1.1rem;

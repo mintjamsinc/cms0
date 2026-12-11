@@ -7,7 +7,7 @@
 format: cms-package
 formatVersion: 1
 id: jp.mintjams.mail
-version: 1.2.0
+version: 1.3.0
 title: Mail
 description: Reads the mail of your IMAP accounts in the Webtop, all accounts together or one at a time, and writes and sends mail through each account's outgoing server. The server downloads the mail in the background.
 vendor:
@@ -23,6 +23,7 @@ locales:
     title: メール
     description: IMAP アカウントのメールを Webtop で読み書きします。すべてのアカウントをまとめて、または 1 つずつ表示でき、送信は各アカウントの送信サーバーから行います。メールはサーバーがバックグラウンドで取り込みます。
 requires:
-  # The app runs on the Webtop runtime, which comes with this platform
-  # release.
-  platform: ">=0.8.0"
+  # The app runs on the Webtop runtime, which comes with the platform; 1.3.0
+  # opens an attachment with the runtime's open request (lib/open-file),
+  # which the runtime serves from 0.9.0.
+  platform: ">=0.9.0"

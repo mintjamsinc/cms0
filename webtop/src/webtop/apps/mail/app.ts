@@ -33,7 +33,7 @@ import {
 	translate,
 } from "../../composables/use-localization.js";
 import { SWATCH_COLORS, SWATCH_COLOR_MAP } from "../../lib/color-palette.js";
-import { findEditorForMimeType, openFileWithApp } from "../../lib/open-file.js";
+import { open as openInShell } from "../../lib/open-file.js";
 import { endSaveDrag, startSaveDrag } from "../../lib/drag-save.js";
 import {
 	MailApi,
@@ -1138,20 +1138,19 @@ const App = {
 		 * text) and downloads the rest. The attachment is a MIME part of the
 		 * stored message, not a node, so it is named by its URL.
 		 */
-		openAttachment(a: { index: number; name: string; mimeType: string }) {
+		async openAttachment(a: { index: number; name: string; mimeType: string }) {
 			if (!this.current) return;
-			const editor = findEditorForMimeType(a.mimeType);
-			if (editor && editor.fileHandles) {
-				openFileWithApp(editor.id, null, a.mimeType, {
-					kind: 'url',
-					url: new URL(attachmentUrl(this.current.id, { index: a.index, inline: true }), window.location.href).toString(),
-					name: a.name,
-					mimeType: a.mimeType,
-					readOnly: true,
-				});
-				return;
-			}
-			window.open(attachmentUrl(this.current.id, { index: a.index, inline: true }), '_blank', 'noopener');
+			const url = attachmentUrl(this.current.id, { index: a.index, inline: true });
+			const result = await openInShell({
+				path: new URL(url, window.location.href).toString(),
+				name: a.name,
+				mimeType: a.mimeType,
+			}).catch((error) => {
+				console.warn('[mail] The attachment was not opened in an app:', error);
+				return null;
+			});
+			if (result?.opened) return;
+			window.open(url, '_blank', 'noopener');
 		},
 
 		// =====================================================================

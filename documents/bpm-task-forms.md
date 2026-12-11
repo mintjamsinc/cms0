@@ -166,19 +166,19 @@ await host.openFile('/content/orders/4711/invoice.pdf');
 ```
 
 Both parts of the resolution are optional and filled in when omitted: the MIME
-type from the node itself, the app from the editor registered for that type
-(`text/*` wildcards included, matching Content Browser). Pass `opts.appId` to
-force a specific editor, or `opts.mimeType` to skip the node lookup when the
-form already knows it.
+type from the node itself, the app from the editors registered for that type,
+as Content Browser picks it (an exact type before a `text/*` wildcard). Pass
+`opts.appId` to force a specific editor, or `opts.mimeType` to use that type
+instead of the node's.
 
-The target app receives `{ path, mimeType }` as its `appLaunch` options.
+The target app receives `{ path, mimeType }` as its `appLaunch` options. The
+form's window makes the request, as `instance.open` does (see
+[webtop-app-windows.md](webtop-app-windows.md)): a singleton app already
+running is brought to the front and given the file, as with `openApp()`.
 
-Async only because of those lookups — it resolves once the request has been
-handed to the shell, not when the app is up. Throws on an empty path, a node
-that does not exist, an unknown `appId`, or no editor for the content type.
-
-> Unlike `openApp()`, this path always opens a **new** window; the shell does
-> not apply the singleton rule to `open-file-with-app`.
+It resolves once the window is opened, not when the app is up. Throws on an
+empty path, a node that does not exist (or that the user cannot read), an
+unknown `appId`, or no editor for the content type.
 
 ## Watching a node
 

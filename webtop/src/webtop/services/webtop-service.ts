@@ -1,5 +1,38 @@
 import { WebtopContext } from '../global.js';
 import type { WebtopAPI } from './webtop-api.js';
+import { parseOpenPath, type OpenRequest, type OpenResult } from '../lib/open-request.js';
+
+export type { OpenRequest, OpenResult } from '../lib/open-request.js';
+
+/**
+ * Asks the shell to open an app or a file (`instance.open`, `widget.open`):
+ * the request goes to the shell as a CustomEvent on its document, and the
+ * shell's answer settles the Promise. A request that names nothing, or a
+ * `path` that is not a URL the shell knows, is a mistake of the app and
+ * rejects with a TypeError before it reaches the shell.
+ */
+function requestOpen(request: OpenRequest, source: { kind: 'window' | 'widget'; id: string }): Promise<OpenResult> {
+	if (!request || typeof request !== 'object') {
+		return Promise.reject(new TypeError('open: the request must be an object.'));
+	}
+	if (!request.appId && !request.path) {
+		return Promise.reject(new TypeError('open: give appId or path.'));
+	}
+	let copy: OpenRequest;
+	try {
+		if (request.path) parseOpenPath(request.path);
+		// A copy made in the shell's realm: the launch options reach another
+		// app's window and must outlive the window that asked.
+		copy = structuredClone(request);
+	} catch (error) {
+		return Promise.reject(error instanceof TypeError ? error : new TypeError(`open: ${(error as Error)?.message || error}`));
+	}
+	return new Promise((resolve, reject) => {
+		document.dispatchEvent(new CustomEvent('webtop-open', {
+			detail: { request: copy, source, resolve, reject },
+		}));
+	});
+}
 
 // A desktop widget declared in app.yml (`extensions.widgets`): a page of the
 // app the shell places on the desktop outside any window. See WidgetInstance.
@@ -457,6 +490,19 @@ export class ApplicationInstance {
 	}
 
 	/**
+	 * Opens an app, or a file or folder in an app. With `appId`, that app;
+	 * without, the shell picks the app for the type (or, with `choose`, the
+	 * user picks it from a list centred on this window). `path` is a URL:
+	 * `jcr:///…` (this workspace), `cloud://…`, `https://…`. A folder opens in
+	 * the Content Browser. Resolves to `{ opened: true, appId }`, or to
+	 * `{ opened: false, reason }` (`no-app`, `cancelled`, `not-found`,
+	 * `unknown-app`).
+	 */
+	open(request: OpenRequest): Promise<OpenResult> {
+		return requestOpen(request, { kind: 'window', id: this.#id });
+	}
+
+	/**
 	 * Place one of this app's widgets on the desktop (e.g. a "Put on desktop"
 	 * button). Resolves to the placement id, or null when the widget is not
 	 * declared or the desktop is full. A widget that is not `multiple` and is
@@ -610,6 +656,11 @@ export class WidgetInstance {
 	/** Open the app's window (a singleton app's running window is brought to the front). */
 	openApp(options?: Record<string, unknown>): void {
 		window.postMessage({ type: 'open-app', appId: this.#app.id, options }, window.location.origin);
+	}
+
+	/** Opens an app, or a file or folder in an app, as `ApplicationInstance.open` does; a list to choose from is centred on the widget. */
+	open(request: OpenRequest): Promise<OpenResult> {
+		return requestOpen(request, { kind: 'widget', id: this.#id });
 	}
 
 	/** Ask the shell to take this placement off the desktop; the beforeRemove callback is consulted first. */

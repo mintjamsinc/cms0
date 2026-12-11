@@ -248,16 +248,17 @@ export interface ChatCardBridge {
 	subscribe(listener: CardListener): () => void;
 	/** Fits the frame to the page again. */
 	resize(): void;
-	/** Opens a file of the repository in its editor; false when none takes it. */
-	openFile(path: string, mimeType?: string | null): boolean;
+	/** Opens a file of the repository in its editor; resolves to false when none takes it. */
+	openFile(path: string, mimeType?: string | null): Promise<boolean>;
 	/** Opens a conversation in the Chat app. */
-	openConversation(ref: { channelId?: string; fileId?: string }): boolean;
+	openConversation(ref: { channelId?: string; fileId?: string }): Promise<boolean>;
 	/**
 	 * Launches an app of the Webtop by the name of its folder (apps/<name>)
 	 * with launch options: how a card leads into the app that posted it, as
-	 * a game's invitation opens the game. False when there is no such app.
+	 * a game's invitation opens the game. Resolves to false when there is no
+	 * such app.
 	 */
-	openApp(app: string, options?: Record<string, unknown>): boolean;
+	openApp(app: string, options?: Record<string, unknown>): Promise<boolean>;
 }
 
 interface CardSlot {
@@ -1451,9 +1452,9 @@ defineComponent('wt-chat-thread', {
 			return `${new URL('../chat/attachment.groovy', document.baseURI).pathname}?${params.toString()}`;
 		},
 		/** Opens the attachment in its editor; one no editor takes is downloaded. */
-		openAttachment(this: any, a: ChatAttachment) {
+		async openAttachment(this: any, a: ChatAttachment) {
 			// An editor opens a file by its path, which only a channel's attachment has for the reader.
-			if (!this.info?.fileId && openFileInEditor(a.path, a.mimeType)) return;
+			if (!this.info?.fileId && await openFileInEditor(a.path, a.mimeType)) return;
 			const link = document.createElement('a');
 			link.href = this.fileUrl(a, true);
 			link.download = a.name;
@@ -1467,14 +1468,14 @@ defineComponent('wt-chat-thread', {
 			return index > 0 ? path.substring(0, index) : '/';
 		},
 		/** Opens what is linked, where it lies: a link is never a copy. */
-		openLink(this: any, l: ChatLink) {
+		async openLink(this: any, l: ChatLink) {
 			if (!l.accessible || !l.path) return;
-			if (l.isCollection || !openFileInEditor(l.path, l.mimeType)) {
-				revealInContentBrowser(l.path, !!l.isCollection);
+			if (l.isCollection || !(await openFileInEditor(l.path, l.mimeType))) {
+				await revealInContentBrowser(l.path);
 			}
 		},
 		revealLink(this: any, l: ChatLink) {
-			if (l.accessible && l.path) revealInContentBrowser(l.path, !!l.isCollection);
+			if (l.accessible && l.path) revealInContentBrowser(l.path);
 		},
 
 		// =====================================================================
@@ -1559,15 +1560,15 @@ defineComponent('wt-chat-thread', {
 					return () => { listeners.delete(listener); };
 				},
 				resize(): void { vm.fitCard(frame); },
-				openFile(path: string, mimeType?: string | null): boolean {
+				openFile(path: string, mimeType?: string | null): Promise<boolean> {
 					return openFileInEditor(String(path || ''), mimeType ?? null);
 				},
-				openConversation(ref: { channelId?: string; fileId?: string }): boolean {
+				openConversation(ref: { channelId?: string; fileId?: string }): Promise<boolean> {
 					return openConversationInChat(toPlainData(ref || {}));
 				},
-				openApp(app: string, options?: Record<string, unknown>): boolean {
+				openApp(app: string, options?: Record<string, unknown>): Promise<boolean> {
 					const appId = appIdOf(String(app || ''));
-					return !!appId && openApp(appId, toPlainData(options || {}));
+					return appId ? openApp(appId, toPlainData(options || {})) : Promise.resolve(false);
 				},
 			};
 		},
