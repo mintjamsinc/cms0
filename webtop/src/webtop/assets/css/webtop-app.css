@@ -108,6 +108,7 @@ html {
 		--island-rim-color: rgb(255 255 255 / 1);
 		--island-border-color: rgb(26 27 31 / 0.05);
 		--island-shadow: 0 0 0 1px rgb(26 27 31 / 0.04), 0 18px 40px -24px rgb(26 27 31 / 0.35);
+		--island-shadow-shallow: 0 0 0 1px rgb(26 27 31 / 0.04), 0 12px 20px -24px rgb(26 27 31 / 0.35);
 		--list-header-bg: rgb(241 240 245 / 1);
 		--list-header-color: var(--text-soft-color);
 		--section-header-bg: var(--list-header-bg);
@@ -172,6 +173,7 @@ html {
 		--island-rim-color: rgb(255 255 255 / 0.12);
 		--island-border-color: rgb(241 240 245 / 0.1);
 		--island-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05), 0 18px 40px -24px rgb(0 0 0 / 0.7);
+		--island-shadow-shallow: inset 0 1px 0 rgb(255 255 255 / 0.05), 0 12px 20px -24px rgb(0 0 0 / 0.7);
 		--list-header-bg: rgb(47 48 52 / 1);
 		--list-header-color: var(--text-soft-color);
 		--section-header-bg: var(--list-header-bg);
@@ -468,6 +470,10 @@ html {
 		box-shadow: var(--island-shadow);
 		padding: 1rem;
 		overflow: hidden;
+
+		&.shallow {
+			box-shadow: var(--island-shadow-shallow);
+		}
 	}
 
 	/* ------------------------------------------------------------------------

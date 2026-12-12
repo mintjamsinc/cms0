@@ -1,0 +1,35 @@
+<template id="wt-combobox">
+	<div class="wt-combobox" :class="{ disabled: disabled }" @unmount="onUnmount">
+		<button v-if="!editing" type="button" class="wt-select-trigger" ref="trigger" :disabled="disabled"
+			@click="startEdit">
+			<span class="wt-select-value" :class="{ placeholder: !hasValue }">{{ displayLabel }}</span>
+			<i class="bi bi-search wt-select-chevron"></i>
+		</button>
+		<div v-if="editing" class="input-group" :class="{ invalid: invalid }" ref="group">
+			<input type="text" class="wt" ref="input" :value="text" :placeholder="placeholder"
+				autocomplete="off" @input="onInput($event.target.value)" @change.stop
+				@keydown="onKeydown($event)" @focusout="onFocusout">
+			<div class="input-group-actions">
+				<wt-spinner v-if="loading" size="sm"></wt-spinner>
+				<button type="button" class="input-group-btn" :disabled="!canConfirm" :title="confirmTitle"
+					@click="confirm">
+					<i class="bi bi-check-lg"></i>
+				</button>
+				<button type="button" class="input-group-btn" :title="cancelTitle" @click="cancel">
+					<i class="bi bi-x-lg"></i>
+				</button>
+			</div>
+		</div>
+		<div v-if="editing && inlineOpen" class="wt-select-menu">
+			<button v-for="(row, index) of rows" :key="index" type="button" class="wt-select-item"
+				:class="{ highlighted: row.highlighted }" :disabled="row.disabled"
+				@mousedown.prevent @click.stop="pick(index)">
+				<i v-if="row.icon" :class="row.icon"></i>
+				<span class="wt-autocomplete-label">
+					<span class="text-truncate">{{ row.label }}</span>
+					<span v-if="row.description" class="wt-autocomplete-description text-truncate">{{ row.description }}</span>
+				</span>
+			</button>
+		</div>
+	</div>
+</template>

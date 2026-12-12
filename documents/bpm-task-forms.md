@@ -30,6 +30,7 @@ refuse to run against a host older than it expects.
 | 3 | Adds app launch: `listApps()`, `openApp()`, `openFile()`. Purely additive; every version 2 form keeps working. |
 | 4 | Adds `watchNode(path, listener, deep?)`. Additive as well. |
 | 5 | Adds `startSaveDrag(event, items, options?)` and `endSaveDrag()`. Additive as well. |
+| 6 | Adds `popupAdapter`: the menus of `wt-select`, `wt-autocomplete` and `wt-combobox` are drawn by the shell, over the window. Additive as well. With platform 0.10.0. |
 
 ```js
 if (!host || host.version < 3) throw new Error('Tasks host is too old for this form');
@@ -40,6 +41,7 @@ if (!host || host.version < 3) throw new Error('Tasks host is too old for this f
 | Group | Members |
 |-------|---------|
 | Environment | `workspace`, `webtopBaseUrl` |
+| Popups | `popupAdapter` |
 | GraphQL | `graphql`, `createGraphQLClient(workspace)`, `bpm`, `cms`, `idp` |
 | Context | `context`, `theme`, `localization`, `currentUser`, `commentsEnabled`, `subscribe(listener)` |
 | Readiness | `notifyReady()`, `activate()` |
@@ -106,6 +108,47 @@ task a form is open for is completed elsewhere (another app, another person)
 it leaves the list and its form is closed; when it is still there but was
 reassigned or changed, the form gets a `context` announcement with the new
 assignee and revision instead.
+
+## Dropdowns that leave the frame
+
+A form is a document in a frame, and a menu the form draws itself ends at the
+frame's edge: a dropdown near the bottom of the form is cut off. From host
+version 6 the menus of the wt-* components are drawn by the shell instead, as
+they are in an app, over the window and anything else on the screen.
+
+`host.popupAdapter` is the adapter those components open their menus with.
+The form bundle takes it by itself:
+
+```js
+const { VDOM, initUi } = await import(new URL('ui/wt-ui.esm.js', host.webtopBaseUrl).href);
+await initUi();                       // the host's popup adapter, when it has one
+```
+
+so a form written for an older host gets the shell's menus without a change,
+and the same form on an older host (below 6) draws them inline as before.
+`initUi({ popupAdapter: undefined })` keeps them inline on purpose - needed
+only for a `wt-select` that draws its options with the `option` slot, which
+the shell's menu does not show.
+
+| Component | For |
+|-----------|-----|
+| `<wt-select v-model :items>` | One of a short list: `[{ value, label, disabled? }]`. |
+| `<wt-autocomplete :search @pick>` | A text input whose matches open as the user types; choosing one is the answer. |
+| `<wt-combobox v-model :search>` | A value that is clicked to change it: the field becomes an input with matches under it, a check button that takes the new value and an × that leaves the old - the MIME type of the Inspector. With `strict` only one of the matches may be taken; without it any text. `allow-empty` lets an empty input be taken as `''`; `label` is what the field shows for the value. See `webtop/src/webtop/ui/wt-combobox.ts`. |
+
+```html
+<wt-combobox v-model="zone" :label="zoneLabel" :search="findZones" :delay="0"
+    strict allow-empty :placeholder="defaultZoneLabel"
+    @change="applyZone($event.detail)"></wt-combobox>
+```
+
+`search(keyword)` answers `[{ value, label, description?, icon? }]`, at once
+or as a promise; it is called with `''` when the field is opened, for the
+first choices. A match that is clicked only fills the input: the value
+changes when the check button or Enter confirms it.
+
+A menu the form left open is closed when the form goes away. While a menu is
+open, a click outside it closes it first, as with every menu of the shell.
 
 ## App launch
 

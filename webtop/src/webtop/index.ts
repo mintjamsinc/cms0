@@ -80,6 +80,32 @@ export {
 // Kept at module scope because ichigo.js treats every methods-entry as a
 // function (a null-valued field in methods triggers a binding warning).
 let popupIframeEscHandler: ((e: KeyboardEvent) => void) | null = null;
+// The documents the handler is on, to take it off the same ones.
+let popupIframeEscDocuments: Document[] = [];
+
+/**
+ * The documents of the app windows and of the frames inside them (a BPMN
+ * form in the Tasks app), as far as they are same-origin: a cross-origin
+ * frame's document cannot be read and is left out.
+ */
+function appFrameDocuments(): Document[] {
+	const found: Document[] = [];
+	const collect = (iframe: HTMLIFrameElement) => {
+		let doc: Document | null = null;
+		try {
+			doc = iframe.contentDocument;
+		} catch { /* cross-origin */ }
+		if (!doc || found.includes(doc)) return;
+		found.push(doc);
+		for (const inner of Array.from(doc.querySelectorAll('iframe'))) {
+			collect(inner as HTMLIFrameElement);
+		}
+	};
+	for (const iframe of Array.from(document.querySelectorAll('iframe[data-app-id]'))) {
+		collect(iframe as HTMLIFrameElement);
+	}
+	return found;
+}
 
 // How long a toast stays, and how many stack at the corner at once.
 const TOAST_MS = 8000;
@@ -1524,6 +1550,8 @@ const WtDesktop = {
 		// ----------------------------------------------------------------
 		_attachPopupEscListeners() {
 			const vm = this;
+			// A popup opened over another: the handler of the one before.
+			(vm as any)._detachPopupEscListeners();
 			popupIframeEscHandler = (e: KeyboardEvent) => {
 				if (e.key === 'Escape' && vm.popup.visible) {
 					e.preventDefault();
@@ -1531,21 +1559,23 @@ const WtDesktop = {
 					vm.dismissPopup(null);
 				}
 			};
-			// Same-origin iframes only — we deliberately don't attach
-			// to cross-origin iframes (would throw on contentDocument access).
-			for (const iframe of Array.from(document.querySelectorAll('iframe[data-app-id]')) as HTMLIFrameElement[]) {
+			// The originating element keeps the focus inside its own
+			// document, which may be a frame inside the app window.
+			popupIframeEscDocuments = appFrameDocuments();
+			for (const doc of popupIframeEscDocuments) {
 				try {
-					iframe.contentDocument?.addEventListener('keydown', popupIframeEscHandler, true);
-				} catch { /* cross-origin — ignore */ }
+					doc.addEventListener('keydown', popupIframeEscHandler, true);
+				} catch { /* gone */ }
 			}
 		},
 		_detachPopupEscListeners() {
 			if (!popupIframeEscHandler) return;
-			for (const iframe of Array.from(document.querySelectorAll('iframe[data-app-id]')) as HTMLIFrameElement[]) {
+			for (const doc of popupIframeEscDocuments) {
 				try {
-					iframe.contentDocument?.removeEventListener('keydown', popupIframeEscHandler, true);
-				} catch { /* ignore */ }
+					doc.removeEventListener('keydown', popupIframeEscHandler, true);
+				} catch { /* gone */ }
 			}
+			popupIframeEscDocuments = [];
 			popupIframeEscHandler = null;
 		},
 		showPopup(payload: any) {

@@ -13,11 +13,15 @@
 //
 // initUi() here additionally injects the matching stylesheet (wt-ui.css,
 // deployed next to this bundle) and fetches the component templates relative
-// to import.meta.url.
+// to import.meta.url. It also takes the Tasks form host's popup adapter
+// (host.popupAdapter, form host version 6), so the menus of wt-select,
+// wt-autocomplete and wt-combobox are drawn by the shell, over the window,
+// rather than inside the form's frame. Without one (an older host, a page
+// outside Tasks) the menus are inline, as before.
 
 import { BUILD_VERSION } from '../utils/build-version.js';
 import { initUi as initUiCore } from './index.js';
-import type { UiInitOptions } from './ui-config.js';
+import type { UiInitOptions, UiPopupAdapter } from './ui-config.js';
 
 export { VDOM, defineComponent } from '@mintjamsinc/ichigojs';
 export { getUiOptions } from './ui-config.js';
@@ -52,6 +56,17 @@ function injectCss(base: URL): Promise<void> {
 	return cssReady;
 }
 
+/** The popup adapter of the Tasks form host this page is shown in, if any. */
+function hostPopupAdapter(): UiPopupAdapter | undefined {
+	try {
+		const host = (window.parent as unknown as { TasksFormHost?: { popupAdapter?: UiPopupAdapter | null } }).TasksFormHost;
+		return (window.parent !== window && host?.popupAdapter) || undefined;
+	} catch {
+		// A parent of another origin.
+		return undefined;
+	}
+}
+
 /**
  * Standalone variant of initUi(): injects wt-ui.css and loads the component
  * templates from the bundle's own directory. Idempotent, same as the core.
@@ -64,11 +79,18 @@ function injectCss(base: URL): Promise<void> {
  * declares [v-cloak] in its own inline <style>: the cloak has to apply on the
  * very first paint, when the <link> is still in flight and the uncompiled
  * mustaches would otherwise be on screen.
+ *
+ * The popup adapter is the form host's unless the options name one;
+ * `popupAdapter: undefined` keeps the menus inline.
  */
 export async function initUi(options: UiInitOptions = {}): Promise<void> {
 	const base = new URL('./', import.meta.url);
 	await Promise.all([
 		injectCss(base),
-		initUiCore({ baseUrl: base, ...options }),
+		initUiCore({
+			baseUrl: base,
+			...('popupAdapter' in options ? {} : { popupAdapter: hostPopupAdapter() }),
+			...options,
+		}),
 	]);
 }

@@ -405,6 +405,39 @@
 	}
 
 	/* ------------------------------------------------------------------------
+	 * <wt-combobox> — a value clicked to change it. At rest it is the
+	 * .wt-select-trigger, so it stands in a form like any other field; while
+	 * it is changed it is the shared .input-group with its two buttons. The
+	 * dropdown is the shell popup; the inline fallback borrows the
+	 * .wt-select-menu look and the rows of wt-autocomplete.
+	 * ---------------------------------------------------------------------- */
+	wt-combobox {
+		display: block;
+		min-width: 0;
+	}
+	.wt-combobox {
+		position: relative;
+	}
+	.wt-combobox .input-group > input.wt {
+		width: 100%;
+	}
+	.wt-combobox .input-group.invalid {
+		border-color: var(--danger-color);
+		box-shadow: 0 0 0 2px var(--danger-input-border-color);
+	}
+	.wt-combobox .wt-select-trigger:focus-visible {
+		border-color: var(--input-focus-border-color);
+		box-shadow: 0 0 0 2px var(--input-focus-ring-color);
+	}
+	.wt-combobox .wt-select-item.highlighted {
+		background-color: var(--btn-icon-hover-bg);
+	}
+	.wt-combobox.disabled {
+		opacity: 0.5;
+		pointer-events: none;
+	}
+
+	/* ------------------------------------------------------------------------
 	 * <wt-dialog> — modal dialog (frame/overlay visuals come from the shared
 	 * .dialog-* classes; the size classes replace inline max-width styles)
 	 * ---------------------------------------------------------------------- */

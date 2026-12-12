@@ -23,7 +23,7 @@
  */
 
 import { initUi } from "../../ui/index.js";
-import { createShellPopupAdapter } from "../../ui/shell-popup-adapter.js";
+import { createShellPopupAdapter, createFramePopupAdapter, type FramePopupAdapter } from "../../ui/shell-popup-adapter.js";
 import { ApplicationInstance, type Application } from "../../services/webtop-service.js";
 import { open as openInShell, openApp as openAppById, openUrlOf } from "../../lib/open-file.js";
 import { BpmServiceGraphQL } from "../../services/bpm-service-graphql.js";
@@ -395,6 +395,9 @@ export const App = {
 			// each an unwatch function. Raw for the same reason, and ended
 			// with the listeners when the form goes.
 			formWatches: null as Set<() => void> | null,
+			// The popup adapter handed to forms (host.popupAdapter): the
+			// shell's popups, opened from inside the form frame.
+			formPopups: null as FramePopupAdapter | null,
 
 			// Mirrors document.documentElement.dataset.theme. Forms read it off
 			// the bridge to paint with the right palette on their first render;
@@ -1366,6 +1369,8 @@ export const App = {
 			// just subscribed.
 			this.formListeners?.clear();
 			this.endFormWatches();
+			// A menu the outgoing form left open over the window.
+			this.formPopups?.closeAll();
 			// A save drag the outgoing form left on the top window.
 			endSaveDrag();
 		},
@@ -1717,6 +1722,10 @@ export const App = {
 			// bridge object itself never enters reactive data, so it needs none.
 			this.formListeners = this.$markRaw(new Set<FormEventListener>());
 			this.formWatches = this.$markRaw(new Set<() => void>());
+			// markRaw as well: the adapter holds the shell's popup handles and
+			// the form's callbacks.
+			this.formPopups = this.$markRaw(createFramePopupAdapter(this.instance,
+				() => document.querySelector('iframe.form-frame')));
 			(window as unknown as { TasksFormHost?: unknown }).TasksFormHost = this.buildFormHost();
 		},
 
@@ -1724,6 +1733,7 @@ export const App = {
 			this.cancelFormReadyWatchdog();
 			this.formListeners?.clear();
 			this.endFormWatches();
+			this.formPopups?.closeAll();
 			delete (window as unknown as { TasksFormHost?: unknown }).TasksFormHost;
 		},
 
@@ -1741,7 +1751,8 @@ export const App = {
 				//     Purely additive — every version 2 form keeps working.
 				// 4 — adds watchNode(). Additive as well.
 				// 5 — adds startSaveDrag() / endSaveDrag(). Additive as well.
-				version: 5,
+				// 6 — adds popupAdapter. Additive as well.
+				version: 6,
 
 				// ----- Environment -----
 
@@ -1752,6 +1763,21 @@ export const App = {
 				// Forms join it to load webtop's stylesheets, fonts and icons —
 				// the whole point of dropping the iframe sandbox.
 				get webtopBaseUrl(): string { return new URL('../../', window.location.href).href; },
+
+				// ----- Popups -----
+
+				// The popup adapter of the wt-* components (wt-select,
+				// wt-autocomplete, wt-combobox): with it their menus are drawn
+				// by the shell, over the window, instead of inside the form
+				// frame, which cuts them off at its edge. The wt-ui.esm.js
+				// bundle's initUi() takes it by itself; a form that sets the
+				// components up another way passes it on:
+				//
+				//   await initUi({ popupAdapter: host.popupAdapter });
+				//
+				// A popup the form leaves open is closed when the form goes
+				// away. Null before the shell handed over the app instance.
+				get popupAdapter(): FramePopupAdapter | null { return vm.formPopups; },
 
 				// ----- GraphQL -----
 

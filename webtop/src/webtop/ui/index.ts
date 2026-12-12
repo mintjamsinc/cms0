@@ -26,6 +26,7 @@ export type {
 	UiSuggestionPopupRequest,
 } from './ui-config.js';
 export type { WtAutocompleteItem } from './wt-autocomplete.js';
+export type { WtComboboxItem } from './wt-combobox.js';
 export type { WtToastMessage } from './wt-toast.js';
 
 // Component registrations (side effects). Each module calls defineComponent
@@ -40,6 +41,7 @@ import './wt-checkbox.js';
 import './wt-search-box.js';
 import './wt-select.js';
 import './wt-autocomplete.js';
+import './wt-combobox.js';
 import './wt-dialog.js';
 import './wt-tabs.js';
 import './wt-section.js';
@@ -70,6 +72,7 @@ const COMPONENT_TAGS = [
 	'wt-search-box',
 	'wt-select',
 	'wt-autocomplete',
+	'wt-combobox',
 	'wt-dialog',
 	'wt-tabs',
 	'wt-section',

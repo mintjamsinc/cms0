@@ -183,12 +183,23 @@ class MailSync {
 			state.lastSuccess = System.currentTimeMillis();
 			state.remove('lastError');
 		} catch (Throwable ex) {
-			log?.warn("Mail synchronization failed for ${accounts.userId}/${account.id}: ${ex.message}".toString(), ex);
+			String error = describeError(ex);
+			if (ex instanceof org.mintjams.script.ConsentRequiredException) {
+				// Waiting for the user to link or allow again, which the app tells
+				// them: one line when it starts, nothing on every pass after it.
+				if (state.lastError != error) {
+					log?.info("Mail synchronization of ${accounts.userId}/${account.id} waits for the user: ${ex.message}".toString());
+				} else {
+					log?.debug("Mail synchronization of ${accounts.userId}/${account.id} still waits for the user: ${ex.message}".toString());
+				}
+			} else {
+				log?.warn("Mail synchronization failed for ${accounts.userId}/${account.id}: ${ex.message}".toString(), ex);
+			}
 			try {
 				session.rollback();
 			} catch (Throwable ignore) {}
 			state.status = 'error';
-			state.lastError = describeError(ex);
+			state.lastError = error;
 			more = false;
 		} finally {
 			state.lastRun = System.currentTimeMillis();

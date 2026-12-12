@@ -10,7 +10,7 @@
 format: cms-package
 formatVersion: 1
 id: jp.mintjams.tasks
-version: 1.1.0
+version: 1.2.0
 title: Tasks
 description: Starts business processes and brings you the tasks assigned to you, each with its form. The history shows who did what and when, also after a process has ended.
 vendor:
@@ -26,7 +26,8 @@ locales:
     title: タスク
     description: 業務のプロセスを開始し、自分に割り当てられたタスクをフォームで処理するアプリです。終わったプロセスも、誰がいつ何をしたかを履歴で確認できます。
 requires:
-  # The app runs on the Webtop runtime, which comes with the platform; 1.1.0
-  # opens apps and files from a form with the runtime's open request
-  # (lib/open-file), which the runtime serves from 0.9.0.
-  platform: ">=0.9.0"
+  # The app runs on the Webtop runtime, which comes with the platform; 1.2.0
+  # hands a form the shell's popups (form host version 6) with the runtime's
+  # frame popup adapter (ui/shell-popup-adapter), which the runtime serves
+  # from 0.10.0.
+  platform: ">=0.10.0"
