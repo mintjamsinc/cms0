@@ -11,7 +11,8 @@
 	},
 	"jp.mintjams.content-browser": {
 		"1.0.0": "69b45f9d862d90eba77ea17cbad9800bc496830ea5faed8dec731796d5ac1db6",
-		"1.1.0": "0fd51ce8317fb454ac0898e5f9b759bf9651e85fe39a178a8d439ca0d68a6296"
+		"1.1.0": "0fd51ce8317fb454ac0898e5f9b759bf9651e85fe39a178a8d439ca0d68a6296",
+		"1.1.1": "3f3d51391c80afbf5e174b162c7210778b0ab4219ed9eacea1e61c446f1d27f0"
 	},
 	"jp.mintjams.dashboard": {
 		"1.0.0": "78c4bbac005d46289085c1c3f9c48324caff0f4e10b1a6a52990c026fd093980"
