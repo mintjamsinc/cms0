@@ -241,7 +241,15 @@ public class Activator implements BundleActivator {
 		return l;
 	}
 
-	public Principal getPrincipal(String name) throws PrincipalNotFoundException {
+	/**
+	 * The principal a name stands for, from the first principal provider that
+	 * resolves it. {@link PrincipalNotFoundException} only when every provider
+	 * could look and none knows the name; when one of them could not look (its
+	 * store cannot be read at the moment) and no other resolved the name, that
+	 * is {@link PrincipalUnavailableException}: a sign-in refused because the
+	 * store was busy must not read as "no such user".
+	 */
+	public Principal getPrincipal(String name) throws PrincipalNotFoundException, PrincipalUnavailableException {
 		if (name.equals(GuestPrincipal.NAME)) {
 			return new GuestPrincipal();
 		}
@@ -249,17 +257,30 @@ public class Activator implements BundleActivator {
 			return new EveryonePrincipal();
 		}
 
+		Throwable failure = null;
 		for (PrincipalProvider principalProvider : getPrincipalProviders()) {
 			try {
 				return principalProvider.getPrincipal(name);
 			} catch (PrincipalNotFoundException | UnsupportedOperationException ignore) {
 				// ignore
 			} catch (Throwable ex) {
-				getLogger(Activator.class).warn("An error occurred while retrieving the user principal: " + name, ex);
+				if (failure == null) {
+					failure = ex;
+				}
 			}
 		}
 
+		if (failure != null) {
+			throw unavailable("The principal could not be looked up: " + name, failure);
+		}
 		throw new PrincipalNotFoundException(name);
+	}
+
+	private static PrincipalUnavailableException unavailable(String message, Throwable cause) {
+		if (cause instanceof PrincipalUnavailableException) {
+			return (PrincipalUnavailableException) cause;
+		}
+		return new PrincipalUnavailableException(message, cause);
 	}
 
 	/**
@@ -329,9 +350,12 @@ public class Activator implements BundleActivator {
 	/**
 	 * The groups the user is a member of, across every principal provider: the
 	 * groups each provider reports and every ancestor of them, by their
-	 * hierarchical ids, each once (see {@link PrincipalIds#expand}).
+	 * hierarchical ids, each once (see {@link PrincipalIds#expand}). A provider
+	 * that cannot read its store fails the whole answer with
+	 * {@link PrincipalUnavailableException}: the groups the others reported
+	 * are not all of them, and a deny entry naming a missing one would be lost.
 	 */
-	public Collection<GroupPrincipal> getMemberOf(Principal principal) throws PrincipalNotFoundException {
+	public Collection<GroupPrincipal> getMemberOf(Principal principal) throws PrincipalNotFoundException, PrincipalUnavailableException {
 		if (!(principal instanceof UserPrincipal)) {
 			throw new IllegalArgumentException("Principal must be a user principal: " + principal.getName());
 		}
@@ -351,7 +375,7 @@ public class Activator implements BundleActivator {
 			} catch (PrincipalNotFoundException | UnsupportedOperationException ignore) {
 				// ignore
 			} catch (Throwable ex) {
-				getLogger(Activator.class).warn("An error occurred while retrieving the memberOf: " + principal.getName(), ex);
+				throw unavailable("The groups could not be looked up: " + principal.getName(), ex);
 			}
 		}
 		List<GroupPrincipal> memberOf = new ArrayList<>();
@@ -365,9 +389,10 @@ public class Activator implements BundleActivator {
 	/**
 	 * The roles the user holds, across every principal provider: the roles each
 	 * provider reports and every ancestor of them, by their hierarchical ids,
-	 * each once (see {@link PrincipalIds#expand}).
+	 * each once (see {@link PrincipalIds#expand}). A provider that cannot read
+	 * its store fails the whole answer with {@link PrincipalUnavailableException}.
 	 */
-	public Collection<RolePrincipal> getRolesOf(Principal principal) throws PrincipalNotFoundException {
+	public Collection<RolePrincipal> getRolesOf(Principal principal) throws PrincipalNotFoundException, PrincipalUnavailableException {
 		if (!(principal instanceof UserPrincipal)) {
 			throw new IllegalArgumentException("Principal must be a user principal: " + principal.getName());
 		}
@@ -387,7 +412,7 @@ public class Activator implements BundleActivator {
 			} catch (PrincipalNotFoundException | UnsupportedOperationException ignore) {
 				// ignore
 			} catch (Throwable ex) {
-				getLogger(Activator.class).warn("An error occurred while retrieving the roles: " + principal.getName(), ex);
+				throw unavailable("The roles could not be looked up: " + principal.getName(), ex);
 			}
 		}
 		List<RolePrincipal> roles = new ArrayList<>();

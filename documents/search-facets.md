@@ -1,9 +1,11 @@
 # Search facets
 
-How a query counts its result set, and what the counts are named. The
-statistical aggregations (`sum`, `avg`, `percentile`, ...) are not covered
-here; this note is about the plain count facets and the two ways of reading
-them.
+How a query counts its result set, and what the counts are named. This note
+is about the plain count facets and the two ways of reading them; the
+statistical aggregations (`sum`, `avg`, `percentile`, ...) are in
+[search-facet-statistics.md](search-facet-statistics.md). How a statement
+writes values, types and `order by` is in
+[search-queries.md](search-queries.md).
 
 ## The clause
 

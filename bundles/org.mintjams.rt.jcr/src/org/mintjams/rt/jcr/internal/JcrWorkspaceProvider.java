@@ -56,6 +56,7 @@ import javax.jcr.RepositoryException;
 import javax.xml.namespace.QName;
 
 import org.mintjams.jcr.JcrPath;
+import org.mintjams.jcr.SessionFamily;
 import org.mintjams.jcr.search.SearchIndexRebuilder;
 import org.mintjams.jcr.security.AdminPrincipal;
 import org.mintjams.jcr.security.EveryonePrincipal;
@@ -115,6 +116,8 @@ public class JcrWorkspaceProvider implements Closeable, Adaptable {
 	private final List<JcrWorkspace> fActiveSessions = new ArrayList<>();
 	/** Sessions being opened: places taken under {@link #fActiveSessions}, not in it yet. Guarded by it. */
 	private int fOpeningSessions;
+	/** Whether a session deeper than the last depth has been reported (once per workspace). */
+	private volatile boolean fDeepSessionReported;
 
 	private JcrWorkspaceProvider(String workspaceName, JcrRepository repository) {
 		fConfig = new JcrWorkspaceProviderConfiguration(workspaceName);
@@ -989,29 +992,52 @@ public class JcrWorkspaceProvider implements Closeable, Adaptable {
 	}
 
 	/**
-	 * Opens a session. A place is taken under the lock of the active sessions
-	 * (within {@code maxSessions}, except in the system workspace); the session
-	 * is opened outside it. Opening waits for a database connection, and a
-	 * session that closes needs the lock before its connection goes back to the
-	 * pool: waiting for a connection with the lock held kept every closing
-	 * session from returning one, so that a full pool stayed full.
+	 * Opens a session. A place is taken under the lock of the active sessions;
+	 * the session is opened outside it. Opening waits for a database
+	 * connection, and a session that closes needs the lock before its
+	 * connection goes back to the pool: waiting for a connection with the lock
+	 * held kept every closing session from returning one, so that a full pool
+	 * stayed full.
+	 * <p>
+	 * The session joins the {@link SessionFamily} current on this thread and is
+	 * given its depth there. It opens only while fewer than {@code maxSessions}
+	 * less the reserve for that depth are open
+	 * ({@link JcrRepositoryConfiguration#getSessionReserve(int)}): a session
+	 * opened by work that already holds one may go nearer the limit, so work
+	 * waiting for its second session is not starved by work waiting for its
+	 * first. This holds in every workspace, the system workspace included.
 	 */
 	public JcrWorkspace createSession(UserPrincipal principal) throws LoginException {
+		SessionFamily family = SessionFamily.current();
+		int depth = family.nextDepth();
+		JcrRepositoryConfiguration configuration = fRepository.getConfiguration();
+		int limit = configuration.getMaxSessions() - configuration.getSessionReserve(depth);
+		if (depth >= JcrRepositoryConfiguration.SESSION_DEPTHS && !fDeepSessionReported) {
+			fDeepSessionReported = true;
+			Activator.getDefault().getLogger(getClass()).warn("A JCR session of the workspace '" + getWorkspaceName()
+					+ "' was opened at depth " + depth + ", by work that already holds " + depth
+					+ " sessions at once; sessions deeper than " + (JcrRepositoryConfiguration.SESSION_DEPTHS - 1)
+					+ " share the last depth's places and may wait for one another.");
+		}
+
 		synchronized (fActiveSessions) {
-			if (!getWorkspaceName().equals(SYSTEM_WORKSPACE_NAME)) {
-				long timeoutMillis = 10000;
-				long started = System.currentTimeMillis();
-				while (fActiveSessions.size() + fOpeningSessions >= fRepository.getConfiguration().getMaxSessions()) {
-					long millis = System.currentTimeMillis() - started + 1;
-					if (millis > 0) {
-						try {
-							fActiveSessions.wait(millis);
-						} catch (Throwable ignore) {
-						}
+			long timeoutMillis = 10000;
+			long deadline = System.currentTimeMillis() + timeoutMillis;
+			while (fActiveSessions.size() + fOpeningSessions >= limit) {
+				// Every close notifies, so waiting out what is left of the timeout
+				// does not delay a place that frees up.
+				long remaining = deadline - System.currentTimeMillis();
+				if (remaining > 0) {
+					try {
+						fActiveSessions.wait(remaining);
+					} catch (Throwable ignore) {
 					}
-					if (System.currentTimeMillis() >= (started + timeoutMillis)) {
-						throw new LoginTimedOutException("JCR session login timed out.");
-					}
+				}
+				if (System.currentTimeMillis() >= deadline) {
+					Activator.getDefault().getLogger(getClass()).warn("JCR session login timed out in the workspace '"
+							+ getWorkspaceName() + "': " + (fActiveSessions.size() + fOpeningSessions)
+							+ " sessions open, a session of depth " + depth + " opens below " + limit + ".");
+					throw new LoginTimedOutException("JCR session login timed out.");
 				}
 			}
 			fOpeningSessions++;
@@ -1033,6 +1059,7 @@ public class JcrWorkspaceProvider implements Closeable, Adaptable {
 				fOpeningSessions--;
 				if (opened) {
 					fActiveSessions.add(workspace);
+					workspace.joinFamily(family, depth);
 				}
 				fActiveSessions.notifyAll();
 			}
@@ -1040,9 +1067,23 @@ public class JcrWorkspaceProvider implements Closeable, Adaptable {
 		return workspace;
 	}
 
+	/**
+	 * Opens a session for work done on behalf of {@code holder}, a session that
+	 * stays open meanwhile: the new session joins the holder's family, whatever
+	 * thread the work runs on.
+	 */
+	public JcrWorkspace createSession(UserPrincipal principal, javax.jcr.Workspace holder) throws LoginException {
+		if (!(holder instanceof JcrWorkspace)) {
+			return createSession(principal);
+		}
+		return ((JcrWorkspace) holder).getSessionFamily().run(() -> createSession(principal));
+	}
+
 	public void closeSession(JcrWorkspace workspace) {
 		synchronized (fActiveSessions) {
-			fActiveSessions.remove(workspace);
+			if (fActiveSessions.remove(workspace)) {
+				workspace.leaveFamily();
+			}
 			try {
 				fActiveSessions.notifyAll();
 			} catch (Throwable ignore) {

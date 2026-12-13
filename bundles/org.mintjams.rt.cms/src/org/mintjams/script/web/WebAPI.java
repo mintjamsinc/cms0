@@ -44,7 +44,9 @@ import javax.servlet.ServletRequest;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 
+import org.apache.commons.fileupload.FileCountLimitExceededException;
 import org.apache.commons.fileupload.FileItem;
+import org.apache.commons.fileupload.FileUploadBase;
 import org.apache.commons.fileupload.disk.DiskFileItemFactory;
 import org.apache.commons.fileupload.servlet.ServletFileUpload;
 import org.mintjams.jcr.util.JCRs;
@@ -59,33 +61,79 @@ import org.mintjams.tools.lang.Strings;
 
 public class WebAPI implements Closeable {
 
+	/**
+	 * The most a multipart request body may hold, files and fields together.
+	 * Larger files are sent in chunks (the upload API), not in one request.
+	 */
+	public static final long MULTIPART_MAX_BYTES = 10L * 1024 * 1024;
+
+	/** The most parts, files and fields together, a multipart request may hold. */
+	public static final int MULTIPART_MAX_PARTS = 100;
+
 	private WorkspaceScriptContext fContext;
+	private boolean fMultipartRead;
 	private Map<String, List<FileItem>> fMultipart;
+	private IOException fMultipartError;
 	private final Closer fCloser = Closer.create();
 
 	public WebAPI(WorkspaceScriptContext context) throws IOException {
 		fContext = context;
-		if (ServletFileUpload.isMultipartContent(Webs.getRequest(fContext))) {
-			DiskFileItemFactory factory = new DiskFileItemFactory();
-			File tempDir = (File) Webs.getRequest(fContext).getServletContext().getAttribute(ServletContext.TEMPDIR);
-			factory.setRepository(tempDir);
-			ServletFileUpload upload = new ServletFileUpload(factory);
-			try {
-				fMultipart = upload.parseParameterMap(Webs.getRequest(fContext));
-			} catch (Throwable ex) {
-				throw Cause.create(ex).wrap(IOException.class);
-			}
-			for (List<FileItem> l : fMultipart.values()) {
-				for (FileItem e : l) {
-					fCloser.add(new Closeable() {
-						@Override
-						public void close() throws IOException {
-							e.delete();
-						}
-					});
-				}
+	}
+
+	/**
+	 * The parts of a multipart request, read when a script first asks for a
+	 * parameter, never before: a script that does not want the body (one
+	 * that refuses multipart) leaves it unread. Reading stops at
+	 * {@link #MULTIPART_MAX_BYTES} and {@link #MULTIPART_MAX_PARTS} with a
+	 * {@link WebRequestTooLargeException}, the same one on every later call.
+	 * Null when the request is not multipart.
+	 */
+	private Map<String, List<FileItem>> getMultipart() throws IOException {
+		if (fMultipartError != null) {
+			throw fMultipartError;
+		}
+		if (fMultipartRead) {
+			return fMultipart;
+		}
+		fMultipartRead = true;
+
+		HttpServletRequest request = Webs.getRequest(fContext);
+		if (!ServletFileUpload.isMultipartContent(request)) {
+			return null;
+		}
+
+		DiskFileItemFactory factory = new DiskFileItemFactory();
+		File tempDir = (File) request.getServletContext().getAttribute(ServletContext.TEMPDIR);
+		factory.setRepository(tempDir);
+		ServletFileUpload upload = new ServletFileUpload(factory);
+		upload.setSizeMax(MULTIPART_MAX_BYTES);
+		upload.setFileCountMax(MULTIPART_MAX_PARTS);
+		try {
+			// On a failure the parts read so far are deleted by the parser.
+			fMultipart = upload.parseParameterMap(request);
+		} catch (FileUploadBase.SizeLimitExceededException | FileUploadBase.FileSizeLimitExceededException ex) {
+			fMultipartError = new WebRequestTooLargeException("The multipart request is larger than "
+					+ (MULTIPART_MAX_BYTES / (1024 * 1024)) + " MB: send large files in chunks.", ex);
+			throw fMultipartError;
+		} catch (FileCountLimitExceededException ex) {
+			fMultipartError = new WebRequestTooLargeException("The multipart request has more than "
+					+ MULTIPART_MAX_PARTS + " parts.", ex);
+			throw fMultipartError;
+		} catch (Throwable ex) {
+			fMultipartError = Cause.create(ex).wrap(IOException.class);
+			throw fMultipartError;
+		}
+		for (List<FileItem> l : fMultipart.values()) {
+			for (FileItem e : l) {
+				fCloser.add(new Closeable() {
+					@Override
+					public void close() throws IOException {
+						e.delete();
+					}
+				});
 			}
 		}
+		return fMultipart;
 	}
 
 	public static WebAPI get(ScriptingContext context) {
@@ -187,8 +235,9 @@ public class WebAPI implements Closeable {
 		return Webs.decode(value);
 	}
 
-	public WebParameter getParameter(String name) {
-		return new WebParameter(Webs.getRequest(fContext), name, (fMultipart != null) ? fMultipart.get(name) : null);
+	public WebParameter getParameter(String name) throws IOException {
+		Map<String, List<FileItem>> multipart = getMultipart();
+		return new WebParameter(Webs.getRequest(fContext), name, (multipart != null) ? multipart.get(name) : null);
 	}
 
 	public WebResource fetch(String uri) throws IOException {

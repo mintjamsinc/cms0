@@ -56,6 +56,7 @@ import org.mintjams.jcr.security.EveryonePrincipal;
 import org.mintjams.jcr.security.GroupPrincipal;
 import org.mintjams.jcr.security.PrincipalIds;
 import org.mintjams.jcr.security.PrincipalNotFoundException;
+import org.mintjams.jcr.security.PrincipalUnavailableException;
 import org.mintjams.jcr.security.UnknownPrincipal;
 import org.mintjams.rt.jcr.internal.AccessControlStore;
 import org.mintjams.rt.jcr.internal.Activator;
@@ -246,7 +247,7 @@ public class JcrAccessControlManager implements AccessControlManager, Adaptable 
 		}
 	}
 
-	private Principal resolvePrincipal(String principalName, Map<String, Principal> cache) {
+	private Principal resolvePrincipal(String principalName, Map<String, Principal> cache) throws PrincipalUnavailableException {
 		Principal principal = cache.get(principalName);
 		if (principal == null) {
 			try {
@@ -374,8 +375,16 @@ public class JcrAccessControlManager implements AccessControlManager, Adaptable 
 		JcrSession session = adaptTo(JcrSession.class);
 		List<String> principals = new ArrayList<>();
 		principals.add(new EveryonePrincipal().getName());
-		principals.addAll(PrincipalIds.expand(session.getGroups().stream().map(Principal::getName).collect(Collectors.toList())));
-		principals.addAll(PrincipalIds.expand(session.getRoles().stream().map(Principal::getName).collect(Collectors.toList())));
+		try {
+			principals.addAll(PrincipalIds.expand(session.getGroups().stream().map(Principal::getName).collect(Collectors.toList())));
+			principals.addAll(PrincipalIds.expand(session.getRoles().stream().map(Principal::getName).collect(Collectors.toList())));
+		} catch (IllegalStateException ex) {
+			if (ex.getCause() instanceof PrincipalUnavailableException) {
+				// No decision without every group and role.
+				throw (PrincipalUnavailableException) ex.getCause();
+			}
+			throw ex;
+		}
 		principals.add(session.getUserPrincipal().getName());
 		return principals;
 	}

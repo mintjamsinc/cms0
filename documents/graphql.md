@@ -220,7 +220,8 @@ scalars:
 | `context` | the script context: `context.session` is the caller's session in this workspace; `context.getAttribute('<API>')` returns the APIs below |
 | `log`, `JSON`, `YAML`, `XPath`, `ISO8601` | logging and value helpers |
 | `ScriptAPI` | `createServiceUserContext(user)`, `createUserContext(user)`: contexts of another identity, in the same workspace |
-| `SessionAPI`, `SearchIndexAPI`, `MetadataAPI`, `MimeTypeAPI`, `CryptoAPI`, `EventAdminAPI`, `ClusterAPI` (`cluster`) | repository, search and platform services |
+| `SessionAPI` | `switchUser(user)`: this context acts as another user until the returned session is closed (below) |
+| `SearchIndexAPI`, `MetadataAPI`, `MimeTypeAPI`, `CryptoAPI`, `EventAdminAPI`, `ClusterAPI` (`cluster`) | repository, search and platform services |
 | `SecretsAPI` | `get(key)`, `has(key)`, `resolve(text)`: the workspace's secrets in `/etc/security/secrets.yml`, read-only (`documents/workspace-secrets.md`) |
 | `ProcessAPI`, `IntegrationAPI`, `PackageAPI` | the workspace's process engine, integration engine and packages |
 | `LocalServiceAPI` | `getUrl(name)`, `isEnabled(name)`: where a local service listens on this node (`http://host:port`), null when it is not enabled here (`documents/local-services.md`) |
@@ -254,6 +255,44 @@ try {
 The resolvers the Webtop ships are one-line scripts that hand `context`
 and `args` to a Groovy class under `/usr/local/classes/<app>/`. Once a
 resolver does more than a lookup, that is the layout to follow.
+
+### Acting as another user
+
+A resolver that must write where the caller may not — a queue, a log, a
+store shared by everyone — does that part as a service user, in one of two
+ways:
+
+```groovy
+// This context acts as the service user until the session is closed.
+SessionAPI.switchUser('example-service').withCloseable { session ->
+	// context.session and the APIs act as example-service here
+	session.commit();
+};
+// ... and as the caller again here.
+
+// A separate context of the service user, with its own APIs.
+def service = ScriptAPI.createServiceUserContext('example-service');
+try {
+	// service.session, service.getAttribute('<API>')
+} finally {
+	service.close();
+}
+```
+
+- `switchUser` puts a session of the user on top of the context's own.
+  The caller's session stays open, with what it has not saved yet and the
+  resources taken from it; closing the returned session makes it the
+  context's session again. Calls may be nested. Everything that asks the
+  context for its session inside the block, including the classes the
+  resolver calls, acts as the service user.
+- `createServiceUserContext` leaves the resolver's context as it is: only
+  what goes through the new context acts as the service user.
+
+Either holds a second session while the caller's stays open. The platform
+keeps places for such sessions under the workspace's session limit, so a
+request that holds one can always open the next. Open them one after
+another: contexts opened by one request from many threads at once count as
+ever deeper sessions of the same work and compete for the last places.
 
 ### Errors
 

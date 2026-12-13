@@ -133,6 +133,26 @@ This is computed by the same resolver used for serving
 (`WebRenders.resolveBinding`), so the editor preview always matches what the CMS
 actually serves.
 
+## Form posts in scripts
+
+A script reads the parameters of a request with `WebAPI.getParameter(name)`:
+`getString()` for a field or a query parameter, `getFile()` for an uploaded
+file. The body of a `multipart/form-data` request is read when the script first
+asks for a parameter, not before. A script that never asks leaves the body
+unread, so it can refuse multipart (or read `request.inputStream` itself)
+without the whole upload being taken first.
+
+Reading a multipart body stops at **10 MB** (files and fields together) and at
+**100 parts**, with `org.mintjams.script.web.WebRequestTooLargeException`. Every
+later `getParameter` call throws the same exception. A script may catch it and
+answer as it likes. If it is not caught, the request is answered `413` and the
+log gets one warning line with the path, not an error. The parts are kept in the
+servlet container's temporary folder and removed when the script ends.
+
+The limits are not settings. Larger files are sent in chunks, each a request of
+its own, with the upload mutations ([uploads.md](uploads.md)) or an endpoint of
+the script's own.
+
 ## Implementation
 
 - `WebRenders` — shared binding resolver (source extensions, per-file property,
@@ -142,3 +162,5 @@ actually serves.
 - `CheckProtectedAction` — keeps `.web.yml` private while leaving `.well-known`
   served.
 - `NodeMapper` — exposes the `webRender` descriptor on file nodes.
+- `WebAPI` — reads a multipart body on demand, within the limits above;
+  `HandleErrorAction` answers an uncaught `WebRequestTooLargeException` with `413`.

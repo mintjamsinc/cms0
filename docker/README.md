@@ -32,6 +32,7 @@ container with zero manual SAML configuration on first boot.
 | `CMS_CLUSTER_BIND_ADDRESS` | Optional. The interface the cluster port listens on (the management network's). |
 | `CMS_CLUSTER_ADVERTISE_ADDRESS` | Optional. Where the other nodes reach this one, `host` or `host:port` (a Compose service name works: `node-1:9080`). Needed when the container has more than one site-local address. |
 | `CMS_CLUSTER_SECRET_KEY_PATH` | Optional. The key that signs the frames between the nodes. Default: `<repository>/etc/cluster-secret.key`, created on first start. |
+| `CMS_TRUSTED_PROXIES` | Optional. The reverse proxies whose forwarding headers (`X-Forwarded-*`, `Forwarded`) count: addresses and CIDR ranges separated by commas, e.g. `10.0.5.12` or `172.18.0.0/16`. Unset: the loopback and private networks. Set but empty: no one, and the headers never count. A request from any other address loses those headers. See *Behind a reverse proxy* in the top-level README. |
 | `CMS_NODE_LOCAL_PATH` | This node's own data: search indexes and the temporary directory. Default in this image: `/data/local`. Node-local — never point it at shared storage. |
 
 ## Configuration values from the environment

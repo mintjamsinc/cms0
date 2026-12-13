@@ -38,6 +38,7 @@ import javax.script.ScriptContext;
 import javax.script.ScriptEngineManager;
 import javax.script.SimpleScriptContext;
 
+import org.mintjams.jcr.SessionFamily;
 import org.mintjams.rt.cms.internal.CmsService;
 import org.mintjams.rt.cms.internal.web.ScriptWriter;
 import org.mintjams.script.JSON;
@@ -59,6 +60,7 @@ public class WorkspaceScriptContext extends SimpleScriptContext implements Scrip
 	private final Closer fCloser = Closer.create();
 	private Credentials fCredentials;
 	private List<Session> fSessionList = new ArrayList<>();
+	private SessionFamily fSessionFamily;
 
 	public WorkspaceScriptContext(String workspaceName) {
 		fWorkspaceName = workspaceName;
@@ -74,6 +76,28 @@ public class WorkspaceScriptContext extends SimpleScriptContext implements Scrip
 
 	public void setCredentials(Credentials credentials) {
 		fCredentials = credentials;
+	}
+
+	/**
+	 * The family the context's repository sessions join (see
+	 * {@link SessionFamily}): the one given by {@link #setSessionFamily}, or
+	 * else the one current on the thread when first asked for, which then
+	 * stays the context's whatever thread it moves to.
+	 */
+	public synchronized SessionFamily getSessionFamily() {
+		if (fSessionFamily == null) {
+			fSessionFamily = SessionFamily.current();
+		}
+		return fSessionFamily;
+	}
+
+	/**
+	 * Makes the context's sessions join {@code family}: for a context opened
+	 * by work that holds sessions of its own, so that its sessions count as
+	 * that work's next ones.
+	 */
+	public synchronized void setSessionFamily(SessionFamily family) {
+		fSessionFamily = family;
 	}
 
 	public void setResourcePath(String path) {
@@ -107,15 +131,18 @@ public class WorkspaceScriptContext extends SimpleScriptContext implements Scrip
 		return getSession();
 	}
 
+	/**
+	 * Logs in with the credentials and makes the new session the context's
+	 * current one ({@link #getSession()}), on top of the sessions the context
+	 * already holds. Those stay open, with their unsaved changes and the
+	 * resources taken from them; closing the returned session makes the one
+	 * below it current again. Sessions still open when the context closes
+	 * are closed with it.
+	 *
+	 * <p>The new session is the next of the context's family (see
+	 * {@link SessionFamily}): one deeper than the deepest it holds.
+	 */
 	public Session switchSession(Credentials credentials) throws ResourceException {
-		while (!fSessionList.isEmpty()) {
-			try {
-				fSessionList.remove(0).close();
-			} catch (Throwable ex) {
-				throw ResourceException.wrap(ex);
-			}
-		}
-
 		try {
 			fSessionList.add(0, fCloser.register(new SessionImpl(getJcrSession(credentials), this)));
 		} catch (Throwable ex) {
@@ -129,7 +156,8 @@ public class WorkspaceScriptContext extends SimpleScriptContext implements Scrip
 	}
 
 	private javax.jcr.Session getJcrSession(Credentials credentials) throws RepositoryException {
-		javax.jcr.Session jcrSession = CmsService.getRepository().login(credentials, getWorkspaceName());
+		javax.jcr.Session jcrSession = getSessionFamily()
+				.run(() -> CmsService.getRepository().login(credentials, getWorkspaceName()));
 		fCloser.add(new Closeable() {
 			@Override
 			public void close() throws IOException {

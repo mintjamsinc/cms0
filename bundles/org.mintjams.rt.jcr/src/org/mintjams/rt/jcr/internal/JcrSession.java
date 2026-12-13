@@ -72,6 +72,7 @@ import org.mintjams.jcr.security.AdminPrincipal;
 import org.mintjams.jcr.security.GroupPrincipal;
 import org.mintjams.jcr.security.GuestPrincipal;
 import org.mintjams.jcr.security.PrincipalNotFoundException;
+import org.mintjams.jcr.security.PrincipalUnavailableException;
 import org.mintjams.jcr.security.RolePrincipal;
 import org.mintjams.jcr.security.UserPrincipal;
 import org.mintjams.jcr.util.JCRs;
@@ -807,6 +808,10 @@ public class JcrSession implements Session, Adaptable {
 				groups = Activator.getDefault().getMemberOf(fPrincipal);
 			} catch (PrincipalNotFoundException ex) {
 				groups = Collections.emptyList();
+			} catch (PrincipalUnavailableException ex) {
+				// Not remembered: fewer groups would drop the deny entries that
+				// name the missing ones for the rest of the session.
+				throw new IllegalStateException("The groups of the user '" + fPrincipal.getName() + "' cannot be read at the moment.", ex);
 			}
 			fGroups = Collections.unmodifiableCollection(groups);
 		}
@@ -821,6 +826,8 @@ public class JcrSession implements Session, Adaptable {
 				roles = Activator.getDefault().getRolesOf(fPrincipal);
 			} catch (PrincipalNotFoundException ex) {
 				roles = Collections.emptyList();
+			} catch (PrincipalUnavailableException ex) {
+				throw new IllegalStateException("The roles of the user '" + fPrincipal.getName() + "' cannot be read at the moment.", ex);
 			}
 			fRoles = Collections.unmodifiableCollection(roles);
 		}

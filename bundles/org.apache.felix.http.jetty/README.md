@@ -1,10 +1,10 @@
 # org.apache.felix.http.jetty (patched)
 
-Apache Felix HTTP Jetty with two changes: Jetty's session store can be
-supplied by an OSGi service, and a relative path given to
+Apache Felix HTTP Jetty with three changes: Jetty's session store can be
+supplied by an OSGi service, a relative path given to
 `ServletRequest.getRequestDispatcher` is resolved against the request path,
 as the Servlet specification asks (a bug in Felix HTTP base, which the jar
-embeds). This is an Eclipse PDE plug-in project like the
+embeds), and forwarding headers count only from trusted proxies. This is an Eclipse PDE plug-in project like the
 other bundles: the unchanged upstream jar lives in `lib/` and is embedded on
 the `Bundle-ClassPath`, the few sources we patch live in `src/`, and the
 exported bundle goes into `felix-dist/bundle`.
@@ -31,6 +31,15 @@ The code is unchanged in Felix HTTP base master (2026-11-09). The base
 classes are a private package inside the Jetty jar, so they are patched the
 same way as the Jetty ones.
 
+With `org.apache.felix.proxy.load.balancer.connection.enable=true`, Felix
+installs Jetty's `ForwardedRequestCustomizer` on the connectors. It takes
+`X-Forwarded-*` and `Forwarded` from every request, whoever sent it, and
+the left-most value of a list. That is the value a client wrote itself when a
+proxy appends to `X-Forwarded-For`. Any client could therefore give itself
+another address (and so get around a limit per address), scheme or host.
+Felix has no setting for trusted proxies, and neither does Jetty 11's
+customizer.
+
 ## What is patched
 
 | File | Change |
@@ -38,6 +47,8 @@ same way as the Jetty ones.
 | `internal/SessionStoreFactoryTracker.java` | New. Tracks `org.eclipse.jetty.server.session.SessionDataStoreFactory` and `SessionCacheFactory` services; the highest ranking of each kind wins; a change notifies `JettyService`. |
 | `internal/JettyService.java` | Opens the tracker in `start()` before Jetty starts. `configureSessionStore()` adds the tracked factories as server beans right after `configureSessionManager()`, before `server.start()`. A factory change restarts Jetty when it is running. With `org.apache.felix.http.session.store.require=true`, Jetty does not start until a `SessionDataStoreFactory` is available. Start / stop / configuration update are serialized on one lock. |
 | `internal/JettyConfig.java` | New property `org.apache.felix.http.session.store.require` (default `false`) and `isRequireSessionStore()`. |
+| `internal/ForwardedRequestCustomizerFactory.java` | Felix's default `LoadBalancerCustomizerFactory` (registered by `JettyActivator`). Upstream it returns `new ForwardedRequestCustomizer()`. Here it wraps that in a `TrustedProxyCustomizer` built from the framework (or system) property `org.mintjams.http.proxy.trusted`. |
+| `internal/TrustedProxyCustomizer.java` | New. If the connection's peer is not a trusted address, removes `Forwarded`, every `X-Forwarded-*`, `X-Proxied-Https`, `Proxy-auth-cert` and `Proxy-ssl-id`, and does not call the delegate. From a trusted peer, it keeps in `X-Forwarded-For` and in `Forwarded` only the client's hop: read from the right, the first address that is not trusted (the left-most when all are; a value that is not an address removes the header). It keeps the right-most `X-Forwarded-Proto/-Host/-Port/-Server`, then calls Jetty's customizer. Trusted: addresses and CIDR ranges (Jetty's `InetAddressSet`). Default `127.0.0.0/8, ::1, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, fc00::/7`; an empty value trusts no one. |
 | `../base/internal/dispatch/ServletRequestWrapper.java` | `getRequestDispatcher(path)`: a relative path is resolved against the parent of the current request's path within the context (request URI without the context path, kept encoded because the servlet context decodes it), instead of being appended to the servlet path. From Felix HTTP base 6.0.2, the version the upstream pom embeds. |
 
 The bundle is laid out as
@@ -56,7 +67,7 @@ upstream manifest's headers (exports, imports, capabilities, activator)
 verbatim, except that the build-tool headers are dropped and
 `Bundle-RequiredExecutionEnvironment: JavaSE-17` replaces the upstream
 `osgi.ee` requirement (JavaSE 11), like the other bundles. It adds
-`Bundle-ClassPath` and the header `X-MintJams-Patch: session-store-factory, relative-request-dispatcher`.
+`Bundle-ClassPath` and the header `X-MintJams-Patch: session-store-factory, relative-request-dispatcher, trusted-proxies`.
 
 `upstream/` holds the unmodified copies of the patched sources so the change
 stays reviewable:

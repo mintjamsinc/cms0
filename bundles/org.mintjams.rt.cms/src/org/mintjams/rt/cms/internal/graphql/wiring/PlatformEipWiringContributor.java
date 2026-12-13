@@ -929,9 +929,10 @@ public final class PlatformEipWiringContributor implements WiringContributor {
 		pred.append(")");
 	}
 
-	// Escape single quotes for an XPath string literal (handmade parity).
+	// Escape a value for an XPath string literal: a backslash is doubled and a
+	// quote written as \' (handmade parity).
 	private static String escapeLiteral(String v) {
-		return v.replace("'", "\\'");
+		return v.replace("\\", "\\\\").replace("'", "\\'");
 	}
 
 	/**

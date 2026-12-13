@@ -709,7 +709,7 @@ public class QueryExecutor {
 		String xpath;
 		if (keyword != null && !keyword.trim().isEmpty()) {
 			// Search by keyword - look for identifier property containing keyword
-			String escapedKeyword = keyword.replace("'", "\\'");
+			String escapedKeyword = keyword.replace("\\", "\\\\").replace("'", "\\'");
 			xpath = """
 					/jcr:root/home//*[
 						@identifier 
@@ -1513,7 +1513,7 @@ public class QueryExecutor {
 		if (!Strings.isEmpty(searchPath)) {
 			searchPath = "/jcr:root" + searchPath;
 		}
-		String xpathQuery = searchPath + "//element(*, nt:file)[jcr:contains(., '" + searchText.replace("'", "\\'") + "')]";
+		String xpathQuery = searchPath + "//element(*, nt:file)[jcr:contains(., '" + searchText.replace("\\", "\\\\").replace("'", "\\'") + "')]";
 
 		// Execute XPath query
 		QueryManager queryManager = session.getWorkspace().getQueryManager();

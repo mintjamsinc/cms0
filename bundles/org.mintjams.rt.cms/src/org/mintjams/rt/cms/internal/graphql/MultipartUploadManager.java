@@ -66,7 +66,17 @@ public class MultipartUploadManager {
 	 *
 	 * @return Map containing uploadId, totalSize (0) and chunkSize
 	 */
-	public Map<String, Object> initiate() throws IOException {
+	public Map<String, Object> initiate() throws IOException, RepositoryException {
+		// Every guest is one and the same user: their uploads would share one
+		// owner and one limit, and a guest has nowhere to save them. Uploads
+		// are for signed-in users; an anonymous sender is taken in by its own
+		// endpoint, with limits of its own.
+		if (session instanceof org.mintjams.jcr.Session) {
+			org.mintjams.jcr.Session jcrSession = (org.mintjams.jcr.Session) session;
+			if (jcrSession.isGuest() || jcrSession.isAnonymous()) {
+				throw new javax.jcr.AccessDeniedException("Sign in to upload files.");
+			}
+		}
 		String uploadId = Uploads.get().initiate(userId(), workspace());
 		return info(uploadId, 0L);
 	}

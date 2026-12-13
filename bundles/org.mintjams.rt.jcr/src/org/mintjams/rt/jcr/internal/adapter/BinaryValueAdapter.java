@@ -27,6 +27,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.lang.reflect.ParameterizedType;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -61,39 +62,53 @@ public class BinaryValueAdapter extends AbstractValueAdapter<Binary> {
 			return binaryValue;
 		}
 
+		// A value that is bytes, a stream, a file or a path is read as it is. A
+		// failure to read it fails the conversion: it is not tried again as
+		// text, which would read the rest of a stream that failed half-way and
+		// store that (or a file's name) in place of the bytes.
 		byte[] byteArrayValue = Adaptables.getAdapter(value, byte[].class);
 		if (byteArrayValue != null) {
 			try {
 				return JcrBinary.create(byteArrayValue);
-			} catch (IOException ignore) {}
+			} catch (IOException ex) {
+				throw new UncheckedIOException(ex);
+			}
 		}
 
 		InputStream inputStreamValue = Adaptables.getAdapter(value, InputStream.class);
 		if (inputStreamValue != null) {
 			try {
 				return JcrBinary.create(inputStreamValue);
-			} catch (IOException ignore) {}
+			} catch (IOException ex) {
+				throw new UncheckedIOException(ex);
+			}
 		}
 
 		File fileValue = Adaptables.getAdapter(value, File.class);
 		if (fileValue != null) {
-			try {
-				return JcrBinary.create(new BufferedInputStream(new FileInputStream(fileValue)));
-			} catch (IOException ignore) {}
+			try (InputStream in = new BufferedInputStream(new FileInputStream(fileValue))) {
+				return JcrBinary.create(in);
+			} catch (IOException ex) {
+				throw new UncheckedIOException(ex);
+			}
 		}
 
 		Path pathValue = Adaptables.getAdapter(value, Path.class);
 		if (pathValue != null) {
-			try {
-				return JcrBinary.create(Files.newInputStream(pathValue));
-			} catch (IOException ignore) {}
+			try (InputStream in = Files.newInputStream(pathValue)) {
+				return JcrBinary.create(in);
+			} catch (IOException ex) {
+				throw new UncheckedIOException(ex);
+			}
 		}
 
 		String stringValue = ValueAdapters.createValueAdapter(fEnv, String.class).adapt(value);
 		if (stringValue != null) {
 			try {
 				return JcrBinary.create(stringValue.getBytes(getEncoding()));
-			} catch (IOException ignore) {}
+			} catch (IOException ex) {
+				throw new UncheckedIOException(ex);
+			}
 		}
 
 		throw new UnadaptableValueException("Value cannot adapt to type \""

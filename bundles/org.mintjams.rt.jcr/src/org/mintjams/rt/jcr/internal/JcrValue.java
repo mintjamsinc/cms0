@@ -83,6 +83,10 @@ public class JcrValue implements Value, Adaptable {
 			return v;
 		} catch (UnadaptableValueException ex) {
 			throw Cause.create(ex).wrap(ValueFormatException.class);
+		} catch (java.io.UncheckedIOException ex) {
+			// The bytes could not be read (a stream that failed half-way): the
+			// value fails, with the reader's own exception as the cause.
+			throw (RepositoryException) new RepositoryException(ex.getCause().getMessage()).initCause(ex.getCause());
 		}
 	}
 

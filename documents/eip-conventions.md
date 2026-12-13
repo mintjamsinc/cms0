@@ -88,6 +88,21 @@ already-processed entity down the error path. It must still be recorded
 somewhere an operator looks — its own health bucket, its own log line. Catching
 it and doing nothing is not this exception.
 
+The callers keep their side of it. `MessageSender.send()` waits for the route
+and throws the exception it ended with; a `direct:` endpoint that no route
+consumes throws `DirectConsumerNotAvailableException`, so a misspelt or
+undeployed route is a failure too, not an empty answer. An exception the route
+handled is not thrown: the route has decided it is not a failure. A BPMN
+service task that sends with `org.mintjams.script.bpm.EipDelegate` therefore
+fails with the route — a synchronous task rolls back what started it, an
+asynchronous one is retried and then becomes an incident — rather than moving
+the process on with the headers of a run that broke. A script that has a
+better answer than the exception catches it around `send()`. `sendAsync()` does
+not wait, so nothing comes back to the caller from it at all; its failures are
+in the log instead — a route's own error handler reports what it gave up on,
+and a `direct:` endpoint that no route consumes is reported as `Could not send
+to direct:…`.
+
 ---
 
 ## 4. A guard has to be branched on

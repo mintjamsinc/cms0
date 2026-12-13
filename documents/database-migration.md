@@ -107,10 +107,18 @@ has no BPM database to move.
    repository sessions a workspace keeps open at once, and each open session
    holds one connection. When all are in use, the next request waits for a
    free one and fails after 10 seconds with "JCR session login timed out."
-   The `system` workspace does not count its sessions: there a new session
-   waits up to 30 seconds for a free connection of the pool (which also holds
-   `maxSessions` connections) and then fails with "JCR session could not be
-   created."
+   The `system` workspace counts its sessions the same way.
+
+   Work that already holds a session and opens another — a script that
+   opens a service user's context or switches to one, a copy, a move, a
+   version — gets a place kept for it. A session opened while the same work
+   holds one is one level deeper, and each level may use a few more places
+   than the one above: with 32, a first session waits once 26 are open, a
+   second once 28, a third once 30, and a fourth or deeper only when all 32
+   are (with 128: 104, 112, 120, 128). Requests that each hold a session and
+   want a second therefore never wait for one another until they all time
+   out; at worst the first sessions of new requests wait.
+
    How long a session stays open:
 
    | Request | Session held |

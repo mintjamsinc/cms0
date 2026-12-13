@@ -51,6 +51,7 @@ import org.mintjams.jcr.security.GroupPrincipal;
 import org.mintjams.jcr.security.GuestPrincipal;
 import org.mintjams.jcr.security.PrincipalIds;
 import org.mintjams.jcr.security.PrincipalNotFoundException;
+import org.mintjams.jcr.security.PrincipalUnavailableException;
 import org.mintjams.jcr.security.PrincipalProvider;
 import org.mintjams.jcr.security.RolePrincipal;
 import org.mintjams.jcr.security.UserPrincipal;
@@ -735,6 +736,10 @@ public class Provisioner implements Closeable {
 				return provider.getRolePrincipal(principalName);
 			}
 			return provider.getPrincipal(principalName);
+		} catch (PrincipalUnavailableException unavailable) {
+			// Not "unknown": an entry recorded by name now would lose the kind
+			// the identity store gives it.
+			throw new IOException("The ACL principal '" + principalName + "' could not be looked up at the moment on: " + path, unavailable);
 		} catch (PrincipalNotFoundException notFound) {
 			if (kind == PrincipalKind.GROUP) {
 				return (GroupPrincipal) () -> principalName;

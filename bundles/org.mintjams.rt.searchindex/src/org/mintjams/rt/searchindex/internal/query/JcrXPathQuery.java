@@ -199,6 +199,51 @@ public class JcrXPathQuery extends SearchIndexQuery {
 		return false;
 	}
 
+	/**
+	 * Returns the index of the quote that closes the literal opened at
+	 * {@code chars[openIndex]}, or -1 when the statement ends first. A
+	 * backslash takes the next character with it, so neither {@code \'} nor
+	 * {@code \\} closes the literal.
+	 */
+	private static int closingQuoteIndex(char[] chars, int openIndex) {
+		char quote = chars[openIndex];
+		for (int i = openIndex + 1; i < chars.length; i++) {
+			char c = chars[i];
+			if (c == quote) {
+				return i;
+			}
+			if (c == '\\') {
+				i++;
+			}
+		}
+		return -1;
+	}
+
+	/**
+	 * Returns the text of a quoted literal, quotes included in {@code literal}.
+	 * {@code \\} reads as one backslash and a backslash before the literal's own
+	 * quote as that quote; any other backslash is an ordinary character, so
+	 * {@code 'C:\temp'} reads as {@code C:\temp}.
+	 */
+	private static String unquote(String literal) {
+		char quote = literal.charAt(0);
+		StringBuilder buf = new StringBuilder(literal.length());
+		int end = literal.length() - 1;
+		for (int i = 1; i < end; i++) {
+			char c = literal.charAt(i);
+			if (c == '\\' && i + 1 < end) {
+				char next = literal.charAt(i + 1);
+				if (next == '\\' || next == quote) {
+					buf.append(next);
+					i++;
+					continue;
+				}
+			}
+			buf.append(c);
+		}
+		return buf.toString();
+	}
+
 	private final String fStatement;
 	// One clause list per union branch (the statement split at top-level '|'),
 	// in statement order. Path and constraint clauses restrict their own
@@ -684,16 +729,9 @@ public class JcrXPathQuery extends SearchIndexQuery {
 					char c = chars[i];
 
 					if (c == '"' || c == '\'') {
-						char quart = c;
-						for (i++;; i++) {
-							c = chars[i];
-							if (c == quart) {
-								break;
-							}
-							if (c == '\\') {
-								i++;
-								continue;
-							}
+						i = closingQuoteIndex(chars, i);
+						if (i == -1) {
+							throw new InvalidQuerySyntaxException(stmt);
 						}
 						continue;
 					}
@@ -727,16 +765,9 @@ public class JcrXPathQuery extends SearchIndexQuery {
 					char c = chars[i];
 
 					if (c == '"' || c == '\'') {
-						char quart = c;
-						for (i++;; i++) {
-							c = chars[i];
-							if (c == quart) {
-								break;
-							}
-							if (c == '\\') {
-								i++;
-								continue;
-							}
+						i = closingQuoteIndex(chars, i);
+						if (i == -1) {
+							throw new InvalidQuerySyntaxException(stmt);
 						}
 						continue;
 					}
@@ -773,16 +804,9 @@ public class JcrXPathQuery extends SearchIndexQuery {
 					char c = chars[i];
 
 					if (c == '"' || c == '\'') {
-						char quart = c;
-						for (i++;; i++) {
-							c = chars[i];
-							if (c == quart) {
-								break;
-							}
-							if (c == '\\') {
-								i++;
-								continue;
-							}
+						i = closingQuoteIndex(chars, i);
+						if (i == -1) {
+							throw new InvalidQuerySyntaxException(stmt);
 						}
 						continue;
 					}
@@ -819,16 +843,9 @@ public class JcrXPathQuery extends SearchIndexQuery {
 					char c = chars[i];
 
 					if (c == '"' || c == '\'') {
-						char quart = c;
-						for (i++;; i++) {
-							c = chars[i];
-							if (c == quart) {
-								break;
-							}
-							if (c == '\\') {
-								i++;
-								continue;
-							}
+						i = closingQuoteIndex(chars, i);
+						if (i == -1) {
+							throw new InvalidQuerySyntaxException(stmt);
 						}
 						continue;
 					}
@@ -865,16 +882,9 @@ public class JcrXPathQuery extends SearchIndexQuery {
 					char c = chars[i];
 
 					if (c == '"' || c == '\'') {
-						char quart = c;
-						for (i++;; i++) {
-							c = chars[i];
-							if (c == quart) {
-								break;
-							}
-							if (c == '\\') {
-								i++;
-								continue;
-							}
+						i = closingQuoteIndex(chars, i);
+						if (i == -1) {
+							throw new InvalidQuerySyntaxException(stmt);
 						}
 						continue;
 					}
@@ -1016,13 +1026,19 @@ public class JcrXPathQuery extends SearchIndexQuery {
 
 			value = value.substring(value.indexOf("(") + 1, value.length() - 1).trim();
 
-			if (value.startsWith("\"") && value.endsWith("\"")) {
-				return value.substring(1, value.length() - 1).replaceAll("\\\\\"", "\"");
-			}
-			if (value.startsWith("'") && value.endsWith("'")) {
-				return value.substring(1, value.length() - 1).replaceAll("\\\\'", "'");
+			if (isQuotedLiteral(value)) {
+				return unquote(value);
 			}
 			throw new InvalidQuerySyntaxException(fStatement);
+		}
+
+		// True when the whole value is one quoted literal: it opens with a quote
+		// and the quote that closes it is its last character.
+		private boolean isQuotedLiteral(String value) {
+			if (!value.startsWith("\"") && !value.startsWith("'")) {
+				return false;
+			}
+			return closingQuoteIndex(value.toCharArray(), 0) == value.length() - 1;
 		}
 
 		protected Object toJavaValue(String value) {
@@ -1085,10 +1101,8 @@ public class JcrXPathQuery extends SearchIndexQuery {
 			}
 
 			if (value.startsWith("\"") || value.startsWith("'")) {
-				if (value.startsWith("\"") && value.endsWith("\"")) {
-					return value.substring(1, value.length() - 1).replaceAll("\\\\\"", "\"");
-				} else if (value.startsWith("'") && value.endsWith("'")) {
-					return value.substring(1, value.length() - 1).replaceAll("\\\\'", "'");
+				if (isQuotedLiteral(value)) {
+					return unquote(value);
 				}
 				throw new InvalidQuerySyntaxException(fStatement);
 			}
@@ -1461,16 +1475,9 @@ public class JcrXPathQuery extends SearchIndexQuery {
 							char c = chars[i];
 
 							if (c == '"' || c == '\'') {
-								char quart = c;
-								for (i++;; i++) {
-									c = chars[i];
-									if (c == quart) {
-										break;
-									}
-									if (c == '\\') {
-										i++;
-										continue;
-									}
+								i = closingQuoteIndex(chars, i);
+								if (i == -1) {
+									throw new InvalidQuerySyntaxException(fStatement);
 								}
 								continue;
 							}
@@ -1523,16 +1530,9 @@ public class JcrXPathQuery extends SearchIndexQuery {
 							char c = chars[i];
 
 							if (c == '"' || c == '\'') {
-								char quart = c;
-								for (i++;; i++) {
-									c = chars[i];
-									if (c == quart) {
-										break;
-									}
-									if (c == '\\') {
-										i++;
-										continue;
-									}
+								i = closingQuoteIndex(chars, i);
+								if (i == -1) {
+									throw new InvalidQuerySyntaxException(fStatement);
 								}
 								continue;
 							}
@@ -1576,16 +1576,9 @@ public class JcrXPathQuery extends SearchIndexQuery {
 							char c = chars[i];
 
 							if (c == '"' || c == '\'') {
-								char quart = c;
-								for (i++;; i++) {
-									c = chars[i];
-									if (c == quart) {
-										break;
-									}
-									if (c == '\\') {
-										i++;
-										continue;
-									}
+								i = closingQuoteIndex(chars, i);
+								if (i == -1) {
+									throw new InvalidQuerySyntaxException(fStatement);
 								}
 								continue;
 							}
@@ -1620,16 +1613,9 @@ public class JcrXPathQuery extends SearchIndexQuery {
 							char c = chars[i];
 
 							if (c == '"' || c == '\'') {
-								char quart = c;
-								for (i++;; i++) {
-									c = chars[i];
-									if (c == quart) {
-										break;
-									}
-									if (c == '\\') {
-										i++;
-										continue;
-									}
+								i = closingQuoteIndex(chars, i);
+								if (i == -1) {
+									throw new InvalidQuerySyntaxException(fStatement);
 								}
 								continue;
 							}
@@ -1692,20 +1678,12 @@ public class JcrXPathQuery extends SearchIndexQuery {
 									char c = a[i];
 
 									if (c == '"' || c == '\'') {
-										valueString.append(c);
-										char quart = c;
-										for (i++;; i++) {
-											c = a[i];
-											valueString.append(c);
-											if (c == quart) {
-												break;
-											}
-											if (c == '\\') {
-												valueString.append('\\');
-												i++;
-												continue;
-											}
+										int closeIndex = closingQuoteIndex(a, i);
+										if (closeIndex == -1) {
+											throw new InvalidQuerySyntaxException(fStatement);
 										}
+										valueString.append(a, i, closeIndex - i + 1);
+										i = closeIndex;
 										continue;
 									}
 
@@ -2250,16 +2228,9 @@ public class JcrXPathQuery extends SearchIndexQuery {
 					char c = chars[i];
 
 					if (c == '"' || c == '\'') {
-						char quart = c;
-						for (i++;; i++) {
-							c = chars[i];
-							if (c == quart) {
-								break;
-							}
-							if (c == '\\') {
-								i++;
-								continue;
-							}
+						i = closingQuoteIndex(chars, i);
+						if (i == -1) {
+							throw new InvalidQuerySyntaxException(fStatement);
 						}
 						continue;
 					}

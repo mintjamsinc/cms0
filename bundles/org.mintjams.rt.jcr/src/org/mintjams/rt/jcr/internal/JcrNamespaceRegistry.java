@@ -125,7 +125,7 @@ public class JcrNamespaceRegistry implements org.mintjams.jcr.NamespaceRegistry,
 	@Override
 	public void registerNamespace(String prefix, String uri) throws NamespaceException,
 			UnsupportedRepositoryOperationException, AccessDeniedException, RepositoryException {
-		try (JcrWorkspace workspace = adaptTo(JcrWorkspaceProvider.class).createSession(new SystemPrincipal(fWorkspace.getSession().getUserID()))) {
+		try (JcrWorkspace workspace = adaptTo(JcrWorkspaceProvider.class).createSession(new SystemPrincipal(fWorkspace.getSession().getUserID()), fWorkspace)) {
 			WorkspaceQuery workspaceQuery = Adaptables.getAdapter(workspace, WorkspaceQuery.class);
 			workspaceQuery.namespaces().registerNamespace(prefix, uri);
 			// Namespace writes bypass the journal, so Session#save() would see no
@@ -143,7 +143,7 @@ public class JcrNamespaceRegistry implements org.mintjams.jcr.NamespaceRegistry,
 	@Override
 	public void unregisterNamespace(String prefix) throws NamespaceException, UnsupportedRepositoryOperationException,
 			AccessDeniedException, RepositoryException {
-		try (JcrWorkspace workspace = adaptTo(JcrWorkspaceProvider.class).createSession(new SystemPrincipal(fWorkspace.getSession().getUserID()))) {
+		try (JcrWorkspace workspace = adaptTo(JcrWorkspaceProvider.class).createSession(new SystemPrincipal(fWorkspace.getSession().getUserID()), fWorkspace)) {
 			WorkspaceQuery workspaceQuery = Adaptables.getAdapter(workspace, WorkspaceQuery.class);
 			workspaceQuery.namespaces().unregisterNamespace(prefix);
 			// See registerNamespace: commit directly, the journal never sees this.

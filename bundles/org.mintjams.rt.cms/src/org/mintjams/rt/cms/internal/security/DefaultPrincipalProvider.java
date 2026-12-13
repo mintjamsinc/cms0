@@ -58,7 +58,7 @@ public class DefaultPrincipalProvider implements PrincipalProvider {
 	 * carries the canonical {@code sales/teamA}.
 	 */
 	@Override
-	public Principal getPrincipal(String name) throws PrincipalNotFoundException {
+	public Principal getPrincipal(String name) throws PrincipalNotFoundException, PrincipalUnavailableException {
 		if (name == null) {
 			throw new PrincipalNotFoundException("null");
 		}
@@ -102,8 +102,9 @@ public class DefaultPrincipalProvider implements PrincipalProvider {
 			// (e.g. an event raised by a system principal).
 			throw ex;
 		} catch (RepositoryException ex) {
-			CmsService.getLogger(getClass()).error("Failed to get principal: " + name, ex);
-			throw new PrincipalNotFoundException(name, ex);
+			// The store could not be read (the system workspace is busy or not
+			// running): that says nothing about whether the name exists.
+			throw new PrincipalUnavailableException("The identity store could not be read to look up the principal: " + name, ex);
 		} finally {
 			try {
 				systemSession.logout();
@@ -168,7 +169,7 @@ public class DefaultPrincipalProvider implements PrincipalProvider {
 	private static final String ADMIN_ROLE = "administrator";
 
 	@Override
-	public UserPrincipal getUserPrincipal(String name) throws PrincipalNotFoundException {
+	public UserPrincipal getUserPrincipal(String name) throws PrincipalNotFoundException, PrincipalUnavailableException {
 		Principal p = getPrincipal(name);
 		if (p instanceof UserPrincipal) {
 			return (UserPrincipal) p;
@@ -178,7 +179,7 @@ public class DefaultPrincipalProvider implements PrincipalProvider {
 	}
 
 	@Override
-	public GroupPrincipal getGroupPrincipal(String name) throws PrincipalNotFoundException {
+	public GroupPrincipal getGroupPrincipal(String name) throws PrincipalNotFoundException, PrincipalUnavailableException {
 		Principal p = getPrincipal(name);
 		if (p instanceof GroupPrincipal) {
 			return (GroupPrincipal) p;
@@ -190,10 +191,12 @@ public class DefaultPrincipalProvider implements PrincipalProvider {
 	/**
 	 * The groups the user is a member of: the groups its profile names in
 	 * {@code memberOf} and every ancestor of them, by their hierarchical ids,
-	 * each once. A reference to a group that no longer exists is skipped.
+	 * each once. A reference to a group that no longer exists is skipped. A
+	 * store that cannot be read is {@link PrincipalUnavailableException}, never
+	 * "no groups": a deny entry that names a group must not be lost to it.
 	 */
 	@Override
-	public Collection<GroupPrincipal> getMemberOf(Principal principal) {
+	public Collection<GroupPrincipal> getMemberOf(Principal principal) throws PrincipalUnavailableException {
 		if (!(principal instanceof UserPrincipal)) {
 			throw new IllegalArgumentException("Principal must be a user principal: " + principal.getName());
 		}
@@ -212,8 +215,7 @@ public class DefaultPrincipalProvider implements PrincipalProvider {
 			List<String> groupIds = referencedIds(userProfile.getNode("jcr:content"), "memberOf", IdentityProfiles.GROUPS_ROOT);
 			return PrincipalIds.expand(groupIds).stream().map(DefaultGroupPrincipal::new).collect(Collectors.toList());
 		} catch (RepositoryException ex) {
-			CmsService.getLogger(getClass()).error("Failed to get member of groups for principal: " + principal.getName(), ex);
-			return Collections.emptyList();
+			throw new PrincipalUnavailableException("The identity store could not be read to look up the groups of: " + principal.getName(), ex);
 		} finally {
 			try {
 				systemSession.logout();
@@ -223,7 +225,7 @@ public class DefaultPrincipalProvider implements PrincipalProvider {
 	}
 
 	@Override
-	public RolePrincipal getRolePrincipal(String name) throws PrincipalNotFoundException {
+	public RolePrincipal getRolePrincipal(String name) throws PrincipalNotFoundException, PrincipalUnavailableException {
 		Principal p = getPrincipal(name);
 		if (p instanceof RolePrincipal) {
 			return (RolePrincipal) p;
@@ -235,10 +237,11 @@ public class DefaultPrincipalProvider implements PrincipalProvider {
 	/**
 	 * The roles the user holds: the roles its profile names in {@code roles}
 	 * and every ancestor of them, by their hierarchical ids, each once. A
-	 * reference to a role that no longer exists is skipped.
+	 * reference to a role that no longer exists is skipped. A store that cannot
+	 * be read is {@link PrincipalUnavailableException}, never "no roles".
 	 */
 	@Override
-	public Collection<RolePrincipal> getRolesOf(Principal principal) {
+	public Collection<RolePrincipal> getRolesOf(Principal principal) throws PrincipalUnavailableException {
 		if (!(principal instanceof UserPrincipal)) {
 			throw new IllegalArgumentException("Principal must be a user principal: " + principal.getName());
 		}
@@ -257,8 +260,7 @@ public class DefaultPrincipalProvider implements PrincipalProvider {
 			List<String> roleIds = directRoleIds(userProfile.getNode("jcr:content"));
 			return PrincipalIds.expand(roleIds).stream().map(DefaultRolePrincipal::new).collect(Collectors.toList());
 		} catch (RepositoryException ex) {
-			CmsService.getLogger(getClass()).error("Failed to get roles of principal: " + principal.getName(), ex);
-			return Collections.emptyList();
+			throw new PrincipalUnavailableException("The identity store could not be read to look up the roles of: " + principal.getName(), ex);
 		} finally {
 			try {
 				systemSession.logout();

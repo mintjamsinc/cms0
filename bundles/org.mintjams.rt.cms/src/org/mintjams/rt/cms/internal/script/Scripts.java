@@ -47,6 +47,7 @@ import org.mintjams.script.event.EventAdminAPI;
 import org.mintjams.script.metadata.MetadataAPI;
 import org.mintjams.script.resource.SessionAPI;
 import org.mintjams.script.resource.query.XPath;
+import org.mintjams.script.upload.UploadAPI;
 import org.mintjams.script.web.WebAPI;
 import org.mintjams.tools.adapter.Adaptables;
 import org.mintjams.tools.util.ActionContext;
@@ -107,6 +108,7 @@ public class Scripts {
 		ctx.setAttribute(SearchIndexAPI.class.getSimpleName(), new SearchIndexAPI(ctx));
 		ctx.setAttribute(PackageAPI.class.getSimpleName(), new PackageAPI(ctx));
 		ctx.setAttribute(LocalServiceAPI.class.getSimpleName(), new LocalServiceAPI(ctx));
+		ctx.setAttribute(UploadAPI.class.getSimpleName(), new UploadAPI(ctx));
 		if (ctx.getAttribute("request") != null) {
 			ctx.setAttribute(WebAPI.class.getSimpleName(), new WebAPI(ctx));
 		}

@@ -80,8 +80,13 @@ public class XPath {
 		return value;
 	}
 
+	/**
+	 * Escapes a value for a single-quoted literal: a backslash is doubled and
+	 * a quote is written as {@code \'}, so any value, one ending in a
+	 * backslash included, reads back as it was.
+	 */
 	public String escape(String value) {
-		return value.replace("'", "\\'");
+		return value.replace("\\", "\\\\").replace("'", "\\'");
 	}
 
 	public String encodeJCRComponent(String name) {

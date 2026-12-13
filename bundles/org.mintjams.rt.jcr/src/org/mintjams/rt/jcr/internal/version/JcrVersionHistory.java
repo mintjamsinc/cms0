@@ -619,7 +619,7 @@ public class JcrVersionHistory implements VersionHistory, Adaptable {
 		Node item = fItem.getSession().getNodeByIdentifier(getVersionableIdentifier());
 		((JcrSession) fItem.getSession()).checkPrivileges(item.getPath(), Privilege.JCR_VERSION_MANAGEMENT);
 
-		try (JcrWorkspace workspace = adaptTo(JcrWorkspaceProvider.class).createSession(new SystemPrincipal(fItem.getSession().getUserID()))) {
+		try (JcrWorkspace workspace = adaptTo(JcrWorkspaceProvider.class).createSession(new SystemPrincipal(fItem.getSession().getUserID()), fItem.getSession().getWorkspace())) {
 			WorkspaceQuery workspaceQuery = Adaptables.getAdapter(workspace, WorkspaceQuery.class);
 
 			Node versionLabels = workspace.getSession().getNodeByIdentifier(getIdentifier()).getNode(JcrNode.JCR_VERSION_LABELS);
@@ -809,7 +809,7 @@ public class JcrVersionHistory implements VersionHistory, Adaptable {
 		Node item = fItem.getSession().getNodeByIdentifier(getVersionableIdentifier());
 		((JcrSession) fItem.getSession()).checkPrivileges(item.getPath(), Privilege.JCR_VERSION_MANAGEMENT);
 
-		try (JcrWorkspace workspace = adaptTo(JcrWorkspaceProvider.class).createSession(new SystemPrincipal(fItem.getSession().getUserID()))) {
+		try (JcrWorkspace workspace = adaptTo(JcrWorkspaceProvider.class).createSession(new SystemPrincipal(fItem.getSession().getUserID()), fItem.getSession().getWorkspace())) {
 			WorkspaceQuery workspaceQuery = Adaptables.getAdapter(workspace, WorkspaceQuery.class);
 
 			Node versionLabels = workspace.getSession().getNodeByIdentifier(getIdentifier()).getNode(JcrNode.JCR_VERSION_LABELS);

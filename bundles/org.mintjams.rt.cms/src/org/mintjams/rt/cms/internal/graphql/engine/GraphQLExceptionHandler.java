@@ -86,6 +86,14 @@ final class GraphQLExceptionHandler implements DataFetcherExceptionHandler {
 			DataFetcherExceptionHandlerParameters parameters) {
 		boolean appResolver = isAppResolver(parameters.getException());
 		Throwable exception = unwrap(parameters.getException());
+		// An upload that failed while it was being read (written to a file or a
+		// property, in a platform or an application resolver) reaches here inside
+		// the repository's own exceptions. Its code tells the browser what to do
+		// (send again, start over), so it is reported in place of the wrapper.
+		UploadException uploadFailure = uploadFailureOf(exception);
+		if (uploadFailure != null) {
+			exception = uploadFailure;
+		}
 		String code;
 		boolean clientFacing;
 		if (appResolver) {
@@ -142,6 +150,16 @@ final class GraphQLExceptionHandler implements DataFetcherExceptionHandler {
 			t = t.getCause();
 		}
 		return t;
+	}
+
+	/** The upload failure the exception was caused by, if any. */
+	private static UploadException uploadFailureOf(Throwable exception) {
+		for (Throwable t = exception; t != null && t.getCause() != t; t = t.getCause()) {
+			if (t instanceof UploadException) {
+				return (UploadException) t;
+			}
+		}
+		return null;
 	}
 
 	/** Whether the failure originated in an application (Groovy) resolver. */

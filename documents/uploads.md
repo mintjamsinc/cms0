@@ -46,7 +46,11 @@ abortMultipartUpload(input: { uploadId }): Boolean!
 4. **`abortMultipartUpload`** discards an upload that is not wanted any more.
 
 An upload belongs to the user who opened it, in the workspace it was opened
-in. For anyone else, it does not exist.
+in. For anyone else, it does not exist. Only a signed-in user opens one: a
+guest's `initiateMultipartUpload` is refused with `FORBIDDEN`. Guests are all
+one and the same user, so their uploads would share one owner and one limit.
+A page that takes files from people who are not signed in receives them
+through an endpoint of its own, with limits of its own.
 
 ## How the Webtop sends
 
@@ -76,6 +80,64 @@ A sender of its own (a script, another client) needs none of this: chunks
 appended without `offset`, one after another, still work, also in a cluster.
 Such a sender must not send a chunk again when no answer came, since it
 cannot tell whether it was added.
+
+## From a script
+
+A script reads an upload with `UploadAPI`: a Groovy resolver of the
+workspace's GraphQL schema, say, that a browser calls with the `uploadId`
+once its chunks are sent.
+
+```groovy
+def up = UploadAPI.get(args.uploadId);       // the caller's upload, else UPLOAD_NOT_FOUND
+if (up.size > 10L * 1024 * 1024) {           // UPLOAD_INCOMPLETE when the chunks leave a gap
+	throw new IllegalArgumentException('The file is too large.');
+}
+def session = context.session;
+try {
+	def file = session.getResource('/var/myapp/files').createFile(args.name);
+	file.write(up);                           // or file.setProperty('myapp:data', up)
+	file.setContentType(args.mimeType);
+	session.commit();
+} catch (Throwable ex) {
+	session.rollback();
+	throw ex;
+}
+up.remove();
+```
+
+| `UploadAPI` | |
+| --- | --- |
+| `get(uploadId)` | The upload of the context's user, in the context's workspace. Another user's upload, one that is gone and an id that names none are all `UPLOAD_NOT_FOUND`, and so is every id in a guest, anonymous, system or service context |
+| `chunkSize` | The most bytes one chunk may carry (512 KiB) |
+
+| `Upload` | |
+| --- | --- |
+| `id` | The `uploadId` |
+| `size` | The bytes of the whole upload; `UPLOAD_INCOMPLETE`, with the first missing `offset`, when the chunks leave a gap |
+| `inputStream` | The whole upload, checked to have no gap; the caller closes it. `Resource.write(up)` and `Resource.setProperty(name, up)` read it this way |
+| `remove()` | Discards the upload; `false` when there was none |
+
+- **Reading does not use it up.** The script saves what it read, then
+  calls `remove()`. Unlike the GraphQL uses above, a failure to save leaves
+  the upload as it was, so the script can try again. An upload that is never
+  removed is swept 24 hours after it was last touched, and counts against
+  the node's `maxStagingSize` until then.
+- **The owner is checked once, by `get`.** The `Upload` keeps its owner, so
+  it can still be read after the script has moved to another context, for
+  instance to write as a service user
+  (`ScriptAPI.createServiceUserContext`). `get` itself refuses in a service
+  context: take the upload first, then switch.
+- **Name and type are the caller's.** An upload holds bytes only. The file
+  name, the media type and any limit smaller than the server's (size, kinds
+  of file) are the script's to take from its arguments and check.
+- **In a cluster nothing changes.** An upload another node holds is read
+  from that node as the stream is read, and `remove()` is passed to it.
+
+A failure while the upload is being read — written to a file or a property,
+here or by `completeMultipartUpload` — fails the write: nothing is saved.
+The GraphQL answer carries the upload's own code (`UPLOAD_INCOMPLETE`,
+`UPLOAD_BUSY`, `UPLOAD_OWNER_STOPPED`, ...) even though the failure arose
+inside the repository, so a client acts on it as the table below says.
 
 ## Errors
 

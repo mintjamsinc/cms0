@@ -69,6 +69,12 @@ public class FileCache implements Cache, Adaptable {
 
 			try (OutputStream out = new BufferedOutputStream(Files.newOutputStream(path))) {
 				IOs.copy(in, out);
+			} catch (IOException | RuntimeException ex) {
+				// The bytes could not all be read: nothing is cached.
+				try {
+					Files.deleteIfExists(path);
+				} catch (IOException ignore) {}
+				throw ex;
 			}
 
 			return new FileCache(path);

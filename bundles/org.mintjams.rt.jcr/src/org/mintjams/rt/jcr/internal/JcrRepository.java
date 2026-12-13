@@ -64,6 +64,7 @@ import org.mintjams.jcr.security.GuestPrincipal;
 import org.mintjams.jcr.security.IdentityProvider;
 import org.mintjams.jcr.security.PrincipalNotFoundException;
 import org.mintjams.jcr.security.PrincipalProvider;
+import org.mintjams.jcr.security.PrincipalUnavailableException;
 import org.mintjams.jcr.security.RolePrincipal;
 import org.mintjams.jcr.security.Role;
 import org.mintjams.jcr.security.ServiceCredentials;
@@ -861,12 +862,12 @@ public class JcrRepository implements Repository, WorkspaceManager, Closeable, A
 
 	private class PrincipalProviderImpl implements PrincipalProvider {
 		@Override
-		public Principal getPrincipal(String name) throws PrincipalNotFoundException {
+		public Principal getPrincipal(String name) throws PrincipalNotFoundException, PrincipalUnavailableException {
 			return Activator.getDefault().getPrincipal(name);
 		}
 
 		@Override
-		public UserPrincipal getUserPrincipal(String name) throws PrincipalNotFoundException {
+		public UserPrincipal getUserPrincipal(String name) throws PrincipalNotFoundException, PrincipalUnavailableException {
 			Principal p = getPrincipal(name);
 			if (p instanceof UserPrincipal) {
 				return (UserPrincipal) p;
@@ -876,7 +877,7 @@ public class JcrRepository implements Repository, WorkspaceManager, Closeable, A
 		}
 
 		@Override
-		public GroupPrincipal getGroupPrincipal(String name) throws PrincipalNotFoundException {
+		public GroupPrincipal getGroupPrincipal(String name) throws PrincipalNotFoundException, PrincipalUnavailableException {
 			Principal p = getPrincipal(name);
 			if (p instanceof GroupPrincipal) {
 				return (GroupPrincipal) p;
@@ -886,12 +887,12 @@ public class JcrRepository implements Repository, WorkspaceManager, Closeable, A
 		}
 
 		@Override
-		public Collection<GroupPrincipal> getMemberOf(Principal principal) throws PrincipalNotFoundException {
+		public Collection<GroupPrincipal> getMemberOf(Principal principal) throws PrincipalNotFoundException, PrincipalUnavailableException {
 			return Activator.getDefault().getMemberOf(principal);
 		}
 
 		@Override
-		public RolePrincipal getRolePrincipal(String name) throws PrincipalNotFoundException {
+		public RolePrincipal getRolePrincipal(String name) throws PrincipalNotFoundException, PrincipalUnavailableException {
 			Principal p = getPrincipal(name);
 			if (p instanceof RolePrincipal) {
 				return (RolePrincipal) p;
@@ -901,7 +902,7 @@ public class JcrRepository implements Repository, WorkspaceManager, Closeable, A
 		}
 
 		@Override
-		public Collection<RolePrincipal> getRolesOf(Principal principal) throws PrincipalNotFoundException {
+		public Collection<RolePrincipal> getRolesOf(Principal principal) throws PrincipalNotFoundException, PrincipalUnavailableException {
 			return Activator.getDefault().getRolesOf(principal);
 		}
 	}

@@ -280,6 +280,7 @@ public class PackageAPI {
 
 	private WorkspaceScriptContext openContext(String userId) {
 		WorkspaceScriptContext context = new WorkspaceScriptContext(fContext.getWorkspaceName());
+		context.setSessionFamily(fContext.getSessionFamily());
 		context.setCredentials(new CmsServiceCredentials(userId));
 		return context;
 	}

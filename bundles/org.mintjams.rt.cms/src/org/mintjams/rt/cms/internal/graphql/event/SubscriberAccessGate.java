@@ -170,9 +170,17 @@ public final class SubscriberAccessGate {
 			return identity;
 		}
 		identity = resolve(userId, now);
+		if (identity == null) {
+			// The identity store could not be read: undecidable, so nothing is
+			// delivered, and nothing is remembered — the next event asks again.
+			return UNRESOLVED;
+		}
 		IDENTITIES.put(userId, identity);
 		return identity;
 	}
+
+	/** Who a user is cannot be told at the moment; reads nothing. */
+	private static final Identity UNRESOLVED = new Identity(null, Collections.emptyList(), Collections.emptyList(), 0L);
 
 	/** The platform repository, which implements the extended interface, or null when it is not available. */
 	private static Repository repository() {
@@ -180,6 +188,11 @@ public final class SubscriberAccessGate {
 		return (repository instanceof Repository) ? (Repository) repository : null;
 	}
 
+	/**
+	 * The user, their groups and their roles; {@code null} when any of them
+	 * cannot be read at the moment, which is not remembered: groups missing
+	 * from a cached identity would drop the deny entries that name them.
+	 */
 	private static Identity resolve(String userId, long now) {
 		Repository repository = repository();
 		if (repository == null) {
@@ -193,7 +206,7 @@ public final class SubscriberAccessGate {
 			return new Identity(null, Collections.emptyList(), Collections.emptyList(), now);
 		} catch (Throwable ex) {
 			CmsService.getLogger(SubscriberAccessGate.class).debug("Could not resolve the user '" + userId + "'.", ex);
-			return new Identity(null, Collections.emptyList(), Collections.emptyList(), now);
+			return null;
 		}
 		Collection<GroupPrincipal> groups;
 		try {
@@ -203,7 +216,7 @@ public final class SubscriberAccessGate {
 		} catch (Throwable ex) {
 			CmsService.getLogger(SubscriberAccessGate.class)
 					.debug("Could not resolve the groups of the user '" + userId + "'.", ex);
-			groups = Collections.emptyList();
+			return null;
 		}
 		Collection<RolePrincipal> roles;
 		try {
@@ -213,7 +226,7 @@ public final class SubscriberAccessGate {
 		} catch (Throwable ex) {
 			CmsService.getLogger(SubscriberAccessGate.class)
 					.debug("Could not resolve the roles of the user '" + userId + "'.", ex);
-			roles = Collections.emptyList();
+			return null;
 		}
 		return new Identity(principal, Collections.unmodifiableCollection(groups),
 				Collections.unmodifiableCollection(roles), now);

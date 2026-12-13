@@ -145,6 +145,26 @@ redirects lead to the wrong address.
 | `X-Forwarded-For` | The client address. |
 | `Forwarded` | All of the above, in the standard form. |
 
+The headers count only on a connection from a **trusted proxy**. The CMS
+removes them from a request that comes from any other address, before
+anything reads them. A client that reaches port 8080 directly therefore
+cannot pass for another address, scheme or host. The trusted addresses are the
+property `org.mintjams.http.proxy.trusted` (`CMS_TRUSTED_PROXIES` in the
+container): addresses and CIDR ranges separated by commas. By default the
+loopback and private networks are trusted (`127.0.0.0/8, ::1, 10.0.0.0/8,
+172.16.0.0/12, 192.168.0.0/16, fc00::/7`). Name your proxy's address instead
+when other machines on those networks can reach the CMS. Set it to an empty
+value and no one is trusted.
+
+From a trusted proxy, the client address is read from `X-Forwarded-For`
+(or the `for=` of `Forwarded`) from the right. The addresses of trusted
+proxies are skipped, and the first address that is not trusted is the client.
+Whatever the client wrote into the header itself stays to the left of it, so
+a proxy may append (`$proxy_add_x_forwarded_for`) as well as replace. A value
+that is not an address (`unknown`) leaves the proxy's own address. Of
+`X-Forwarded-Proto`, `-Host` and `-Port`, the right-most value counts, the
+one the nearest proxy wrote.
+
 The proxy has to pass `Host` exactly as the client sent it, port included,
 in both `Host` and `X-Forwarded-Host`, and set `X-Forwarded-Proto`. The
 scheme and `Host` the CMS then sees are its own address: pages that open
@@ -181,10 +201,11 @@ server {
 }
 ```
 
-These headers are trusted as they arrive, so the proxy should set or remove
-each of them itself instead of passing on what a client sent (the last two
-lines remove the ones this example does not set), and port 8080 should be
-reachable only from the proxy.
+The proxy should still set or remove each of these headers itself instead of
+passing on what a client sent (the last two lines remove the ones this
+example does not set). Port 8080 should be reachable only from the proxy:
+a container port published by Docker can show every client with the address
+of the Docker network's gateway, which is in the trusted default.
 
 #### Client certificates
 
@@ -459,7 +480,9 @@ The reference documents live in [`documents/`](documents/).
 | [`cms-provisioning.md`](documents/cms-provisioning.md) | Declarative provisioning of users, groups, roles, nodes and ACLs |
 | [`cms-archive-export-import.md`](documents/cms-archive-export-import.md) | Exporting content to an archive and importing it back |
 | [`datasets.md`](documents/datasets.md) | Datasets: folders whose files are rows with declared columns |
+| [`search-queries.md`](documents/search-queries.md) | Writing values, types and `order by` in a search query |
 | [`search-facets.md`](documents/search-facets.md) | Counting a query's results by property values |
+| [`search-facet-statistics.md`](documents/search-facet-statistics.md) | Sums, averages, percentiles and other statistics over a query's results |
 | [`resource-locks.md`](documents/resource-locks.md) | Locks on repository nodes: what they guarantee and where they belong |
 | [`eip-conventions.md`](documents/eip-conventions.md) | Rules that hold across integration routes |
 | [`eip-session-lifecycle.md`](documents/eip-session-lifecycle.md) | The session a route works in: identity, transactions, locking |

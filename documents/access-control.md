@@ -162,6 +162,14 @@ entry removes them; the deeper entry, and within one node the later entry,
 wins. Aggregate privileges (`jcr:write`, `jcr:all`) stand for their
 constituents.
 
+A session reads the user's groups and roles from the identity store once,
+when it first needs them. If the store cannot be read at that moment (the
+`system` workspace busy or not running), the check fails and the operation
+with it; the session does not go on without the groups and roles, which
+would leave out the deny entries that name them, and reads them again next
+time. Looking up a user, group or role likewise throws
+`PrincipalUnavailableException` then, not `PrincipalNotFoundException`.
+
 Sessions of the system, service and admin principals hold every privilege;
 everyone may read below `/jcr:system`; public-access rules of the workspace
 configuration grant read without entries.

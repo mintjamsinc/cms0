@@ -145,7 +145,7 @@ public class JcrLockManager implements LockManager, Adaptable {
 			}
 		}
 
-		try (JcrWorkspace workspace = adaptTo(JcrWorkspaceProvider.class).createSession(new SystemPrincipal(fWorkspace.getSession().getUserID()))) {
+		try (JcrWorkspace workspace = adaptTo(JcrWorkspaceProvider.class).createSession(new SystemPrincipal(fWorkspace.getSession().getUserID()), fWorkspace)) {
 			WorkspaceQuery workspaceQuery = Adaptables.getAdapter(workspace, WorkspaceQuery.class);
 
 			// The acquiring session's identifier, not the throwaway system
@@ -197,7 +197,7 @@ public class JcrLockManager implements LockManager, Adaptable {
 			throw new LockException("Node '" + absPath + "' is not locked.");
 		}
 
-		try (JcrWorkspace workspace = adaptTo(JcrWorkspaceProvider.class).createSession(new SystemPrincipal(fWorkspace.getSession().getUserID()))) {
+		try (JcrWorkspace workspace = adaptTo(JcrWorkspaceProvider.class).createSession(new SystemPrincipal(fWorkspace.getSession().getUserID()), fWorkspace)) {
 			WorkspaceQuery workspaceQuery = Adaptables.getAdapter(workspace, WorkspaceQuery.class);
 
 			if (!lock.getNode().getIdentifier().equals(item.getIdentifier())) {
@@ -293,7 +293,7 @@ public class JcrLockManager implements LockManager, Adaptable {
 		adaptTo(Session.class).checkPrivileges(absPath, Privilege.JCR_LOCK_MANAGEMENT);
 
 		try (JcrWorkspace workspace = adaptTo(JcrWorkspaceProvider.class)
-				.createSession(new SystemPrincipal(fWorkspace.getSession().getUserID()))) {
+				.createSession(new SystemPrincipal(fWorkspace.getSession().getUserID()), fWorkspace)) {
 			WorkspaceQuery workspaceQuery = Adaptables.getAdapter(workspace, WorkspaceQuery.class);
 			int count = workspaceQuery.items().refreshLock(item.getIdentifier(), lockToken);
 			if (count == 0) {

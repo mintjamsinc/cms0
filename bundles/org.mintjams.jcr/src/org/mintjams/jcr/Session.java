@@ -50,13 +50,19 @@ public interface Session extends javax.jcr.Session {
 	 * the groups the user belongs to directly and every ancestor of them, each
 	 * once. A member of {@code a/b/c} is reported in {@code a}, {@code a/b} and
 	 * {@code a/b/c}.
+	 *
+	 * <p>When the identity store cannot be read at the moment this throws
+	 * {@link IllegalStateException} (its cause a
+	 * {@link org.mintjams.jcr.security.PrincipalUnavailableException}) rather
+	 * than answer fewer groups, and asks again on the next call.
 	 */
 	Collection<GroupPrincipal> getGroups();
 
 	/**
 	 * The roles the user of this session holds, by their hierarchical ids:
 	 * the roles granted directly and every ancestor of them, each once, as
-	 * {@link #getGroups()} does for groups.
+	 * {@link #getGroups()} does for groups, and throws as it does when the
+	 * identity store cannot be read.
 	 */
 	Collection<RolePrincipal> getRoles();
 

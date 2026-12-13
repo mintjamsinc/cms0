@@ -177,6 +177,28 @@ public class JcrRepositoryConfiguration implements Adaptable {
 	}
 
 	/**
+	 * The number of session depths told apart (see
+	 * {@link org.mintjams.jcr.SessionFamily}): 0 to 3. A deeper session counts
+	 * as depth 3.
+	 */
+	public static final int SESSION_DEPTHS = 4;
+
+	/**
+	 * How many of a workspace's {@link #getMaxSessions()} places a session of
+	 * the given depth must leave free: {@code (3 - depth) * r}, where {@code r}
+	 * is a sixteenth of {@code maxSessions} and at least 1. A session opens only
+	 * while fewer than {@code maxSessions - reserve} sessions are open. The
+	 * reserve shrinks with depth and is 0 at the deepest, so the deepest family
+	 * waiting can always open its session: a full workspace never leaves every
+	 * family that holds a session waiting for another.
+	 */
+	public int getSessionReserve(int depth) {
+		int d = Math.min(Math.max(depth, 0), SESSION_DEPTHS - 1);
+		int r = Math.max(1, getMaxSessions() / 16);
+		return (SESSION_DEPTHS - 1 - d) * r;
+	}
+
+	/**
 	 * Returns the number of worker threads used to rebuild a workspace's search
 	 * index from scratch on startup (when its index directory is missing),
 	 * configured via {@code org.mintjams.jcr.searchindex.rebuildThreads}.
@@ -184,8 +206,9 @@ public class JcrRepositoryConfiguration implements Adaptable {
 	 * A from-scratch rebuild extracts the full text of every document (Tika),
 	 * which is CPU/IO bound and embarrassingly parallel, so the default is one
 	 * worker per available processor. Each worker holds its own JCR session for
-	 * the duration of the rebuild, so the value is capped below
-	 * {@link #getMaxSessions()} to leave the session/connection pool headroom for
+	 * the duration of the rebuild, so the value is capped below the places a
+	 * workspace's first sessions may take ({@link #getMaxSessions()} less
+	 * {@link #getSessionReserve(int)} for depth 0) to leave headroom for
 	 * the traversal producer <em>and</em> the workspace's other startup-time
 	 * threads (the journal observer, workspace cleaner, garbage collector,
 	 * orphan monitor, and - under clustering - the remote poller), each of which
@@ -209,7 +232,7 @@ public class JcrRepositoryConfiguration implements Adaptable {
 		// per-workspace startup threads that each briefly take a session, so the
 		// worker pool can never starve them (or itself) into a login timeout.
 		int reserved = 6;
-		int cap = Math.max(1, getMaxSessions() - reserved);
+		int cap = Math.max(1, getMaxSessions() - getSessionReserve(0) - reserved);
 		if (value > cap) {
 			value = cap;
 		}

@@ -28,6 +28,7 @@ import java.util.Map.Entry;
 import org.apache.camel.CamelContext;
 import org.apache.camel.Exchange;
 import org.apache.camel.ExchangePattern;
+import org.apache.camel.ExchangePropertyKey;
 import org.apache.camel.ProducerTemplate;
 import org.apache.camel.support.DefaultExchange;
 import org.mintjams.rt.cms.internal.CmsService;
@@ -48,6 +49,13 @@ public class Reply implements Adaptable {
 		Exchange exchange = createExchange(camelContext, fMessageSender);
 		exchange.setPattern(ExchangePattern.InOut);
 		Exchange reply = getProducerTemplate(fMessageSender).send(fMessageSender.getEndpointURI(), exchange);
+		// ProducerTemplate.send() does not throw: a failure is left on the
+		// returned exchange. Throw it, so that a route that failed, or a direct:
+		// endpoint nothing consumes, is not answered as a success.
+		Exception failure = reply.getException();
+		if (failure != null) {
+			throw failure;
+		}
 		fBody = reply.getMessage().getBody();
 		fHeaders = reply.getMessage().getHeaders();
 		fProperties = reply.getProperties();
@@ -61,7 +69,23 @@ public class Reply implements Adaptable {
 		CamelContext camelContext = getCamelContext(messageSender);
 		Exchange exchange = createExchange(camelContext, messageSender);
 		exchange.setPattern(ExchangePattern.InOnly);
-		getProducerTemplate(messageSender).asyncSend(messageSender.getEndpointURI(), exchange);
+		String endpointURI = messageSender.getEndpointURI();
+		// Nobody waits for the outcome, so a failure is logged here unless it
+		// was already reported: a route's error handler logs what it gave up on
+		// and leaves the failed route's id on the exchange (its exhausted flag
+		// is cleared on the way out, so it cannot tell), while a direct:
+		// endpoint that no route consumes fails before any route, and nothing
+		// logs it.
+		getProducerTemplate(messageSender).asyncSend(endpointURI, exchange).whenComplete((sent, error) -> {
+			Throwable failure = (error != null) ? error : ((sent != null) ? sent.getException() : null);
+			if (failure == null) {
+				return;
+			}
+			if (error == null && sent.getProperty(ExchangePropertyKey.FAILURE_ROUTE_ID) != null) {
+				return;
+			}
+			CmsService.getLogger(Reply.class).warn("Could not send to " + endpointURI + ": " + failure.getMessage());
+		});
 	}
 
 	private static CamelContext getCamelContext(MessageSender messageSender) throws Exception {

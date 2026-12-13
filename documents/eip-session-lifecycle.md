@@ -130,7 +130,11 @@ section 3.
 settings as the service user and then writes into each account's home as its
 owner — opens the second context inside the Groovy that needs it and closes it
 in a `finally` there. The Webtop mail pass does this per account. Only one
-context at a time can be *the* `mi:cms.context` of the exchange.
+context at a time can be *the* `mi:cms.context` of the exchange. Holding the
+exchange's session while the second is open is safe: a session opened by
+work that already holds one is kept a place under the session limit, so
+exchanges doing this cannot wait on one another until they time out
+(`documents/database-migration.md`).
 
 ---
 

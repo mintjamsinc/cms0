@@ -27,6 +27,7 @@ import java.util.Collection;
 
 import org.mintjams.jcr.security.GroupPrincipal;
 import org.mintjams.jcr.security.PrincipalNotFoundException;
+import org.mintjams.jcr.security.PrincipalUnavailableException;
 import org.mintjams.jcr.security.PrincipalProvider;
 import org.mintjams.jcr.security.RolePrincipal;
 import org.mintjams.jcr.security.UserPrincipal;
@@ -48,12 +49,12 @@ public class JcrPrincipalProvider implements PrincipalProvider, Adaptable {
 	}
 
 	@Override
-	public Principal getPrincipal(String name) throws PrincipalNotFoundException {
+	public Principal getPrincipal(String name) throws PrincipalNotFoundException, PrincipalUnavailableException {
 		return Activator.getDefault().getPrincipal(name);
 	}
 
 	@Override
-	public UserPrincipal getUserPrincipal(String name) throws PrincipalNotFoundException {
+	public UserPrincipal getUserPrincipal(String name) throws PrincipalNotFoundException, PrincipalUnavailableException {
 		Principal p = getPrincipal(name);
 		if (p instanceof UserPrincipal) {
 			return (UserPrincipal) p;
@@ -62,7 +63,7 @@ public class JcrPrincipalProvider implements PrincipalProvider, Adaptable {
 	}
 
 	@Override
-	public GroupPrincipal getGroupPrincipal(String name) throws PrincipalNotFoundException {
+	public GroupPrincipal getGroupPrincipal(String name) throws PrincipalNotFoundException, PrincipalUnavailableException {
 		Principal p = getPrincipal(name);
 		if (p instanceof GroupPrincipal) {
 			return (GroupPrincipal) p;
@@ -71,12 +72,12 @@ public class JcrPrincipalProvider implements PrincipalProvider, Adaptable {
 	}
 
 	@Override
-	public Collection<GroupPrincipal> getMemberOf(Principal principal) throws PrincipalNotFoundException {
+	public Collection<GroupPrincipal> getMemberOf(Principal principal) throws PrincipalNotFoundException, PrincipalUnavailableException {
 		return Activator.getDefault().getMemberOf(principal);
 	}
 
 	@Override
-	public RolePrincipal getRolePrincipal(String name) throws PrincipalNotFoundException {
+	public RolePrincipal getRolePrincipal(String name) throws PrincipalNotFoundException, PrincipalUnavailableException {
 		Principal p = getPrincipal(name);
 		if (p instanceof RolePrincipal) {
 			return (RolePrincipal) p;
@@ -85,7 +86,7 @@ public class JcrPrincipalProvider implements PrincipalProvider, Adaptable {
 	}
 
 	@Override
-	public Collection<RolePrincipal> getRolesOf(Principal principal) throws PrincipalNotFoundException {
+	public Collection<RolePrincipal> getRolesOf(Principal principal) throws PrincipalNotFoundException, PrincipalUnavailableException {
 		return Activator.getDefault().getRolesOf(principal);
 	}
 

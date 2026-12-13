@@ -1162,6 +1162,10 @@ public class ResourceImpl implements Resource, Adaptable {
 			if (value instanceof Resource) {
 				value = Adaptables.getAdapter(value, Node.class);
 			}
+			if (value instanceof org.mintjams.script.upload.Upload) {
+				// An upload becomes a binary value, read from its stream.
+				value = ((org.mintjams.script.upload.Upload) value).getInputStream();
+			}
 			JCRs.setProperty(getNode(), name, value);
 		} catch (Throwable ex) {
 			throw ResourceException.wrap(ex);

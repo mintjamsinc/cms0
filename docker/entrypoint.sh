@@ -86,6 +86,11 @@ if [[ -n "${CMS_CLUSTER_ENABLED:-}" ]]; then
 	# table; Jetty waits for that store instead of starting with its own.
 	JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS} -Dorg.apache.felix.http.session.store.require=${CMS_CLUSTER_ENABLED}"
 fi
+# The proxies whose forwarding headers count. Set but empty: none. Unset: the
+# loopback and private networks. Spaces are dropped, so the list stays one flag.
+if [[ -n "${CMS_TRUSTED_PROXIES+x}" ]]; then
+	JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS} -Dorg.mintjams.http.proxy.trusted=${CMS_TRUSTED_PROXIES// /}"
+fi
 JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS} ${CMS_JVM_DEFAULT_OPTS:-} ${CMS_JAVA_OPTS:-}"
 export JAVA_TOOL_OPTIONS
 

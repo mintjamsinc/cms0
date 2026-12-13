@@ -243,6 +243,13 @@ a quoted string in the statement is left alone. A value a route author
 concatenates into the statement is a value the route author is escaping by
 hand, and the apostrophe in a customer's name is where that goes wrong.
 
+**`order by` a property you set yourself names its type.** `@jcr:created` sorts
+as a date by itself; a date, a number or a boolean property of the route's own
+is sorted as `xs:dateTime(@commerce:paidAt)`, `xs:decimal(@commerce:total)` or
+`xs:boolean(@commerce:test)`, or the query fails with `unexpected docvalues
+type SORTED_NUMERIC`. The rules for literals, casts and quoting are in
+[search-queries.md](search-queries.md).
+
 **`limit` is a decision, so write it.** A search with no ceiling is a cost
 nobody wrote down, on a route that may one day run against a store a thousand
 times bigger. `result.hasMore()` says the answer was cut short and

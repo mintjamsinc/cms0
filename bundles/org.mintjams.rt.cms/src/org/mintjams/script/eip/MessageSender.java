@@ -117,13 +117,23 @@ public class MessageSender implements Adaptable {
 		return fProperties;
 	}
 
+	/**
+	 * Send a message and wait for the route to finish.
+	 * A failure is thrown: the exception the route ended with, or, for a
+	 * {@code direct:} endpoint no route consumes, Camel's
+	 * {@code DirectConsumerNotAvailableException}. An exception the route
+	 * handled itself ({@code handled="true"}) is not a failure.
+	 */
 	public Reply send() throws Exception {
 		return new Reply(this);
 	}
 
 	/**
 	 * Send a message asynchronously (fire-and-forget).
-	 * Returns immediately without waiting for the Camel route to complete.
+	 * Returns immediately without waiting for the Camel route to complete, so
+	 * a failure never reaches the caller. It is logged instead: by the route's
+	 * own error handler when the route failed, and as a warning naming the
+	 * endpoint when no route consumes a {@code direct:} endpoint.
 	 */
 	public void sendAsync() throws Exception {
 		Reply.sendAsync(this);

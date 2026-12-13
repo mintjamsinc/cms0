@@ -33,6 +33,7 @@ import javax.servlet.http.HttpServletResponse;
 
 import org.mintjams.rt.cms.internal.CmsService;
 import org.mintjams.rt.cms.internal.script.Scripts;
+import org.mintjams.script.web.WebRequestTooLargeException;
 import org.mintjams.tools.collections.AdaptableMap;
 import org.mintjams.tools.lang.Cause;
 import org.mintjams.tools.lang.Strings;
@@ -48,6 +49,20 @@ public class HandleErrorAction implements Action {
 			chain.doAction(context);
 			new ErrorPages(context).setStatus(Webs.getResponseStatus(context)).handle();
 		} catch (Throwable exception) {
+			WebRequestTooLargeException tooLarge = findTooLarge(exception);
+			if (tooLarge != null) {
+				// The request's fault, not the server's: answered 413, logged in one line.
+				CmsService.getLogger(getClass()).warn(Webs.getRequest(context).getRequestURI() + ": " + tooLarge.getMessage());
+				try {
+					if (!Webs.getResponse(context).isCommitted()) {
+						Webs.getResponse(context).setStatus(HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE);
+					}
+					new ErrorPages(context).setStatus(HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE).handle();
+				} catch (Throwable ex) {
+					throw Cause.create(ex).wrap(ActionException.class);
+				}
+				return;
+			}
 			CmsService.getLogger(getClass()).error("An error occurred while processing the request.", exception);
 			try {
 				if (!new ErrorPages(context).setException(exception).handle()) {
@@ -57,6 +72,18 @@ public class HandleErrorAction implements Action {
 				throw Cause.create(ex).wrap(ActionException.class);
 			}
 		}
+	}
+
+	private static WebRequestTooLargeException findTooLarge(Throwable exception) {
+		for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
+			if (cause instanceof WebRequestTooLargeException) {
+				return (WebRequestTooLargeException) cause;
+			}
+			if (cause.getCause() == cause) {
+				break;
+			}
+		}
+		return null;
 	}
 
 	private static class ErrorPages {

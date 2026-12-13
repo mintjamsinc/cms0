@@ -589,7 +589,7 @@ public final class PlatformWiringContributor implements WiringContributor {
 			searchPath = "/jcr:root" + searchPath;
 		}
 		String xpathQuery = searchPath + "//element(*, nt:file)[jcr:contains(., '"
-				+ text.replace("'", "\\'") + "')]";
+				+ text.replace("\\", "\\\\").replace("'", "\\'") + "')]";
 
 		QueryManager queryManager = session.getWorkspace().getQueryManager();
 		RowIterator rows = queryManager.createQuery(xpathQuery, Query.XPATH).execute().getRows();

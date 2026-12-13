@@ -65,6 +65,7 @@ import javax.jcr.version.VersionManager;
 
 import org.mintjams.jcr.JcrPath;
 import org.mintjams.jcr.NamespaceProvider;
+import org.mintjams.jcr.SessionFamily;
 import org.mintjams.jcr.UncheckedRepositoryException;
 import org.mintjams.jcr.security.IdentityProvider;
 import org.mintjams.jcr.security.PrincipalProvider;
@@ -108,6 +109,9 @@ public class JcrWorkspace implements org.mintjams.jcr.Workspace, Closeable, Adap
 	private WorkspaceQuery fWorkspaceQuery;
 	private PrincipalProvider fPrincipalProvider;
 	private IdentityProvider fIdentityProvider;
+	/** The family the session joined when it opened, and its depth there. Guarded by the provider's active sessions. */
+	private SessionFamily fFamily;
+	private int fDepth;
 
 	private JcrWorkspace(UserPrincipal principal, JcrWorkspaceProvider workspaceProvider) {
 		fUserPrincipal = principal;
@@ -117,6 +121,38 @@ public class JcrWorkspace implements org.mintjams.jcr.Workspace, Closeable, Adap
 
 	public static JcrWorkspace create(UserPrincipal principal, JcrWorkspaceProvider workspaceProvider) {
 		return new JcrWorkspace(principal, workspaceProvider);
+	}
+
+	/**
+	 * Records the family the session joined when it opened. Called by the
+	 * provider once the session is counted.
+	 */
+	void joinFamily(SessionFamily family, int depth) {
+		fFamily = family;
+		fDepth = depth;
+		family.opened(depth);
+	}
+
+	/**
+	 * Takes the session out of its family. Called by the provider when the
+	 * session stops being counted.
+	 */
+	void leaveFamily() {
+		SessionFamily family = fFamily;
+		if (family != null) {
+			fFamily = null;
+			family.closed(fDepth);
+		}
+	}
+
+	/**
+	 * The family the session belongs to, so that work done on its behalf on
+	 * another thread opens its sessions there; the current one if the session
+	 * has none (it is not open).
+	 */
+	public SessionFamily getSessionFamily() {
+		SessionFamily family = fFamily;
+		return (family != null) ? family : SessionFamily.current();
 	}
 
 	public JcrWorkspace open() throws IOException, SQLException {
@@ -253,7 +289,8 @@ public class JcrWorkspace implements org.mintjams.jcr.Workspace, Closeable, Adap
 		}
 
 		// Perform copy
-		try (JcrWorkspace workspace = adaptTo(JcrWorkspaceProvider.class).createSession(new ServicePrincipal(fUserPrincipal.getName()))) {
+		try (JcrWorkspace workspace = adaptTo(JcrWorkspaceProvider.class)
+				.createSession(new ServicePrincipal(fUserPrincipal.getName()), this)) {
 			for (String lockToken : getLockManager().getLockTokens()) {
 				workspace.getLockManager().addLockToken(lockToken);
 			}
@@ -532,7 +569,8 @@ public class JcrWorkspace implements org.mintjams.jcr.Workspace, Closeable, Adap
 		}
 
 		// Perform move
-		try (JcrWorkspace workspace = adaptTo(JcrWorkspaceProvider.class).createSession(new ServicePrincipal(fUserPrincipal.getName()))) {
+		try (JcrWorkspace workspace = adaptTo(JcrWorkspaceProvider.class)
+				.createSession(new ServicePrincipal(fUserPrincipal.getName()), this)) {
 			for (String lockToken : getLockManager().getLockTokens()) {
 				workspace.getLockManager().addLockToken(lockToken);
 			}

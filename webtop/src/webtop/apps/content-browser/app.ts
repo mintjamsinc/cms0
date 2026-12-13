@@ -426,7 +426,7 @@ function tokenizeFullText(s: string): FullTextToken[] {
 }
 
 // Escape a string for embedding in a single-quoted XPath literal, matching the
-// existing convention in QueryExecutor / JcrXPathQuery (single quote -> \').
+// convention JcrXPathQuery reads (backslash -> \\, single quote -> \').
 function escapeXPathLiteral(s: string): string {
 	return s.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 }

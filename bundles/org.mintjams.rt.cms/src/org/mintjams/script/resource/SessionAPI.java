@@ -40,6 +40,15 @@ public class SessionAPI implements Adaptable {
 		return (SessionAPI) context.getAttribute(SessionAPI.class.getSimpleName());
 	}
 
+	/**
+	 * Opens a session as the service user and makes it the context's session
+	 * until it is closed: code that asks the context for its session
+	 * ({@code context.session}, the script APIs) acts as that user meanwhile.
+	 * The session it replaces stays open, with its unsaved changes, and is the
+	 * context's session again once the returned one is closed; calls may be
+	 * nested. Close the returned session when done, for one with
+	 * {@code withCloseable}.
+	 */
 	public Session switchUser(String userId) throws ResourceException {
 		return fContext.switchSession(new ServiceUserCredentials(userId));
 	}

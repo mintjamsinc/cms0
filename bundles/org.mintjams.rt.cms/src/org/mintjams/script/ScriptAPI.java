@@ -77,6 +77,7 @@ public class ScriptAPI implements Adaptable {
 		WorkspaceScriptContext context = null;
 		try {
 			context = new WorkspaceScriptContext(fContext.getWorkspaceName());
+			context.setSessionFamily(fContext.getSessionFamily());
 			context.setCredentials(new CmsServiceCredentials());
 			Scripts.prepareAPIs(context);
 			return context;
@@ -90,6 +91,7 @@ public class ScriptAPI implements Adaptable {
 		WorkspaceScriptContext context = null;
 		try {
 			context = new WorkspaceScriptContext(fContext.getWorkspaceName());
+			context.setSessionFamily(fContext.getSessionFamily());
 			context.setCredentials(new ServiceUserCredentials(userId));
 			Scripts.prepareAPIs(context);
 			context.getSession();  // Ensure that the session is created to validate the credentials
@@ -113,6 +115,7 @@ public class ScriptAPI implements Adaptable {
 		WorkspaceScriptContext context = null;
 		try {
 			context = new WorkspaceScriptContext(fContext.getWorkspaceName());
+			context.setSessionFamily(fContext.getSessionFamily());
 			context.setCredentials(new ServiceUserCredentials(userId));
 			Scripts.prepareAPIs(context);
 			WorkspaceUserHomes.ensureUserHome(context.adaptTo(javax.jcr.Session.class));
@@ -128,6 +131,7 @@ public class ScriptAPI implements Adaptable {
 		WorkspaceScriptContext context = null;
 		try {
 			context = new WorkspaceScriptContext(fContext.getWorkspaceName());
+			context.setSessionFamily(fContext.getSessionFamily());
 			context.setCredentials(new GuestCredentials());
 			Scripts.prepareAPIs(context);
 			return context;

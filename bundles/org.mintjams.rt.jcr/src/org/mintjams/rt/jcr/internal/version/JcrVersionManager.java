@@ -132,7 +132,7 @@ public class JcrVersionManager implements VersionManager, Adaptable {
 			}
 		}
 
-		try (JcrWorkspace workspace = adaptTo(JcrWorkspaceProvider.class).createSession(new SystemPrincipal(fWorkspace.getSession().getUserID()))) {
+		try (JcrWorkspace workspace = adaptTo(JcrWorkspaceProvider.class).createSession(new SystemPrincipal(fWorkspace.getSession().getUserID()), fWorkspace)) {
 			for (String lockToken : fWorkspace.getLockManager().getLockTokens()) {
 				workspace.getLockManager().addLockToken(lockToken);
 			}
@@ -259,7 +259,7 @@ public class JcrVersionManager implements VersionManager, Adaptable {
 			return;
 		}
 
-		try (JcrWorkspace workspace = adaptTo(JcrWorkspaceProvider.class).createSession(new SystemPrincipal(fWorkspace.getSession().getUserID()))) {
+		try (JcrWorkspace workspace = adaptTo(JcrWorkspaceProvider.class).createSession(new SystemPrincipal(fWorkspace.getSession().getUserID()), fWorkspace)) {
 			for (String lockToken : fWorkspace.getLockManager().getLockTokens()) {
 				workspace.getLockManager().addLockToken(lockToken);
 			}
@@ -425,7 +425,7 @@ public class JcrVersionManager implements VersionManager, Adaptable {
 			throw new VersionException("Node cannot be restored to its root version.");
 		}
 
-		try (JcrWorkspace workspace = adaptTo(JcrWorkspaceProvider.class).createSession(new SystemPrincipal(fWorkspace.getSession().getUserID()))) {
+		try (JcrWorkspace workspace = adaptTo(JcrWorkspaceProvider.class).createSession(new SystemPrincipal(fWorkspace.getSession().getUserID()), fWorkspace)) {
 			WorkspaceQuery workspaceQuery = Adaptables.getAdapter(workspace, WorkspaceQuery.class);
 			String itemPath = workspaceQuery.getResolved(JcrPath.valueOf(absPath).toString());
 
@@ -528,7 +528,7 @@ public class JcrVersionManager implements VersionManager, Adaptable {
 			throw new VersionException("Node cannot be unchecked-out to its root version.");
 		}
 
-		try (JcrWorkspace workspace = adaptTo(JcrWorkspaceProvider.class).createSession(new SystemPrincipal(fWorkspace.getSession().getUserID()))) {
+		try (JcrWorkspace workspace = adaptTo(JcrWorkspaceProvider.class).createSession(new SystemPrincipal(fWorkspace.getSession().getUserID()), fWorkspace)) {
 			WorkspaceQuery workspaceQuery = Adaptables.getAdapter(workspace, WorkspaceQuery.class);
 			String itemPath = item.getPath();
 			Version version = getBaseVersion(item.getPath());
@@ -586,7 +586,7 @@ public class JcrVersionManager implements VersionManager, Adaptable {
 		adaptTo(Session.class).checkPrivileges(item.getPath(), Privilege.JCR_VERSION_MANAGEMENT);
 		checkItemState(item);
 
-		try (JcrWorkspace workspace = adaptTo(JcrWorkspaceProvider.class).createSession(new SystemPrincipal(fWorkspace.getSession().getUserID()))) {
+		try (JcrWorkspace workspace = adaptTo(JcrWorkspaceProvider.class).createSession(new SystemPrincipal(fWorkspace.getSession().getUserID()), fWorkspace)) {
 			WorkspaceQuery workspaceQuery = Adaptables.getAdapter(workspace, WorkspaceQuery.class);
 
 			for (String lockToken : fWorkspace.getLockManager().getLockTokens()) {

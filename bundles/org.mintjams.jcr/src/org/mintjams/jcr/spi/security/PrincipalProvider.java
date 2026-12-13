@@ -39,14 +39,17 @@ public interface PrincipalProvider {
 	 * @param name the principal name
 	 * @return the principal with the specified name
 	 * @throws PrincipalNotFoundException if no such principal exists
+	 * @throws PrincipalUnavailableException if the identity store cannot be read at the moment, so
+	 *         that whether the principal exists cannot be told
 	 */
-	Principal getPrincipal(String name) throws PrincipalNotFoundException;
+	Principal getPrincipal(String name) throws PrincipalNotFoundException, PrincipalUnavailableException;
 
 	/**
 	 * Tells whether a principal is known by the specified name, for the callers
 	 * that act on its absence and so must tell "does not exist" from "cannot be
-	 * told": {@link #getPrincipal(String)} reports both as
-	 * {@link PrincipalNotFoundException}.
+	 * told". {@link #getPrincipal(String)} is to report a store it cannot
+	 * read as {@link PrincipalUnavailableException}, but a provider may still
+	 * report both as {@link PrincipalNotFoundException}.
 	 *
 	 * <p>{@code false} is a statement: this provider could look, and no
 	 * principal is known by the name. A provider that could not look (its
@@ -64,6 +67,7 @@ public interface PrincipalProvider {
 	 * @throws PrincipalUnavailableException if it cannot be told at the moment
 	 */
 	default boolean hasPrincipal(String name) throws PrincipalUnavailableException {
+		// getPrincipal's PrincipalUnavailableException passes through.
 		try {
 			getPrincipal(name);
 			return true;
@@ -79,8 +83,10 @@ public interface PrincipalProvider {
 	 * @param name the user principal name
 	 * @return the user principal with the specified name
 	 * @throws PrincipalNotFoundException if no such user principal exists
+	 * @throws PrincipalUnavailableException if the identity store cannot be read at the moment, so
+	 *         that whether the principal exists cannot be told
 	 */
-	UserPrincipal getUserPrincipal(String name) throws PrincipalNotFoundException;
+	UserPrincipal getUserPrincipal(String name) throws PrincipalNotFoundException, PrincipalUnavailableException;
 
 	/**
 	 * Returns the group principal with the specified name.
@@ -88,8 +94,10 @@ public interface PrincipalProvider {
 	 * @param name the group principal name
 	 * @return the group principal with the specified name
 	 * @throws PrincipalNotFoundException if no such group principal exists
+	 * @throws PrincipalUnavailableException if the identity store cannot be read at the moment, so
+	 *         that whether the principal exists cannot be told
 	 */
-	GroupPrincipal getGroupPrincipal(String name) throws PrincipalNotFoundException;
+	GroupPrincipal getGroupPrincipal(String name) throws PrincipalNotFoundException, PrincipalUnavailableException;
 
 	/**
 	 * Returns the collection of group principals that the specified principal is a member of:
@@ -99,8 +107,10 @@ public interface PrincipalProvider {
 	 * @param principal the principal
 	 * @return the collection of group principals that the specified principal is a member of
 	 * @throws PrincipalNotFoundException if the specified principal does not exist
+	 * @throws PrincipalUnavailableException if the identity store cannot be read at the moment, so
+	 *         that whether the principal exists cannot be told
 	 */
-	Collection<GroupPrincipal> getMemberOf(Principal principal) throws PrincipalNotFoundException;
+	Collection<GroupPrincipal> getMemberOf(Principal principal) throws PrincipalNotFoundException, PrincipalUnavailableException;
 
 	/**
 	 * Returns the role principal with the specified name.
@@ -108,8 +118,10 @@ public interface PrincipalProvider {
 	 * @param name the role principal name
 	 * @return the role principal with the specified name
 	 * @throws PrincipalNotFoundException if no such role principal exists
+	 * @throws PrincipalUnavailableException if the identity store cannot be read at the moment, so
+	 *         that whether the principal exists cannot be told
 	 */
-	RolePrincipal getRolePrincipal(String name) throws PrincipalNotFoundException;
+	RolePrincipal getRolePrincipal(String name) throws PrincipalNotFoundException, PrincipalUnavailableException;
 
 	/**
 	 * Returns the collection of role principals held by the specified user principal.
@@ -118,7 +130,9 @@ public interface PrincipalProvider {
 	 * @return the collection of role principals the user holds: the roles granted directly
 	 *         and every ancestor of them, by their hierarchical ids, each once
 	 * @throws PrincipalNotFoundException if the specified principal does not exist
+	 * @throws PrincipalUnavailableException if the identity store cannot be read at the moment, so
+	 *         that whether the principal exists cannot be told
 	 */
-	Collection<RolePrincipal> getRolesOf(Principal principal) throws PrincipalNotFoundException;
+	Collection<RolePrincipal> getRolesOf(Principal principal) throws PrincipalNotFoundException, PrincipalUnavailableException;
 
 }
