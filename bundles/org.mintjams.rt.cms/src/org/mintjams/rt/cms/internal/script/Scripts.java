@@ -107,6 +107,7 @@ public class Scripts {
 		ctx.setAttribute(ClusterAPI.class.getSimpleName(), cluster);
 		ctx.setAttribute(SearchIndexAPI.class.getSimpleName(), new SearchIndexAPI(ctx));
 		ctx.setAttribute(PackageAPI.class.getSimpleName(), new PackageAPI(ctx));
+		ctx.setAttribute(ProvisioningAPI.class.getSimpleName(), new ProvisioningAPI(ctx));
 		ctx.setAttribute(LocalServiceAPI.class.getSimpleName(), new LocalServiceAPI(ctx));
 		ctx.setAttribute(UploadAPI.class.getSimpleName(), new UploadAPI(ctx));
 		if (ctx.getAttribute("request") != null) {

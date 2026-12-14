@@ -1,0 +1,51 @@
+# Provisioning for applying descriptors from Tasks
+# (/etc/bpm/{processes,scripts,forms}/system/provisioning, ProvisioningAPI).
+#
+# Applied idempotently on every boot by Session.deploy(); see README.md in this
+# folder for the mechanism.
+#
+# Authorization model:
+#   - The BPMN service task runs as provisioning-service-user (runAs) — without
+#     it the script would be evaluated as guest, which cannot read the script
+#     resource. The service account only needs jcr:read on the script folder;
+#     the real gate (the initiator's administrator role) is enforced inside the
+#     script and again inside ProvisioningAPI, which does the work in a service
+#     session acting for the initiator.
+#   - /etc/jcr/provisioning is the repository folder of descriptors that an
+#     administrator applies from Tasks (never at boot). A descriptor may carry
+#     the password of a user who signs in, so the folder is closed to everyone
+#     but administrators (who bypass ACLs). The root of a workspace grants
+#     jcr:read to everyone, so the folder is closed with an explicit deny.
+#   - /var/lib/provisioning holds when each descriptor was last applied from
+#     Tasks (applied/<source>/<name>: sha256, when, by whom). It is the
+#     platform's, closed the same way.
+
+users:
+  # Non-interactive service account for the script (BPMN runAs).
+  # No password, cannot sign in; an ordinary principal subject to ACLs.
+  - id: provisioning-service-user
+    service: true
+    displayName: Provisioning Service
+
+nodes:
+  # The script must be readable by the service account.
+  - path: /etc/bpm/scripts/system/provisioning
+    primaryType: nt:folder
+    acl:
+      - user: provisioning-service-user
+        privileges: jcr:read
+        effect: allow
+  # Descriptors applied from Tasks, closed to everyone but administrators.
+  - path: /etc/jcr/provisioning
+    primaryType: nt:folder
+    acl:
+      - principal: everyone
+        privileges: jcr:read
+        effect: deny
+  # Application records, closed to everyone but administrators.
+  - path: /var/lib/provisioning
+    primaryType: nt:folder
+    acl:
+      - principal: everyone
+        privileges: jcr:read
+        effect: deny

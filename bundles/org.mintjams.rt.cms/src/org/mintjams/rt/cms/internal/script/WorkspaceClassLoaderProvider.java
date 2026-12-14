@@ -42,6 +42,7 @@ import javax.jcr.PathNotFoundException;
 import javax.jcr.RepositoryException;
 import javax.jcr.Session;
 
+import org.codehaus.groovy.runtime.InvokerHelper;
 import org.mintjams.jcr.nodetype.NodeType;
 import org.mintjams.jcr.util.JCRs;
 import org.mintjams.rt.cms.internal.CmsService;
@@ -91,9 +92,15 @@ public class WorkspaceClassLoaderProvider implements Closeable, Adaptable {
 
 	@Override
 	public synchronized void close() throws IOException {
+		GroovyClassLoader groovyClassLoader;
+		WorkspaceClassLoader workspaceClassLoader;
 		synchronized (fCachedFiles) {
-			closeClassLoader();
+			groovyClassLoader = fGroovyClassLoader;
+			workspaceClassLoader = fWorkspaceClassLoader;
+			fGroovyClassLoader = null;
+			fWorkspaceClassLoader = null;
 		}
+		retire(groovyClassLoader, workspaceClassLoader);
 		fCloser.close();
 	}
 
@@ -114,14 +121,26 @@ public class WorkspaceClassLoaderProvider implements Closeable, Adaptable {
 		return fWorkspaceClassLoader;
 	}
 
-	private void closeClassLoader() {
-		if (fGroovyClassLoader != null) {
-			fGroovyClassLoader.clearCache();
-			fGroovyClassLoader = null;
+	// Retires a generation that can no longer be handed out. A script may still be
+	// compiling on its GroovyClassLoader - an EIP route or a request that obtained
+	// it before the swap - so the loader's caches are left alone:
+	// GroovyClassLoader.clearCache() empties the class cache under that compile, and
+	// when the compile then needs a class it had already resolved from that cache
+	// (a superclass, when its subclass is defined), Groovy recompiles it from source
+	// while still holding the source cache's lock, which it cannot take a second
+	// time: the thread waits on itself forever, and every later clearCache() on the
+	// loader with it. Only the meta classes are released here, as clearCache() would;
+	// the loader and the classes it defined are collected once nothing uses them.
+	// Called without holding fCachedFiles, so that nothing done here can keep the
+	// Deployer, its event delivery or close() waiting.
+	private void retire(GroovyClassLoader groovyClassLoader, WorkspaceClassLoader workspaceClassLoader) {
+		if (groovyClassLoader != null) {
+			for (Class<?> c : groovyClassLoader.getLoadedClasses()) {
+				InvokerHelper.removeClass(c);
+			}
 		}
-		if (fWorkspaceClassLoader != null) {
-			IOs.closeQuietly(fWorkspaceClassLoader);
-			fWorkspaceClassLoader = null;
+		if (workspaceClassLoader != null) {
+			IOs.closeQuietly(workspaceClassLoader);
 		}
 		fScriptCacheManager.clearCache();
 	}
@@ -150,6 +169,8 @@ public class WorkspaceClassLoaderProvider implements Closeable, Adaptable {
 	}
 
 	private void reload(boolean force) {
+		GroovyClassLoader previousGroovyClassLoader;
+		WorkspaceClassLoader previousWorkspaceClassLoader;
 		synchronized (fCachedFiles) {
 			if (!force) {
 				if (!fHasChanges) {
@@ -165,21 +186,15 @@ public class WorkspaceClassLoaderProvider implements Closeable, Adaptable {
 			// momentary null that a close-then-open would expose. The previous
 			// generation keeps serving until the replacement is ready, and is only
 			// retired once it can no longer be handed out.
-			GroovyClassLoader previousGroovyClassLoader = fGroovyClassLoader;
-			WorkspaceClassLoader previousWorkspaceClassLoader = fWorkspaceClassLoader;
+			previousGroovyClassLoader = fGroovyClassLoader;
+			previousWorkspaceClassLoader = fWorkspaceClassLoader;
 
 			openClassLoader();
-
-			if (previousGroovyClassLoader != null) {
-				previousGroovyClassLoader.clearCache();
-			}
-			if (previousWorkspaceClassLoader != null) {
-				IOs.closeQuietly(previousWorkspaceClassLoader);
-			}
-			fScriptCacheManager.clearCache();
-
-			CmsService.getLogger(getClass()).info("The class loader has been reloaded successfully.");
 		}
+
+		retire(previousGroovyClassLoader, previousWorkspaceClassLoader);
+
+		CmsService.getLogger(getClass()).info("The class loader has been reloaded successfully.");
 	}
 
 	private void reload() {
@@ -389,21 +404,31 @@ public class WorkspaceClassLoaderProvider implements Closeable, Adaptable {
 						fCloseRequested = true;
 						break;
 					}
-					Event event;
+					Event event = null;
 					synchronized (fEvents) {
-						if (fEvents.isEmpty()) {
-							reload();
-							try {
-								fEvents.wait();
-							} catch (InterruptedException ignore) {}
-							continue;
+						if (!fEvents.isEmpty()) {
+							event = fEvents.remove(0);
 						}
+					}
 
-						event = fEvents.remove(0);
-						if (Thread.interrupted()) {
-							fCloseRequested = true;
-							break;
+					if (event == null) {
+						// The queue has run dry: apply what was deployed. Not under
+						// fEvents, so that handleEvent() - called on the event delivery
+						// thread - never waits for a reload.
+						reload();
+						synchronized (fEvents) {
+							if (fEvents.isEmpty() && !fCloseRequested) {
+								try {
+									fEvents.wait();
+								} catch (InterruptedException ignore) {}
+							}
 						}
+						continue;
+					}
+
+					if (Thread.interrupted()) {
+						fCloseRequested = true;
+						break;
 					}
 
 					try {

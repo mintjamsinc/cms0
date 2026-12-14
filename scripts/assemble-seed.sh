@@ -157,6 +157,11 @@ copy_tree "${SEED_ASSETS}/system/deploy/etc/bpm/processes/system/searchindex" "$
 copy_tree "${SEED_ASSETS}/system/deploy/etc/bpm/scripts/system/searchindex" "${SEED_ASSETS}/workspace/deploy/etc/bpm/scripts/system/searchindex"
 copy_tree "${SEED_ASSETS}/system/deploy/etc/bpm/forms/system/searchindex" "${SEED_ASSETS}/workspace/deploy/etc/bpm/forms/system/searchindex"
 copy_tree "${SEED_ASSETS}/system/provisioning/searchindex.yml" "${SEED_ASSETS}/workspace/provisioning/searchindex.yml"
+# provisioning from Tasks: every workspace applies its own descriptors
+copy_tree "${SEED_ASSETS}/system/deploy/etc/bpm/processes/system/provisioning" "${SEED_ASSETS}/workspace/deploy/etc/bpm/processes/system/provisioning"
+copy_tree "${SEED_ASSETS}/system/deploy/etc/bpm/scripts/system/provisioning" "${SEED_ASSETS}/workspace/deploy/etc/bpm/scripts/system/provisioning"
+copy_tree "${SEED_ASSETS}/system/deploy/etc/bpm/forms/system/provisioning" "${SEED_ASSETS}/workspace/deploy/etc/bpm/forms/system/provisioning"
+copy_tree "${SEED_ASSETS}/system/provisioning/provisioning.yml" "${SEED_ASSETS}/workspace/provisioning/provisioning.yml"
 # workspace secrets: every workspace closes its own /etc/security
 copy_tree "${SEED_ASSETS}/system/provisioning/security.yml" "${SEED_ASSETS}/workspace/provisioning/security.yml"
 echo "OK: ${SEED_DIR} assembled from ${SEED_SOURCE} and ${WEBTOP_DIST}"

@@ -127,6 +127,15 @@ type Query {
 
   """What uninstalling the installed packages with these ids together would do, and what the checks found: PackageAPI.inspectUninstall as JSON (ok, packages, order, findings, ...). Administrators only. See documents/packages.md."""
   packageUninstallInspection(ids: [String!]!): JSON
+
+  """The provisioning descriptors an administrator can apply from Tasks: those in the workspace's folder on the file system (<workspace>/etc/jcr/provisioning, source disk) and in the repository folder /etc/jcr/provisioning (source repository), each with its sha256, sections and the findings of the checks: ProvisioningAPI.list as JSON (descriptors, truncated, ...). With text, each descriptor's text too. Administrators only. See documents/cms-provisioning.md."""
+  provisioningDescriptors(text: Boolean = false): JSON
+
+  """One provisioning descriptor with its text, as provisioningDescriptors gives it (source disk or repository, name the file name), or null when there is none: ProvisioningAPI.read as JSON. Administrators only. See documents/cms-provisioning.md."""
+  provisioningDescriptor(source: String!, name: String!): JSON
+
+  """What applying the chosen provisioning descriptors would do now, saving nothing: the same checks as the application, then each entry judged as the application would judge it. selection lists the descriptors as [{source, name, sha256}] (sha256 refuses one that has changed). The result has the shape of a provisioning job's result: state planned, refused or failed (the application would stop at the failed item), the descriptors with their items, the counts. ProvisioningAPI.plan as JSON. Administrators only. See documents/cms-provisioning.md."""
+  provisioningPlan(selection: JSON!): JSON
 }
 
 """An installed package: its installation record under /etc/packages/<id>/."""
@@ -317,6 +326,9 @@ type Mutation {
 
   """Signal a package installation or uninstallation job to abort. Package jobs are queued by the package-install / package-uninstall BPMN processes; the work stops before its commit and is rolled back."""
   abortPackageJob(input: AbortPackageJobInput!): JobRef!
+
+  """Signal a provisioning job (queued by the provisioning-apply BPMN process) to abort. The abort is honoured while the job waits for the deployment lease; once it applies, the job runs to the end."""
+  abortProvisioningJob(input: AbortProvisioningJobInput!): JobRef!
 
   """
   Publishes a topic message to the subscribers of this workspace (Subscription.topicMessage), on every node of the cluster.
@@ -830,6 +842,10 @@ input AbortSearchIndexRebuildInput {
 }
 
 input AbortPackageJobInput {
+  jobId: String!
+}
+
+input AbortProvisioningJobInput {
   jobId: String!
 }
 

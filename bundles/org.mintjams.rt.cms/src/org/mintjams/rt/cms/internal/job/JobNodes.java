@@ -216,6 +216,10 @@ public final class JobNodes {
 	public static final String PROP_PACKAGE_PATH = "jobPackagePath";
 	/** Package uninstallation jobs: the ids of the packages to uninstall (multi-valued). */
 	public static final String PROP_PACKAGE_IDS = "jobPackageIds";
+
+	// Provisioning jobs ------------------------------------------------------
+	/** Provisioning jobs: the chosen descriptors, as {@code source:name} (multi-valued). */
+	public static final String PROP_PROVISIONING_DESCRIPTORS = "jobProvisioningDescriptors";
 	/**
 	 * Set on completion by jobs whose result is a small summary for the
 	 * completion screen rather than an artifact (package jobs): the summary as

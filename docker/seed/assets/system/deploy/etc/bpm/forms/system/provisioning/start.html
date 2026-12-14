@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Apply Provisioning — Start</title>
+<style>
+	/* Everything this form draws with comes from wt-ui.css, injected by the
+	   wt-ui.esm.js bundle's initUi() (loaded via the form host's
+	   webtopBaseUrl). [v-cloak] has to stay inline to cover the paint before
+	   that sheet has loaded. */
+	[v-cloak] { display: none; }
+	/* The form body is a scrolling flex column: a child that scrolls sideways
+	   would otherwise shrink to a sliver of its rows. */
+	.descriptor-list { flex-shrink: 0; }
+	.descriptor-select { width: 2rem; }
+	.descriptor-name { min-width: 9rem; }
+	.descriptor-finding { display: flex; gap: 0.375rem; align-items: baseline; }
+	/* The findings row continues the descriptor's row above it. */
+	tr.descriptor-has-findings > td { border-bottom: none; }
+	tr.descriptor-findings > td { padding-top: 0; }
+	/* The preview: what each chosen descriptor's entries would come to. */
+	.plan-descriptor { display: flex; flex-direction: column; gap: 0.5rem; flex-shrink: 0; }
+	.plan-descriptor > .overflow-auto, .plan-counts { flex-shrink: 0; }
+</style>
+</head>
+<body>
+<main id="app" v-cloak class="wt-form" @mounted="onMounted" @unmount="onUnmount">
+	<div class="wt-form-header">
+		<h1 class="wt-form-title">{{ t('start.title', null, 'Apply Provisioning') }}</h1>
+		<p class="wt-form-subtitle">{{ t('start.subtitle', null, 'Apply provisioning descriptors to this workspace without a restart.') }}</p>
+	</div>
+
+	<div class="wt-form-body">
+		<template v-if="!plan">
+		<p class="mt-0">{{ t('start.description', null, 'Choose the descriptors to apply. Applying creates what does not exist yet and adds access control entries; existing users, groups and roles stay as they are.') }}</p>
+
+		<div v-if="loading" class="text-muted">{{ t('start.loading', null, 'Loading the descriptors…') }}</div>
+
+		<div v-if="!loading && isAdmin === true && listed && descriptors.length === 0" class="text-muted">
+			{{ t('start.none', null, 'There are no descriptors. Place a .yml file in /etc/jcr/provisioning in the repository, or in etc/jcr/provisioning in the workspace folder on the server.') }}
+		</div>
+
+		<div v-for="source in truncatedSources" :key="source" class="alert wt-warning">
+			<i class="bi bi-exclamation-triangle"></i>
+			<div>{{ t('start.truncated', { source: sourceLabel(source), max: maxPerSource }, sourceLabel(source) + ': only the first ' + maxPerSource + ' descriptors are listed.') }}</div>
+		</div>
+
+		<!-- Above the list, where it is seen without scrolling. -->
+		<div v-if="viewNotice" class="alert wt-warning">
+			<i class="bi bi-exclamation-triangle"></i>
+			<div>{{ viewNotice }}</div>
+		</div>
+
+		<div v-if="descriptors.length" class="overflow-auto descriptor-list">
+			<table class="wt wt-rows">
+				<thead>
+					<tr>
+						<th class="descriptor-select"></th>
+						<th>{{ t('start.col.descriptor', null, 'Descriptor') }}</th>
+						<th>{{ t('start.col.contents', null, 'Contents') }}</th>
+						<th>{{ t('start.col.modified', null, 'Modified') }}</th>
+						<th>{{ t('start.col.applied', null, 'Applied from Tasks') }}</th>
+						<th></th>
+					</tr>
+				</thead>
+				<tbody>
+					<!-- Two rows per descriptor: what it is, then what the checks
+					     found across the whole width (a check's message is long). -->
+					<template v-for="d in descriptors" :key="d.id">
+					<tr :class="{'descriptor-has-findings': d.findings.length}">
+						<td><wt-checkbox v-if="d.ok" v-model="d.selected" :disabled="starting || started"></wt-checkbox></td>
+						<td class="wt-wrap descriptor-name">
+							<div class="text-break">{{ d.name }}</div>
+							<div class="text-muted">{{ sourceLabel(d.source) }}</div>
+						</td>
+						<td class="wt-wrap">{{ sectionsText(d) }}</td>
+						<td class="wt-wrap">
+							<div>{{ formatDate(d.lastModified) }}</div>
+							<div v-if="d.lastModifiedBy" class="text-muted">{{ d.lastModifiedBy }}</div>
+						</td>
+						<!-- When it was last applied from Tasks, and whether it has
+						     changed since. A disk descriptor is applied at every boot
+						     too, so one never applied from Tasks says that instead. -->
+						<td class="wt-wrap">
+							<div :class="appliedClass(d)">{{ appliedText(d) }}</div>
+							<div v-if="d.lastApplied" class="text-muted">{{ formatDate(d.lastApplied.appliedAt) }}</div>
+							<div v-if="d.lastApplied && d.lastApplied.appliedBy" class="text-muted">{{ d.lastApplied.appliedBy }}</div>
+						</td>
+						<td><button v-if="d.size <= maxSize" class="wt wt-slim" type="button" :disabled="viewLoading" @click="onView(d)">{{ t('start.view', null, 'View') }}</button></td>
+					</tr>
+					<tr v-if="d.findings.length" class="descriptor-findings">
+						<td></td>
+						<td colspan="5" class="wt-wrap">
+							<div v-for="(f, i) in d.findings" :key="i" class="descriptor-finding" :class="f.severity === 'error' ? 'text-danger' : 'text-warning'">
+								<i class="bi" :class="f.severity === 'error' ? 'bi-exclamation-octagon' : 'bi-exclamation-triangle'"></i>
+								<div>
+									<div>{{ findingText(f) }}</div>
+									<div v-if="f.message" class="text-muted text-break">{{ f.message }}</div>
+								</div>
+							</div>
+						</td>
+					</tr>
+					</template>
+				</tbody>
+			</table>
+		</div>
+		</template>
+
+		<!-- The preview replaces the list until Back: what applying the
+		     chosen descriptors would do, worked out without changing anything. -->
+		<template v-if="plan">
+			<div v-if="plan.state === 'planned'" class="alert wt-info">
+				<i class="bi bi-info-circle"></i>
+				<div>{{ t('plan.planned', null, 'Applying the chosen descriptors would do the following. Nothing has been changed yet.') }}</div>
+			</div>
+			<div v-if="plan.state === 'refused'" class="alert wt-danger">
+				<i class="bi bi-exclamation-octagon"></i>
+				<div>{{ t('plan.refused', null, 'A chosen descriptor cannot be applied as it is, so applying would change nothing. Fix it or choose again.') }}</div>
+			</div>
+			<div v-if="plan.state === 'failed'" class="alert wt-danger">
+				<i class="bi bi-exclamation-octagon"></i>
+				<div>
+					<div>{{ t('plan.failed', null, 'Applying would stop at the entry that fails; the entries before it would be applied.') }}</div>
+					<div v-if="plan.message" class="text-break">{{ plan.message }}</div>
+				</div>
+			</div>
+
+			<table v-if="plan.state !== 'refused'" class="wt wt-rows plan-counts">
+				<tbody>
+					<tr v-for="outcome in OUTCOMES" :key="outcome"><td>{{ planOutcomeLabel(outcome) }}</td><td style="text-align: right">{{ (plan.counts && plan.counts[outcome]) || 0 }}</td></tr>
+				</tbody>
+			</table>
+
+			<div v-for="d in plan.descriptors" :key="d.id" class="plan-descriptor">
+				<div class="fw-semibold text-break">{{ d.name }} <span class="text-muted">— {{ sourceLabel(d.source) }}</span></div>
+				<div v-for="(f, i) in d.refused" :key="i" class="descriptor-finding text-danger">
+					<i class="bi bi-exclamation-octagon"></i>
+					<div>
+						<div>{{ findingText(f) }}</div>
+						<div v-if="f.message" class="text-muted text-break">{{ f.message }}</div>
+					</div>
+				</div>
+				<div v-if="!d.refused.length && !d.items.length" class="text-muted">{{ t('plan.noEntries', null, 'Nothing would be applied from this descriptor.') }}</div>
+				<div v-if="d.items.length" class="overflow-auto">
+					<table class="wt wt-rows">
+						<thead>
+							<tr>
+								<th>{{ t('result.col.section', null, 'Section') }}</th>
+								<th>{{ t('result.col.entry', null, 'Entry') }}</th>
+								<th>{{ t('plan.col.outcome', null, 'Preview') }}</th>
+							</tr>
+						</thead>
+						<tbody>
+							<tr v-for="(item, i) in d.items" :key="i">
+								<td>{{ item.section }}</td>
+								<td class="wt-wrap text-break">{{ item.key }}</td>
+								<td class="wt-wrap">
+									<div :class="outcomeClass(item.outcome)">{{ planOutcomeLabel(item.outcome) }}</div>
+									<div v-if="planItemDetail(item)" class="text-muted text-break">{{ planItemDetail(item) }}</div>
+								</td>
+							</tr>
+						</tbody>
+					</table>
+				</div>
+			</div>
+		</template>
+
+		<div v-if="isAdmin === false" class="alert wt-danger">
+			<i class="bi bi-shield-lock"></i>
+			<div>{{ t('common.adminRequired', null, 'Administrator role is required to apply provisioning descriptors.') }}</div>
+		</div>
+
+		<div v-if="started" class="alert wt-success">
+			<i class="bi bi-check-circle"></i>
+			<div>{{ t('start.started', null, 'The application has started. Open the "Provisioning Progress" task from your task list to follow it.') }}</div>
+		</div>
+
+		<div v-if="errorMessage" class="alert wt-danger">
+			<i class="bi bi-exclamation-octagon"></i>
+			<div>{{ errorMessage }}</div>
+		</div>
+	</div>
+
+	<div class="wt-form-footer">
+		<span v-if="isAdmin === null" class="text-muted">{{ t('common.checkingRole', null, 'Checking permissions…') }}</span>
+		<span v-if="isAdmin === true && selected.length" class="text-muted">{{ t('start.selected', { count: selected.length }, selected.length + ' selected') }}</span>
+		<div class="wt-form-actions">
+			<button v-if="isAdmin === true && !started && !plan" class="wt" :disabled="loading || starting || planning" @click="onReload">{{ t('start.reload', null, 'Reload') }}</button>
+			<button v-if="isAdmin === true && !started && !plan" class="wt" :disabled="!canApply" @click="onPlan">{{ t('start.preview', null, 'Preview') }}</button>
+			<button v-if="plan && !started" class="wt" :disabled="starting" @click="plan = null">{{ t('start.back', null, 'Back') }}</button>
+			<button class="wt wt-primary" :disabled="!canApply || (plan && plan.state === 'refused')" @click="onStart">{{ t('start.button', null, 'Apply') }}</button>
+		</div>
+	</div>
+</main>
+
+<script type="module">
+const I18N_PREFIX = 'form.system.provisioning.';
+// Camunda keeps a String process variable up to 4000 characters; the
+// selection is one, so the form keeps it well under that.
+const MAX_SELECTION_LENGTH = 3800;
+const OUTCOMES = ['created', 'existed', 'aclAdded', 'skipped', 'failed'];
+// The Text Editor that comes with Webtop: it shows a URL file read-only.
+const TEXT_EDITOR_APP_ID = '51d5e4ba-d4f4-4829-8f52-b89936cf1dab';
+const host = (() => {
+	try {
+		const h = window.parent && window.parent.TasksFormHost;
+		// Host version 2 is the first that holds a loading overlay over this
+		// frame until notifyReady() is called; this form relies on that.
+		return (h && typeof h.version === 'number' && h.version >= 2) ? h : null;
+	} catch { return null; }
+})();
+
+if (!host) {
+	document.body.textContent = 'This form must be opened from the Tasks application.';
+} else {
+	// The webtop UI bundle: ichigo.js + wt-* components + wt-ui.css in one
+	// module, resolved through the host so the form stays deploy-agnostic.
+	const { VDOM, initUi } = await import(new URL('ui/wt-ui.esm.js', host.webtopBaseUrl).href);
+	await initUi();
+
+	const App = {
+		data() {
+			return {
+				isAdmin: null,          // null = checking, then true / false
+				locale: '',
+				timeZone: '',           // the reader's time zone from Preferences, for the dates
+				loading: true,
+				listed: false,
+				descriptors: [],        // ProvisioningAPI.list's descriptors, each with selected
+				truncatedSources: [],   // the places that held more than maxPerSource
+				maxPerSource: 0,
+				maxSize: 0,
+				viewNotice: '',         // what View found: the descriptor changed, or is gone
+				viewLoading: false,
+				plan: null,             // ProvisioningAPI.plan of the chosen descriptors, while the preview is shown
+				planning: false,
+				OUTCOMES,
+				starting: false,
+				started: false,
+				errorMessage: '',
+				i18nRevision: 0,        // bumped on 'localization' so t() bindings repaint
+			};
+		},
+		computed: {
+			selected() {
+				return this.descriptors.filter((d) => d.ok && d.selected);
+			},
+			canApply() {
+				return this.isAdmin === true && !this.loading && !this.starting && !this.started &&
+						!this.planning && this.selected.length > 0;
+			},
+		},
+		methods: {
+			t(id, params, fallback) {
+				void this.i18nRevision;
+				return host.translate(I18N_PREFIX + id, params || undefined, fallback);
+			},
+			// A finding's headline in the reader's language; the message the
+			// check wrote (which entry, which path) is shown under it.
+			findingText(f) {
+				return this.t('finding.' + f.code, null, f.code);
+			},
+			appliedText(d) {
+				if (d.applied === 'applied') return this.t('applied.applied', null, 'Applied');
+				if (d.applied === 'changed') return this.t('applied.changed', null, 'Changed since applied');
+				if (d.source === 'disk') return this.t('applied.atBoot', null, 'Applied at boot');
+				return this.t('applied.notApplied', null, 'Not applied');
+			},
+			appliedClass(d) {
+				if (d.applied === 'changed') return 'text-warning';
+				if (d.applied === 'applied') return '';
+				return 'text-muted';
+			},
+			sourceLabel(source) {
+				return this.t('source.' + source, null, source);
+			},
+			planOutcomeLabel(outcome) {
+				return this.t('plan.outcome.' + outcome, null, outcome);
+			},
+			outcomeClass(outcome) {
+				if (outcome === 'failed') return 'text-danger';
+				if (outcome === 'skipped') return 'text-warning';
+				if (outcome === 'created' || outcome === 'aclAdded') return 'text-success';
+				return '';
+			},
+			// What else there is to say about an entry, in the reader's
+			// language: the preview's own wording where it has one, else the
+			// result's; a failure shows its error.
+			planItemDetail(item) {
+				const parts = [];
+				if (item.reason) {
+					const params = { group: item.group || '', role: item.role || '', extension: item.extension || '' };
+					parts.push(this.t('plan.reason.' + item.reason, params,
+							this.t('reason.' + item.reason, params, item.note || item.reason)));
+				} else if (item.note) {
+					parts.push(item.note);
+				}
+				if (item.section === 'nodes' && (item.aclAdded || item.aclExisted)) {
+					parts.push(this.t('plan.acl', { added: item.aclAdded || 0, existed: item.aclExisted || 0 },
+							'Access control entries: ' + (item.aclAdded || 0) + ' to be added, ' + (item.aclExisted || 0) + ' already there'));
+				}
+				return parts.join(' ');
+			},
+			// "users 1 · nodes 2": the sections the descriptor declares and how
+			// many entries each has.
+			sectionsText(d) {
+				const sections = Object.entries(d.sections || {});
+				if (!sections.length) return '—';
+				return sections.map(([name, count]) => name + ' ' + count).join(' · ');
+			},
+			applyTheme(theme) {
+				if (theme === 'light' || theme === 'dark') {
+					document.documentElement.dataset.theme = theme;
+				} else {
+					delete document.documentElement.dataset.theme;
+				}
+			},
+			applyLocalization(loc) {
+				const locale = (loc && loc.locale) || '';
+				if (locale) document.documentElement.setAttribute('lang', locale);
+				this.locale = locale || navigator.language || '';
+				this.timeZone = (loc && loc.timeZone) || '';
+				this.i18nRevision++;
+			},
+			// A date in the reader's locale and the time zone set in
+			// Preferences. Read through this.locale / this.timeZone so the
+			// binding repaints on 'localization'.
+			formatDate(value) {
+				if (!value) return '—';
+				const d = new Date(value);
+				if (isNaN(d.getTime())) return String(value);
+				const locale = this.locale || undefined;
+				const timeZone = this.timeZone || undefined;
+				try {
+					return d.toLocaleString(locale, { timeZone });
+				} catch {
+					return d.toLocaleString();
+				}
+			},
+			async onMounted() {
+				try {
+					const ctx = host.context || {};
+					this.applyTheme(ctx.theme || host.theme);
+					this.applyLocalization(ctx.localization || host.localization);
+					this._unsubscribe = host.subscribe((type, payload) => {
+						if (type === 'theme') this.applyTheme(payload);
+						else if (type === 'localization') this.applyLocalization(payload);
+					});
+
+					// Display control only — the GraphQL query and the dispatch
+					// script enforce the administrator role server-side.
+					try {
+						const me = await host.idp.getMe();
+						const roles = (me && me.roles) || [];
+						this.isAdmin = roles.some((r) => r && (r.name === 'administrator' || r.roleId === 'administrator'));
+					} catch (e) {
+						this.isAdmin = false;
+						this.errorMessage = 'Could not resolve your roles: ' + ((e && e.message) || e);
+					}
+					if (this.isAdmin) await this.load();
+				} finally {
+					this.loading = false;
+					host.notifyReady();
+				}
+			},
+			onUnmount() {
+				if (this._unsubscribe) this._unsubscribe();
+			},
+			async load() {
+				this.errorMessage = '';
+				try {
+					const data = await host.graphql.query('query { provisioningDescriptors }');
+					const listing = (data && data.provisioningDescriptors) || {};
+					// A reload keeps what was chosen, unless the descriptor
+					// changed or now has an error.
+					const chosen = new Map(this.selected.map((d) => [d.id, d.sha256]));
+					this.descriptors = (listing.descriptors || []).map((d) => ({
+						...d,
+						selected: !!d.ok && chosen.get(d.id) === d.sha256,
+					}));
+					this.truncatedSources = listing.truncated || [];
+					this.maxPerSource = listing.maxPerSource || 0;
+					this.maxSize = listing.maxSize || 0;
+					this.listed = true;
+				} catch (e) {
+					this.errorMessage = this.t('start.loadFailed', null, 'Could not load the descriptors: ')
+							+ ((e && e.message) || e);
+				}
+			},
+			async onReload() {
+				this.loading = true;
+				this.viewNotice = '';
+				try { await this.load(); } finally { this.loading = false; }
+			},
+			// Reads the descriptor's text and opens it, read-only, in the Text
+			// Editor. When it has changed since the list was loaded, the row
+			// takes the current one (and its checks), so what is read is what
+			// gets applied.
+			async onView(d) {
+				this.viewLoading = true;
+				this.viewNotice = '';
+				this.errorMessage = '';
+				try {
+					const data = await host.graphql.query(
+							'query($source: String!, $name: String!) { provisioningDescriptor(source: $source, name: $name) }',
+							{ source: d.source, name: d.name });
+					const current = data && data.provisioningDescriptor;
+					if (!current) {
+						this.descriptors = this.descriptors.filter((x) => x.id !== d.id);
+						this.viewNotice = this.t('start.gone', { name: d.name }, d.name + ' no longer exists.');
+						return;
+					}
+					if (current.sha256 !== d.sha256) {
+						const index = this.descriptors.findIndex((x) => x.id === d.id);
+						const { text, ...row } = current;
+						if (index >= 0) this.descriptors.splice(index, 1, { ...row, selected: false });
+						this.viewNotice = this.t('start.changed', { name: current.name },
+								current.name + ' has changed since the list was loaded; the list now shows the current one.');
+					}
+					// A URL file is read-only in the Text Editor; a data: URL
+					// carries the text, so a disk descriptor opens the same way.
+					host.openApp(TEXT_EDITOR_APP_ID, {
+						file: {
+							kind: 'url',
+							url: 'data:application/x-yaml;charset=utf-8,' + encodeURIComponent(current.text || ''),
+							name: current.name,
+							mimeType: 'application/x-yaml',
+							readOnly: true,
+						},
+					});
+				} catch (e) {
+					this.errorMessage = this.t('start.viewFailed', null, 'Could not read the descriptor: ')
+							+ ((e && e.message) || e);
+				} finally {
+					this.viewLoading = false;
+				}
+			},
+			// The chosen descriptors with the sha256 of each as listed: the
+			// preview and the job refuse one that changed after this form
+			// showed it.
+			selection() {
+				return this.selected.map((d) => ({ source: d.source, name: d.name, sha256: d.sha256 }));
+			},
+			// Works out what applying the chosen descriptors would do, and
+			// shows it in place of the list, from its top.
+			async onPlan() {
+				if (!this.canApply) return;
+				this.planning = true;
+				this.viewNotice = '';
+				this.errorMessage = '';
+				try {
+					const data = await host.graphql.query(
+							'query($selection: JSON!) { provisioningPlan(selection: $selection) }',
+							{ selection: this.selection() });
+					this.plan = (data && data.provisioningPlan) || null;
+					const body = document.querySelector('.wt-form-body');
+					if (body) body.scrollTop = 0;
+				} catch (e) {
+					this.errorMessage = this.t('start.planFailed', null, 'Could not work out the preview: ')
+							+ ((e && e.message) || e);
+				} finally {
+					this.planning = false;
+				}
+			},
+			async onStart() {
+				if (!this.canApply) return;
+				const selection = JSON.stringify(this.selection());
+				if (selection.length > MAX_SELECTION_LENGTH) {
+					this.errorMessage = this.t('start.tooMany', null, 'Too many descriptors are chosen at once. Apply them in two goes.');
+					return;
+				}
+				this.starting = true;
+				this.errorMessage = '';
+				try {
+					// Starting the process is the decision.
+					const key = 'provisioning-' + Date.now() + '-' + Math.floor(Math.random() * 0x10000).toString(16).padStart(4, '0');
+					await host.startProcess({
+						businessKey: key,
+						variables: [{ name: 'provisioningSelection', value: selection }],
+					});
+					this.started = true;
+				} catch (e) {
+					this.errorMessage = this.t('start.failed', null, 'Could not start the application: ')
+							+ ((e && e.message) || e);
+				} finally {
+					this.starting = false;
+				}
+			},
+		},
+	};
+
+	VDOM.createApp(App).mount('#app');
+}
+</script>
+</body>
+</html>

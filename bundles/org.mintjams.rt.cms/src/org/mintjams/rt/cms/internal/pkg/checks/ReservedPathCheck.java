@@ -32,6 +32,7 @@ import org.mintjams.rt.cms.internal.pkg.PackageCheck;
 import org.mintjams.rt.cms.internal.pkg.PackageContents;
 import org.mintjams.rt.cms.internal.pkg.PackageInstaller;
 import org.mintjams.rt.cms.internal.pkg.PackageRecords;
+import org.mintjams.rt.cms.internal.provisioning.ProvisioningRecords;
 
 /**
  * The package writes only where a package may write. It may not place files
@@ -44,6 +45,7 @@ public final class ReservedPathCheck implements PackageCheck {
 	public static final List<String> RESERVED_ROOTS = List.of(
 			PackageRecords.ROOT,
 			PackageInstaller.STAGING_AREA,
+			ProvisioningRecords.AREA,
 			"/var/seed",
 			"/var/jobs",
 			"/home",

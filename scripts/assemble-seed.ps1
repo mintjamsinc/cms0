@@ -165,6 +165,11 @@ Copy-Tree "$SeedAssets/system/deploy/etc/bpm/processes/system/searchindex" "$See
 Copy-Tree "$SeedAssets/system/deploy/etc/bpm/scripts/system/searchindex" "$SeedAssets/workspace/deploy/etc/bpm/scripts/system/searchindex"
 Copy-Tree "$SeedAssets/system/deploy/etc/bpm/forms/system/searchindex" "$SeedAssets/workspace/deploy/etc/bpm/forms/system/searchindex"
 Copy-Tree "$SeedAssets/system/provisioning/searchindex.yml" "$SeedAssets/workspace/provisioning/searchindex.yml"
+# provisioning from Tasks: every workspace applies its own descriptors
+Copy-Tree "$SeedAssets/system/deploy/etc/bpm/processes/system/provisioning" "$SeedAssets/workspace/deploy/etc/bpm/processes/system/provisioning"
+Copy-Tree "$SeedAssets/system/deploy/etc/bpm/scripts/system/provisioning" "$SeedAssets/workspace/deploy/etc/bpm/scripts/system/provisioning"
+Copy-Tree "$SeedAssets/system/deploy/etc/bpm/forms/system/provisioning" "$SeedAssets/workspace/deploy/etc/bpm/forms/system/provisioning"
+Copy-Tree "$SeedAssets/system/provisioning/provisioning.yml" "$SeedAssets/workspace/provisioning/provisioning.yml"
 # workspace secrets: every workspace closes its own /etc/security
 Copy-Tree "$SeedAssets/system/provisioning/security.yml" "$SeedAssets/workspace/provisioning/security.yml"
 $systemFiles = (Get-ChildItem -Recurse -File "$SeedAssets/system").Count

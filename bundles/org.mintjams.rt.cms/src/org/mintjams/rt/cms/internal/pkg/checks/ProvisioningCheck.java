@@ -54,50 +54,64 @@ public final class ProvisioningCheck implements PackageCheck {
 			return;
 		}
 		for (Map.Entry<String, String> e : contents.getProvisioning().entrySet()) {
-			String name = e.getKey();
-			Map<String, Object> document;
-			try {
-				document = Provisioner.load(new ByteArrayInputStream(e.getValue().getBytes(StandardCharsets.UTF_8)), name);
-			} catch (IOException | RuntimeException ex) {
-				findings.add(Finding.error("provisioning.invalid",
-						"The descriptor could not be read: " + name + " (" + ex.getMessage() + ")", name));
-				continue;
-			}
-			if (document == null) {
-				findings.add(Finding.warning("provisioning.empty", "The descriptor is empty: " + name, name));
-				continue;
-			}
-			for (String key : document.keySet()) {
-				if (!Provisioner.SECTIONS.contains(key)) {
-					findings.add(Finding.warning("provisioning.unknownSection",
-							"The descriptor has a section the provisioner does not know and ignores: " + key, name));
-				}
-			}
-			for (String section : Provisioner.SECTIONS) {
-				Object value = document.get(section);
-				if (value == null) {
-					continue;
-				}
-				if (!(value instanceof List)) {
-					findings.add(Finding.error("provisioning.invalid",
-							"The '" + section + "' section must be a list: " + name, name));
-					continue;
-				}
-				int index = 0;
-				for (Object item : (List<?>) value) {
-					index++;
-					if (!(item instanceof Map)) {
-						findings.add(Finding.error("provisioning.invalid",
-								"Entry " + index + " of '" + section + "' must be a mapping: " + name, name));
-						continue;
-					}
-					checkEntry(section, (Map<?, ?>) item, index, name, findings);
-				}
-			}
+			check(e.getKey(), e.getValue(), PACKAGE, findings);
 		}
 	}
 
-	private static void checkEntry(String section, Map<?, ?> entry, int index, String name, List<Finding> findings) {
+	/** Who {@link #check(String, String, String, List)} names in a reserved-path finding for a package. */
+	public static final String PACKAGE = "A package";
+
+	/**
+	 * Checks one descriptor the way a package's descriptors are checked, and
+	 * returns it when it could be read ({@code null} when it is empty or
+	 * unreadable). {@code who} names the applier in a reserved-path finding,
+	 * e.g. {@link #PACKAGE}.
+	 */
+	public static Map<String, Object> check(String name, String text, String who, List<Finding> findings) {
+		Map<String, Object> document;
+		try {
+			document = Provisioner.load(new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8)), name);
+		} catch (IOException | RuntimeException ex) {
+			findings.add(Finding.error("provisioning.invalid",
+					"The descriptor could not be read: " + name + " (" + ex.getMessage() + ")", name));
+			return null;
+		}
+		if (document == null) {
+			findings.add(Finding.warning("provisioning.empty", "The descriptor is empty: " + name, name));
+			return null;
+		}
+		for (String key : document.keySet()) {
+			if (!Provisioner.SECTIONS.contains(key)) {
+				findings.add(Finding.warning("provisioning.unknownSection",
+						"The descriptor has a section the provisioner does not know and ignores: " + key, name));
+			}
+		}
+		for (String section : Provisioner.SECTIONS) {
+			Object value = document.get(section);
+			if (value == null) {
+				continue;
+			}
+			if (!(value instanceof List)) {
+				findings.add(Finding.error("provisioning.invalid",
+						"The '" + section + "' section must be a list: " + name, name));
+				continue;
+			}
+			int index = 0;
+			for (Object item : (List<?>) value) {
+				index++;
+				if (!(item instanceof Map)) {
+					findings.add(Finding.error("provisioning.invalid",
+							"Entry " + index + " of '" + section + "' must be a mapping: " + name, name));
+					continue;
+				}
+				checkEntry(section, (Map<?, ?>) item, index, name, who, findings);
+			}
+		}
+		return document;
+	}
+
+	private static void checkEntry(String section, Map<?, ?> entry, int index, String name, String who,
+			List<Finding> findings) {
 		String where = " (" + section + " entry " + index + " in " + name + ")";
 		switch (section) {
 		case "namespaces":
@@ -130,7 +144,7 @@ public final class ProvisioningCheck implements PackageCheck {
 			String reserved = ReservedPathCheck.reservedRoot(String.valueOf(path).trim());
 			if (reserved != null) {
 				findings.add(Finding.error("provisioning.reservedPath",
-						"A package may not provision nodes under " + reserved + ": " + path, name));
+						who + " may not provision nodes under " + reserved + ": " + path, name));
 			}
 			Object acl = entry.get("acl");
 			if (acl != null && !(acl instanceof List)) {
@@ -146,7 +160,7 @@ public final class ProvisioningCheck implements PackageCheck {
 			String reservedRoot = ReservedPathCheck.reservedRoot(String.valueOf(folder).trim());
 			if (reservedRoot != null) {
 				findings.add(Finding.error("provisioning.reservedPath",
-						"A package may not provision extensions under " + reservedRoot + ": " + folder, name));
+						who + " may not provision extensions under " + reservedRoot + ": " + folder, name));
 			}
 			for (Map.Entry<?, ?> kind : entry.entrySet()) {
 				if ("path".equals(kind.getKey())) {

@@ -100,6 +100,7 @@ import org.mintjams.rt.cms.internal.pkg.InstalledPackage;
 import org.mintjams.rt.cms.internal.pkg.PackageRecords;
 import org.mintjams.rt.cms.internal.pkg.SilentInstallations;
 import org.mintjams.rt.cms.internal.script.PackageAPI;
+import org.mintjams.rt.cms.internal.script.ProvisioningAPI;
 import org.mintjams.rt.cms.internal.script.WorkspaceScriptContext;
 import org.mintjams.rt.cms.internal.script.resource.JcrAction;
 import org.mintjams.rt.cms.internal.job.delete.DeleteJob;
@@ -206,6 +207,9 @@ public final class PlatformWiringContributor implements WiringContributor {
 				.dataFetcher("Query", "searchPrincipals", (DataFetcher<Object>) PlatformWiringContributor::searchPrincipals)
 				.dataFetcher("Query", "installedPackages", (DataFetcher<Object>) PlatformWiringContributor::installedPackages)
 				.dataFetcher("Query", "packageInspection", (DataFetcher<Object>) PlatformWiringContributor::packageInspection)
+				.dataFetcher("Query", "provisioningDescriptors", (DataFetcher<Object>) PlatformWiringContributor::provisioningDescriptors)
+				.dataFetcher("Query", "provisioningDescriptor", (DataFetcher<Object>) PlatformWiringContributor::provisioningDescriptor)
+				.dataFetcher("Query", "provisioningPlan", (DataFetcher<Object>) PlatformWiringContributor::provisioningPlan)
 				.dataFetcher("Query", "packageUninstallInspection",
 						(DataFetcher<Object>) PlatformWiringContributor::packageUninstallInspection)
 				.dataFetcher("Query", "jobProgress", (DataFetcher<Object>) PlatformWiringContributor::jobProgressSnapshot)
@@ -270,6 +274,8 @@ public final class PlatformWiringContributor implements WiringContributor {
 						(DataFetcher<Object>) PlatformWiringContributor::abortSearchIndexRebuild)
 				.dataFetcher("Mutation", "abortPackageJob",
 						(DataFetcher<Object>) PlatformWiringContributor::abortPackageJob)
+				.dataFetcher("Mutation", "abortProvisioningJob",
+						(DataFetcher<Object>) PlatformWiringContributor::abortProvisioningJob)
 				.dataFetcher("Mutation", "publish",
 						(DataFetcher<Object>) PlatformWiringContributor::publish)
 				.dataFetcher("Subscription", "jobProgress",
@@ -730,6 +736,54 @@ public final class PlatformWiringContributor implements WiringContributor {
 	private static Object packageUninstallInspection(DataFetchingEnvironment environment) throws Exception {
 		List<String> ids = environment.getArgument("ids");
 		return withPackageAPI(environment, (api, userId) -> api.inspectUninstall(ids, userId));
+	}
+
+	/**
+	 * {@code Query.provisioningDescriptors(text)} — ProvisioningAPI.list for the
+	 * caller, who must hold the administrator role (ProvisioningAPI checks it,
+	 * and reads in a service session carrying the caller's id).
+	 */
+	private static Object provisioningDescriptors(DataFetchingEnvironment environment) throws Exception {
+		boolean text = Boolean.TRUE.equals(environment.getArgument("text"));
+		return withProvisioningAPI(environment, (api, userId) -> api.list(userId, text));
+	}
+
+	/**
+	 * {@code Query.provisioningDescriptor(source, name)} — ProvisioningAPI.read
+	 * for the caller, an administrator: one descriptor with its text.
+	 */
+	private static Object provisioningDescriptor(DataFetchingEnvironment environment) throws Exception {
+		String source = environment.getArgument("source");
+		String name = environment.getArgument("name");
+		return withProvisioningAPI(environment, (api, userId) -> api.read(source, name, userId));
+	}
+
+	/**
+	 * {@code Query.provisioningPlan(selection)} — ProvisioningAPI.plan for the
+	 * caller, an administrator: what applying the chosen descriptors would do.
+	 */
+	private static Object provisioningPlan(DataFetchingEnvironment environment) throws Exception {
+		Object selection = environment.getArgument("selection");
+		return withProvisioningAPI(environment, (api, userId) -> api.plan(selection, userId));
+	}
+
+	private interface ProvisioningCall {
+		Object call(ProvisioningAPI api, String userId) throws Exception;
+	}
+
+	/** Refuses a caller who is not an administrator with FORBIDDEN, before anything is read. */
+	private static Object withProvisioningAPI(DataFetchingEnvironment environment, ProvisioningCall call)
+			throws Exception {
+		GraphQLExecutionContext context = GraphQLExecutionContext.from(environment);
+		String userId = context.getCallerSession().getUserID();
+		try (WorkspaceScriptContext script = new WorkspaceScriptContext(context.getWorkspaceName())) {
+			script.setCredentials(new CmsServiceCredentials(userId));
+			ProvisioningAPI api = new ProvisioningAPI(script);
+			if (!api.isPermitted(userId)) {
+				throw new javax.jcr.AccessDeniedException(ProvisioningAPI.notPermitted(userId));
+			}
+			return call.call(api, userId);
+		}
 	}
 
 	private interface PackageCall {
@@ -2094,6 +2148,15 @@ public final class PlatformWiringContributor implements WiringContributor {
 	 * late and the job completes.
 	 */
 	private static Object abortPackageJob(DataFetchingEnvironment environment) throws Exception {
+		return abortJobMutation(environment);
+	}
+
+	/**
+	 * Aborts a provisioning job. The job stops only while it waits for the
+	 * deployment lease; once it applies, it runs to the end, since the
+	 * provisioner saves as it goes.
+	 */
+	private static Object abortProvisioningJob(DataFetchingEnvironment environment) throws Exception {
 		return abortJobMutation(environment);
 	}
 
