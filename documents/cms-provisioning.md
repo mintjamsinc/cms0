@@ -259,7 +259,13 @@ as a service account and passes the user who started it):
 
 `selection` lists maps with `source`, `name` and `sha256` (the one `list`
 gave; without it the descriptor is applied as it is when the job runs), or
-strings `source:name`, or the same as JSON text.
+strings `source:name`, or the same as JSON text. A selection that chooses
+nothing (an element without a `source` or a `name` chooses nothing) or is in
+none of these forms is the caller's mistake: `plan` and `requestApply` throw
+`IllegalArgumentException`, which GraphQL reports as `BAD_REQUEST` with the
+message (`No provisioning descriptor is selected.`, `A descriptor is chosen
+as source:name: …`, `The selection is not a JSON list: …`, `The selection
+must be a list of descriptors.`).
 
 The GraphQL queries `provisioningDescriptors(text: Boolean = false): JSON`,
 `provisioningDescriptor(source: String!, name: String!): JSON` and

@@ -104,14 +104,13 @@ public class ProvisioningAPI {
 	 * ({@link ProvisioningApplier#plan(List)}): the same map as a job's
 	 * result, its {@code state} {@code planned}, {@code refused} or
 	 * {@code failed} (applying would stop at the failed item).
-	 * {@code selection} is as for {@link #requestApply(Object, String)}.
+	 * {@code selection} is as for {@link #requestApply(Object, String)}; one
+	 * that chooses nothing or is not in one of its forms is refused with an
+	 * {@link IllegalArgumentException} (GraphQL {@code BAD_REQUEST}).
 	 */
 	public Map<String, Object> plan(Object selection, String userId) throws IOException {
 		requireAdministrator(userId);
 		List<ProvisioningApplier.Selection> chosen = selection(selection);
-		if (chosen.isEmpty()) {
-			throw new IOException("No provisioning descriptor is selected.");
-		}
 		try (WorkspaceScriptContext context = openContext(userId)) {
 			return new ProvisioningApplier(context.getSession()).plan(chosen).toMap();
 		} catch (IOException ex) {
@@ -131,14 +130,14 @@ public class ProvisioningAPI {
 	 * elements are maps with {@code source}, {@code name} and, to refuse a
 	 * descriptor that has changed since it was looked at, {@code sha256}; or
 	 * strings {@code source:name}; or the same as JSON text (a process
-	 * variable), or one comma-separated string of {@code source:name}.</p>
+	 * variable), or one comma-separated string of {@code source:name}. A
+	 * selection that chooses nothing (an element without a source or a name
+	 * chooses nothing) or is not in one of these forms is refused with an
+	 * {@link IllegalArgumentException}: the caller's mistake, not a failure.</p>
 	 */
 	public String requestApply(Object selection, String userId) throws IOException {
 		requireAdministrator(userId);
 		List<ProvisioningApplier.Selection> chosen = selection(selection);
-		if (chosen.isEmpty()) {
-			throw new IOException("No provisioning descriptor is selected.");
-		}
 		String jobId = JobNodes.newJobId();
 		createJobRecord(jobId, userId, chosen);
 		CmsService.getJobManager().submit(new ProvisioningJob(jobId, fContext.getWorkspaceName(), userId, chosen));
@@ -153,7 +152,27 @@ public class ProvisioningAPI {
 		}
 	}
 
-	private static List<ProvisioningApplier.Selection> selection(Object value) throws IOException {
+	/**
+	 * The descriptors a selection chooses (a descriptor named twice is applied
+	 * once: ProvisioningApplier keeps the first); an element
+	 * without a source or a name chooses nothing. Throws
+	 * {@link IllegalArgumentException} when it chooses nothing or is not in
+	 * one of the forms {@link #requestApply(Object, String)} describes.
+	 */
+	private static List<ProvisioningApplier.Selection> selection(Object value) {
+		List<ProvisioningApplier.Selection> result = new ArrayList<>();
+		for (ProvisioningApplier.Selection s : parse(value)) {
+			if (Strings.isNotEmpty(s.getSource()) && Strings.isNotEmpty(s.getName())) {
+				result.add(s);
+			}
+		}
+		if (result.isEmpty()) {
+			throw new IllegalArgumentException("No provisioning descriptor is selected.");
+		}
+		return result;
+	}
+
+	private static List<ProvisioningApplier.Selection> parse(Object value) {
 		List<ProvisioningApplier.Selection> result = new ArrayList<>();
 		if (value == null) {
 			return result;
@@ -164,7 +183,7 @@ public class ProvisioningAPI {
 				try {
 					value = GSON.fromJson(text, List.class);
 				} catch (Throwable ex) {
-					throw new IOException("The selection is not a JSON list: " + ex.getMessage());
+					throw new IllegalArgumentException("The selection is not a JSON list: " + ex.getMessage());
 				}
 			} else {
 				for (String s : text.split(",")) {
@@ -177,7 +196,7 @@ public class ProvisioningAPI {
 			value = java.util.Arrays.asList((Object[]) value);
 		}
 		if (!(value instanceof Collection)) {
-			throw new IOException("The selection must be a list of descriptors.");
+			throw new IllegalArgumentException("The selection must be a list of descriptors.");
 		}
 		for (Object e : (Collection<?>) value) {
 			add(result, e);
@@ -185,7 +204,7 @@ public class ProvisioningAPI {
 		return result;
 	}
 
-	private static void add(List<ProvisioningApplier.Selection> result, Object element) throws IOException {
+	private static void add(List<ProvisioningApplier.Selection> result, Object element) {
 		if (element == null) {
 			return;
 		}
@@ -201,7 +220,7 @@ public class ProvisioningAPI {
 		}
 		int colon = s.indexOf(':');
 		if (colon <= 0) {
-			throw new IOException("A descriptor is chosen as source:name: " + s);
+			throw new IllegalArgumentException("A descriptor is chosen as source:name: " + s);
 		}
 		result.add(new ProvisioningApplier.Selection(s.substring(0, colon), s.substring(colon + 1), null));
 	}
