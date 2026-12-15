@@ -10,7 +10,7 @@
 format: cms-package
 formatVersion: 1
 id: jp.mintjams.tasks
-version: 1.2.0
+version: 1.3.0
 title: Tasks
 description: Starts business processes and brings you the tasks assigned to you, each with its form. The history shows who did what and when, also after a process has ended.
 vendor:

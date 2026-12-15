@@ -415,8 +415,9 @@ final class ContentTools {
 				.description("Full-text search over file content and metadata, PDF and Office documents included, most",
 						"relevant first (score). Each result carries excerpts: up to three passages where the words",
 						"occur, each with its character offset (pass it to read_file as offset to read from there)",
-						"and, in a text file, its line. Words are separated by spaces; \"a phrase\"",
-						"in quotes is one. Limited to files the signed-in user can read. Paged like list_children.")
+						"and, in a text file, its line. Every word separated by spaces must occur; OR between",
+						"words takes either, -word leaves a word out, and \"a phrase\" in quotes is one.",
+						"Limited to files the signed-in user can read. Paged like list_children.")
 				.required("text", Schema.string("Search text"))
 				.optional("path", Schema.string("Only search under this folder (default: the whole workspace)"))
 				.optional("first", Schema.integer("Maximum number of results to return", 20, 1, 100))

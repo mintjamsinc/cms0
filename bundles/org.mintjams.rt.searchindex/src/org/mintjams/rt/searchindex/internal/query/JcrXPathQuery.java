@@ -23,6 +23,7 @@
 package org.mintjams.rt.searchindex.internal.query;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.math.BigDecimal;
 import java.text.DecimalFormat;
 import java.util.ArrayList;
@@ -35,6 +36,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
+import org.apache.lucene.analysis.Analyzer;
 import org.apache.lucene.document.Document;
 import org.apache.lucene.facet.Facets;
 import org.apache.lucene.facet.FacetsCollector;
@@ -52,6 +54,7 @@ import org.apache.lucene.queryparser.flexible.standard.StandardQueryParser;
 import org.apache.lucene.queryparser.flexible.standard.config.PointsConfig;
 import org.apache.lucene.search.FieldDoc;
 import org.apache.lucene.search.IndexSearcher;
+import org.apache.lucene.search.MatchNoDocsQuery;
 import org.apache.lucene.search.Query;
 import org.apache.lucene.search.ScoreDoc;
 import org.apache.lucene.search.Sort;
@@ -251,6 +254,7 @@ public class JcrXPathQuery extends SearchIndexQuery {
 	// apply to the whole query and are only accepted after the last branch.
 	private List<List<Clause>> fBranches;
 	private String fCompiled;
+	private final FullTextWords fFullTextWords = new FullTextWords();
 	private OrderByClause fOrderByClause;
 	private FacetAccumulateClause fFacetAccumulateClause;
 	private AutoCompleteClause fAutoCompleteClause;
@@ -450,10 +454,14 @@ public class JcrXPathQuery extends SearchIndexQuery {
 
 	private org.apache.lucene.search.Query getDocumentQuery() throws IOException {
 		try {
+			String compiled = getCompiled();
+			if (fFullTextWords.nothingToSearch()) {
+				return new MatchNoDocsQuery();
+			}
 			StandardQueryParser parser = new StandardQueryParser(fSearchIndex.getDocumentReader().getAnalyzer());
 			parser.setPointsConfigMap(getPointsConfigMap());
 			parser.setAllowLeadingWildcard(true);
-			return parser.parse(getCompiled(), "_identifier");
+			return parser.parse(compiled, "_identifier");
 		} catch (QueryNodeException ex) {
 			throw Cause.create(ex).wrap(IOException.class);
 		}
@@ -714,9 +722,46 @@ public class JcrXPathQuery extends SearchIndexQuery {
 		}
 	}
 
+	@SuppressWarnings("unchecked")
 	@Override
 	public <AdapterType> AdapterType adaptTo(Class<AdapterType> adapterType) {
+		if (adapterType.equals(FullTextWords.class)) {
+			return (AdapterType) fFullTextWords;
+		}
+		if (adapterType.equals(Analyzer.class)) {
+			// The analyzer the statement is parsed with (getDocumentQuery).
+			if (fSearchIndex == null) {
+				return null;
+			}
+			try {
+				return (AdapterType) fSearchIndex.getDocumentReader().getAnalyzer();
+			} catch (IOException ex) {
+				throw new UncheckedIOException(ex);
+			}
+		}
 		return Adaptables.getAdapter(fSearchIndex, adapterType);
+	}
+
+	/**
+	 * Whether the statement's full-text searches have a word to search for. A
+	 * search text the analyzer makes nothing of (stop words, punctuation) is
+	 * left out of the clause around it, so 規則 and a separate search for
+	 * について find what 規則 finds; but when every full-text search of the
+	 * statement is left out, the statement finds nothing rather than
+	 * everything under its path.
+	 */
+	static final class FullTextWords {
+		private boolean fAsked;
+		private boolean fFound;
+
+		void add(boolean searchable) {
+			fAsked = true;
+			fFound |= searchable;
+		}
+
+		boolean nothingToSearch() {
+			return fAsked && !fFound;
+		}
 	}
 
 	private enum ClauseExtractor {
@@ -1951,11 +1996,24 @@ public class JcrXPathQuery extends SearchIndexQuery {
 					}
 
 					String propertyName = arg0.toString();
-					String escapedValue = escape(arg1.toString());
 
 					if (propertyName.equals(".")) {
-						return "_fulltext:" + escapedValue;
-					} else if (propertyName.startsWith("@")) {
+						// The search text in JCR's full-text syntax: every term
+						// required, OR, -exclusion, "phrases" (FullTextExpression).
+						FullTextExpression.Compiled expression = FullTextExpression.toLucene("_fulltext", arg1.toString(),
+								Adaptables.getAdapter(fAdaptable, Analyzer.class));
+						if (expression == null) {
+							throw new InvalidQuerySyntaxException(fStatement);
+						}
+						FullTextWords words = Adaptables.getAdapter(fAdaptable, FullTextWords.class);
+						if (words != null) {
+							words.add(expression.searchable);
+						}
+						return expression.query;
+					}
+
+					String escapedValue = escape(arg1.toString());
+					if (propertyName.startsWith("@")) {
 						return escape(propertyName.substring(1)) + ":*" + escapedValue + "*";
 					}
 

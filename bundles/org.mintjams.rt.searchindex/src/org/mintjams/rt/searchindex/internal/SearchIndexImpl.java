@@ -264,7 +264,7 @@ public class SearchIndexImpl implements SearchIndex, Adaptable {
 	 * superseded readers linger for in-flight query results (see
 	 * {@link #RETIRED_CORE_LINGER_MILLIS}).
 	 */
-	void swapFromRebuild() throws IOException {
+	void swapFromRebuild(SearchIndexConfigurationImpl builtWith) throws IOException {
 		fSwapLock.writeLock().lock();
 		try {
 			if (fCloseRequested) {
@@ -299,6 +299,11 @@ public class SearchIndexImpl implements SearchIndex, Adaptable {
 			fSuggestionIndexDirectory = null;
 
 			completeSwapMoves();
+			// The swapped-in index was made with the settings the staging index
+			// read when the rebuild began (a changed search.yml among them), so
+			// it is searched and written with those, not with the ones this
+			// index read when it was opened.
+			fConfig.adoptSettings(builtWith);
 			openCore();
 			Files.deleteIfExists(fConfig.getSwapStatePath());
 		} finally {

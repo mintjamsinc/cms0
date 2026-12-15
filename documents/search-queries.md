@@ -1,8 +1,9 @@
-# Search queries: values, types and order
+# Search queries: values, types, order and full text
 
 How an XPath statement writes a value, and why a property that was set as a
 date, a number or a boolean is written with its type in the statement too —
-in a condition and in `order by`. The facet clause is in
+in a condition and in `order by` — and how `jcr:contains` reads its search
+text. The facet clause is in
 [search-facets.md](search-facets.md), its statistics in
 [search-facet-statistics.md](search-facet-statistics.md).
 
@@ -75,6 +76,87 @@ The built-in properties need no cast either: `@jcr:created`,
 `@jcr:lastModified`, `@jcr:contentLength` and `@jcr:depth` sort as what they
 are, as do `@jcr:path`, `@jcr:name`, `@jcr:mimeType`, `@jcr:createdBy` and
 `@jcr:lastModifiedBy`.
+
+## Full text
+
+`jcr:contains(., 'text')` matches the items whose full text has the text:
+the file content, PDF and Office documents included, and the String
+properties. The text is read in the JCR full-text syntax:
+
+| Text | Matches |
+| --- | --- |
+| `invoice 2026` | items with both words |
+| `invoice OR receipt` | items with either word |
+| `invoice -draft` | items with `invoice` and without `draft` |
+| `"web design"` | the phrase: the words next to each other, in this order |
+| `-"web design" web` | items with `web` and without the phrase |
+| `-draft` | every item without `draft` |
+
+- Terms separated by spaces are all required.
+- `OR`, in capitals, between two terms joins the groups on its sides, so
+  `a b OR c` is (`a` and `b`) or `c`. There are no parentheses: for other
+  groupings, write several `jcr:contains` joined by `and`, `or` and `not()`
+  in the predicate. A lowercase `or`, or an `OR` with no term on one side,
+  is an ordinary word.
+- A `-` directly in front of a term leaves the term out. A `-` inside a word
+  (`e-mail`) is part of the word, and one standing alone is ignored.
+- A `"` opens a phrase that runs to the next `"`, or to the end of the text.
+
+Each term is split into words by the workspace's analyzer
+(`etc/search/search.yml`), and those words must occur next to each other. A
+term the analyzer splits, such as `社内VPN証明書` or `cms:lock`, therefore
+matches where the text has it as written, not wherever its parts occur.
+
+The analyzer also leaves out stop words: the parts of speech listed in
+`stoptags.txt` (particles, auxiliary verbs, symbols) and the frequent words
+in `stopwords.txt` (`これ`, `について`, `ある`, ...). They are neither
+indexed nor searched for, so `社内の規則` matches the text 社内の規則 and
+`使えない` also matches 使える. A term made only of them, or of punctuation,
+drops out: `規則 について` finds what `規則` finds, and so does a statement
+that searches for the two words in separate `jcr:contains` joined by `and`.
+A statement in which no `jcr:contains(., …)` has a word left finds nothing,
+rather than everything under its path.
+
+Inside the text a backslash makes the next character ordinary: `\-1` is the
+term `-1`, `\"` a quotation mark inside a phrase, `\\` a backslash. The
+string's own quoting comes first (see below), so the term `-1` is written
+`'\-1'` or `'\\-1'`.
+
+A script that passes a search box through `jcr:contains` gives its users this
+syntax. To search for the words as typed, quote each term and escape `"` and
+`\` in it.
+
+`jcr:contains(@prop, 'text')` on a property is different: it matches the
+items whose value of `prop` contains the text as one piece, with no syntax.
+
+### Analyzer settings in an existing installation
+
+A workspace reads its analyzers from `etc/search/`. The seed ships the
+Japanese analyzers with both stop lists filled in, and a file missing from
+the folder is written from the same built-in defaults. A file that is there
+is never replaced, so an installation set up earlier keeps what it was given:
+
+- `stoptags.txt` and `stopwords.txt` from an earlier seed are empty, and
+  nothing is left out.
+- A workspace created without a template may have a `search.yml` of `{}`:
+  it searches with the standard analyzer, which makes each Japanese
+  character a word of its own: `人事` also finds 個人事業, and
+  `書き直した` does not find 書き直しました.
+
+To bring such a workspace to the current settings:
+
+1. Copy `search.yml`, `stoptags.txt` and `stopwords.txt` from the seed's
+   `config/common/workspaces/system/etc/search/` (in the image,
+   `/opt/cms/seed/config/common/workspaces/system/etc/search/`) into
+   `<workspace>/etc/search/`, keeping a `search.yml` or a `userdict.txt`
+   that holds settings of your own. Do the same in
+   `<repository>/etc/workspace-template/etc/search/` for the workspaces
+   created later.
+2. Run **Search Index Rebuild** in the workspace
+   ([search-index-rebuild.md](search-index-rebuild.md)). The rebuilt index
+   is made with the settings the folder holds when the rebuild starts, and
+   once it is swapped in, searches and new documents use them too; until
+   then everything goes on as before. No restart is needed.
 
 ## Quoting
 

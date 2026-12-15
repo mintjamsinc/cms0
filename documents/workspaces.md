@@ -208,10 +208,11 @@ before or at the workspace's first start:
   (see [workspace-secrets.md](workspace-secrets.md)).
 - `etc/search/` — full-text search analyzer configuration
   (`search.yml`, `userdict.txt`, `stopwords.txt`, `stoptags.txt`,
-  `mapping.txt`). Without it the generated `search.yml` is empty and
-  the index falls back to Lucene's `StandardAnalyzer` — no Japanese
-  morphological analysis. Copy the system workspace's `etc/search/`
-  here so new workspaces get the same search quality.
+  `mapping.txt`). A file missing here is written from the built-in
+  defaults when the workspace opens its index: the same Japanese
+  analyzers and stop lists as the seed. Copy the system workspace's
+  `etc/search/` here when it has settings of its own (a user
+  dictionary, other analyzers) that new workspaces should share.
 
 A workspace has no `etc/web.yml`: the servlet context path is always
 `/bin/cms.cgi/<workspace>`, derived from the directory name. Older

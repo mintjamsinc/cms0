@@ -67,7 +67,7 @@ public class RebuildSessionImpl implements SearchIndex.RebuildSession {
 		fStaging.close();
 		fClosed = true;
 		try {
-			fSearchIndex.swapFromRebuild();
+			fSearchIndex.swapFromRebuild(fStaging.getConfiguration());
 		} finally {
 			fSearchIndex.rebuildSessionClosed(this);
 		}

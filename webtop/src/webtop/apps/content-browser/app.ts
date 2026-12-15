@@ -431,6 +431,12 @@ function escapeXPathLiteral(s: string): string {
 	return s.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 }
 
+// Quote a term for jcr:contains' full-text syntax: "…", with " and \
+// escaped by a backslash.
+function quoteFullTextTerm(s: string): string {
+	return '"' + s.replace(/[\\"]/g, '\\$&') + '"';
+}
+
 class FullTextParser {
 	private pos = 0;
 	constructor(private readonly tokens: FullTextToken[]) {}
@@ -490,7 +496,9 @@ class FullTextParser {
 		}
 		if (t.type === 'WORD' || t.type === 'PHRASE') {
 			if (!t.value) throw new Error('Empty term');
-			return "jcr:contains(., '" + escapeXPathLiteral(t.value) + "')";
+			// One term of the full-text syntax: quoted, so a phrase keeps
+			// its words together and a word is never read as OR or -.
+			return "jcr:contains(., '" + escapeXPathLiteral(quoteFullTextTerm(t.value)) + "')";
 		}
 		throw new Error('Unexpected token: ' + t.type);
 	}

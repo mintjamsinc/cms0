@@ -79,15 +79,10 @@ public class SearchIndexConfigurationImpl implements SearchIndexConfiguration {
 			Files.createDirectories(configPath);
 		}
 
-		Path searchPath = configPath.resolve("search.yml");
-		if (!Files.exists(searchPath)) {
-			try (OutputStream out = new BufferedOutputStream(Files.newOutputStream(searchPath))) {
-				try (InputStream in = getClass().getResourceAsStream("search.yml")) {
-					IOs.copy(in, out);
-				}
-			}
-		}
-
+		// A file the configuration folder lacks is placed from the bundle's
+		// defaults (the analyzers and the stop lists of the seed); a file that
+		// is there is the operator's and is never replaced.
+		Path searchPath = placeDefault(configPath, "search.yml");
 		try (InputStream in = new BufferedInputStream(Files.newInputStream(searchPath))) {
 			Map<String, Object> config = (Map<String, Object>) new Load(LoadSettings.builder().build()).loadFromInputStream(in);
 			config.remove(PROP_DATA_PATH);
@@ -95,17 +90,11 @@ public class SearchIndexConfigurationImpl implements SearchIndexConfiguration {
 			fConfig.putAll(config);
 		}
 
+		placeDefault(configPath, "stoptags.txt");
+		placeDefault(configPath, "stopwords.txt");
 		Path mappingPath = configPath.resolve("mapping.txt");
 		if (!Files.exists(mappingPath)) {
 			Files.createFile(mappingPath);
-		}
-		Path stoptagsPath = configPath.resolve("stoptags.txt");
-		if (!Files.exists(stoptagsPath)) {
-			Files.createFile(stoptagsPath);
-		}
-		Path stopwordsPath = configPath.resolve("stopwords.txt");
-		if (!Files.exists(stopwordsPath)) {
-			Files.createFile(stopwordsPath);
 		}
 		Path userdictPath = configPath.resolve("userdict.txt");
 		if (!Files.exists(userdictPath)) {
@@ -113,6 +102,33 @@ public class SearchIndexConfigurationImpl implements SearchIndexConfiguration {
 		}
 
 		return SearchIndexImpl.create(this);
+	}
+
+	/** The file of the configuration folder, copied from the bundle's resource of the same name when missing. */
+	private Path placeDefault(Path configPath, String name) throws IOException {
+		Path path = configPath.resolve(name);
+		if (!Files.exists(path)) {
+			try (OutputStream out = new BufferedOutputStream(Files.newOutputStream(path))) {
+				try (InputStream in = getClass().getResourceAsStream(name)) {
+					IOs.copy(in, out);
+				}
+			}
+		}
+		return path;
+	}
+
+	/**
+	 * Takes the settings read from search.yml (everything but the paths) of
+	 * another configuration of the same folder: the one a rebuilt index was
+	 * made with.
+	 */
+	void adoptSettings(SearchIndexConfigurationImpl other) {
+		fConfig.keySet().removeIf(k -> !k.equals(PROP_DATA_PATH) && !k.equals(PROP_CONFIG_PATH));
+		other.fConfig.forEach((k, v) -> {
+			if (!k.equals(PROP_DATA_PATH) && !k.equals(PROP_CONFIG_PATH)) {
+				fConfig.put(k, v);
+			}
+		});
 	}
 
 	private void validate() throws IOException {

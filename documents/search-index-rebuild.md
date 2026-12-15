@@ -13,7 +13,9 @@ own index, and the indexes of the other workspaces are left alone.
 
 - After changing the search configuration under `<workspace>/etc/search`
   (analyzers, `mapping.txt`, dictionaries, stop words) — existing
-  documents were indexed with the old configuration.
+  documents were indexed with the old configuration. The rebuild reads the
+  folder when it starts; once its index is swapped in, searches and new
+  documents use the same configuration, without a restart.
 - When the index is suspected to have drifted from the content (e.g.
   after restoring content from a backup that predates the index, or
   after an interrupted bulk operation left stale hits).

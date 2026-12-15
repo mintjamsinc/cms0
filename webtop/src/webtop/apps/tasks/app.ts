@@ -1541,14 +1541,25 @@ export const App = {
 		//   processDefinitionKeys string[] — narrow to several processes
 		//   taskKeyword           string  — seed the keyword box (e.g. a task name)
 		//   taskId                string  — select this task once loaded
+		//   start                 string  — the key of a process: opens its
+		//                                   start form (start mode). Without a
+		//                                   startable process of that key, the
+		//                                   start list is shown.
 		// All options are optional; unknown keys are ignored.
 		// =====================================================================
 
 		// Seed filter state from launch options BEFORE the first load so the
-		// initial query already targets the requested slice. Always lands in the
-		// runtime task list (the only mode a drill-down makes sense in).
+		// initial query already targets the requested slice. Lands in the
+		// runtime task list, or in start mode for `start`.
 		seedLaunchFilters(options?: Record<string, any>) {
 			if (!options) return;
+			if (typeof options.start === 'string' && options.start) {
+				this.mode = 'start';
+				this.filters.defKeyword = '';
+				this.filters.favoritesOnly = false;
+				this.filters.category = '';
+				return;
+			}
 			this.mode = 'tasks-runtime';
 			if (options.scope === 'assigned' || options.scope === 'candidate' || options.scope === 'all') {
 				this.filters.scope = options.scope;
@@ -1563,8 +1574,14 @@ export const App = {
 			}
 		},
 
-		// Select the requested task once the list is loaded (best-effort).
+		// Select the requested task once the list is loaded (best-effort); for
+		// `start`, the process whose start form to open.
 		selectLaunchTask(options?: Record<string, any>) {
+			if (options && typeof options.start === 'string' && options.start) {
+				const def = (this.definitions as ProcessDefinition[]).find(d => d.key === options.start && !!d.startFormKey);
+				if (def) void this.selectDefinition(def);
+				return;
+			}
 			if (!options || typeof options.taskId !== 'string' || !options.taskId) return;
 			const t = (this.tasks as Task[]).find(x => x.id === options.taskId);
 			if (t) this.selectTask(t);
