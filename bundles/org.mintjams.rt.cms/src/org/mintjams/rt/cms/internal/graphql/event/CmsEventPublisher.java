@@ -23,11 +23,13 @@
 package org.mintjams.rt.cms.internal.graphql.event;
 
 import java.util.concurrent.Callable;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.SubmissionPublisher;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Predicate;
 
@@ -51,12 +53,17 @@ import org.reactivestreams.Subscription;
  * <p>Design (mirrors the handmade {@code GraphQLStreamHandler}'s transport, with
  * a reactive backbone):
  * <ul>
+ *   <li><b>Own workspace.</b> A publisher sees the events of its own workspace
+ *       only, except one made by {@link #acrossWorkspaces}.</li>
  *   <li><b>Filter then map.</b> Each incoming {@code CmsEvent} is tested by a
- *       cheap predicate (e.g. {@code JobNodes.isJobPath}); matches are turned
- *       into a payload by {@link EventMapper} (which may read JCR). A {@code null}
- *       payload (or a predicate miss) skips the event.</li>
- *   <li><b>Dedicated executor.</b> Delivery runs on a daemon pool, never on the
- *       OSGi EventAdmin dispatch thread that calls {@code handleEvent}.</li>
+ *       cheap predicate (e.g. {@code JobNodes.isJobPath}) on the EventAdmin
+ *       thread; matches are queued and turned into a payload by
+ *       {@link EventMapper} (which may read JCR) on a daemon pool, one at a time
+ *       per subscriber and in order. A {@code null} payload (or a predicate
+ *       miss) skips the event. The predicate must not read the repository.</li>
+ *   <li><b>Dedicated executor.</b> Mapping and delivery run on a daemon pool,
+ *       never on the OSGi EventAdmin dispatch thread that calls
+ *       {@code handleEvent}.</li>
  *   <li><b>Bounded buffer, drop-on-lag.</b> A slow subscriber causes the newest
  *       event to be dropped rather than blocking the producer — progress-style
  *       events conflate naturally (the next snapshot supersedes).</li>
@@ -91,6 +98,7 @@ public final class CmsEventPublisher implements Publisher<Object> {
 	private final Predicate<CmsEvent> fFilter;
 	private final EventMapper fMapper;
 	private final Callable<Object> fInitialPayload;
+	private final boolean fAcrossWorkspaces;
 
 	public CmsEventPublisher(String workspaceName, Predicate<CmsEvent> filter, EventMapper mapper) {
 		this(workspaceName, filter, mapper, null);
@@ -106,10 +114,26 @@ public final class CmsEventPublisher implements Publisher<Object> {
 	 */
 	public CmsEventPublisher(String workspaceName, Predicate<CmsEvent> filter, EventMapper mapper,
 			Callable<Object> initialPayload) {
+		this(workspaceName, filter, mapper, initialPayload, false);
+	}
+
+	private CmsEventPublisher(String workspaceName, Predicate<CmsEvent> filter, EventMapper mapper,
+			Callable<Object> initialPayload, boolean acrossWorkspaces) {
 		fWorkspaceName = workspaceName;
 		fFilter = filter;
 		fMapper = mapper;
 		fInitialPayload = initialPayload;
+		fAcrossWorkspaces = acrossWorkspaces;
+	}
+
+	/**
+	 * A publisher that also sees the events of the other workspaces, for a
+	 * subscription about the workspaces themselves (the workspace list). Every
+	 * other publisher sees only the events of its own workspace.
+	 */
+	public static CmsEventPublisher acrossWorkspaces(String workspaceName, Predicate<CmsEvent> filter,
+			EventMapper mapper) {
+		return new CmsEventPublisher(workspaceName, filter, mapper, null, true);
 	}
 
 	@Override
@@ -130,6 +154,47 @@ public final class CmsEventPublisher implements Publisher<Object> {
 		SubmissionPublisher<Object> sink = new SubmissionPublisher<>(DELIVERY_EXECUTOR, BUFFER_CAPACITY);
 		AtomicBoolean cleaned = new AtomicBoolean();
 
+		// Matched events wait here, in arrival order, to be turned into payloads.
+		// The mapper may read the repository (an access check that first resolves
+		// who the subscriber is, a snapshot), so it never runs on the EventAdmin
+		// thread that calls handleEvent: that call serves every subscription of
+		// the workspace one after another, and EventAdmin stops delivering to a
+		// handler for good once one call takes longer than its timeout. One drain
+		// at a time keeps the order; past the buffer's depth the newest event is
+		// dropped, as the sink does.
+		ConcurrentLinkedQueue<CmsEvent> pending = new ConcurrentLinkedQueue<>();
+		AtomicInteger pendingCount = new AtomicInteger();
+		AtomicBoolean draining = new AtomicBoolean();
+		Runnable drain = new Runnable() {
+			@Override
+			public void run() {
+				for (;;) {
+					CmsEvent event;
+					while ((event = pending.poll()) != null) {
+						pendingCount.decrementAndGet();
+						if (sink.isClosed()) {
+							continue;
+						}
+						try {
+							Object payload = fMapper.map(event);
+							if (payload != null) {
+								// Non-blocking: drop the newest item when the subscriber lags.
+								sink.offer(payload, (sub, item) -> false);
+							}
+						} catch (Throwable ignore) {
+							// A single bad event must not tear the stream down.
+						}
+					}
+					draining.set(false);
+					// An event queued after the last poll and before the flag was
+					// cleared found the drain still running: take it here.
+					if (pending.isEmpty() || !draining.compareAndSet(false, true)) {
+						return;
+					}
+				}
+			}
+		};
+
 		CmsEventHandler handler = new CmsEventHandler() {
 			@Override
 			public void handleEvent(CmsEvent event) {
@@ -137,26 +202,40 @@ public final class CmsEventPublisher implements Publisher<Object> {
 					return;
 				}
 				try {
+					// The filter stays here: it is a cheap test of the event alone,
+					// and it keeps unrelated events out of the queue.
 					if (fFilter != null && !fFilter.test(event)) {
 						return;
 					}
-					Object payload = fMapper.map(event);
-					if (payload != null) {
-						// Non-blocking: drop the newest item when the subscriber lags.
-						sink.offer(payload, (sub, item) -> false);
-					}
 				} catch (Throwable ignore) {
-					// A single bad event must not tear the stream down.
+					return;
+				}
+				if (pendingCount.incrementAndGet() > BUFFER_CAPACITY) {
+					pendingCount.decrementAndGet();
+					return;
+				}
+				pending.add(event);
+				if (draining.compareAndSet(false, true)) {
+					try {
+						DELIVERY_EXECUTOR.execute(drain);
+					} catch (Throwable ex) {
+						draining.set(false);
+					}
 				}
 			}
 		};
-		eventManager.addEventHandler(handler);
+		if (fAcrossWorkspaces) {
+			eventManager.addEventHandlerForAllWorkspaces(handler);
+		} else {
+			eventManager.addEventHandler(handler);
+		}
 
 		Runnable cleanup = () -> {
 			if (cleaned.compareAndSet(false, true)) {
 				try {
 					eventManager.removeEventHandler(handler);
 				} catch (Throwable ignore) {}
+				pending.clear();
 				try {
 					sink.close();
 				} catch (Throwable ignore) {}

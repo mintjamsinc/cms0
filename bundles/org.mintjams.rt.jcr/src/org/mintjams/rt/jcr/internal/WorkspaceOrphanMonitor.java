@@ -37,6 +37,11 @@ import org.mintjams.tools.collections.AdaptableMap;
 import org.mintjams.tools.lang.Cause;
 import org.mintjams.tools.sql.Query;
 
+/**
+ * An instance is opened once and closed once: after {@link #close()} it
+ * stays closed, and the next start creates a new instance. Do not open
+ * it again.
+ */
 public class WorkspaceOrphanMonitor implements Closeable, Adaptable {
 
 	private final JcrWorkspaceProvider fWorkspaceProvider;
@@ -91,7 +96,6 @@ public class WorkspaceOrphanMonitor implements Closeable, Adaptable {
 			fThread.join(10000);
 		} catch (InterruptedException ignore) {}
 		fThread = null;
-		fCloseRequested = false;
 	}
 
 	@Override

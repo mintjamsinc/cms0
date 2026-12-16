@@ -101,7 +101,7 @@ public class WorkspaceProcessEngineProviderConfiguration {
 						.setIndicatorIndent(2)
 						.setDefaultFlowStyle(FlowStyle.BLOCK)
 						.build()).dumpToString(AdaptableMap.<String, Object>newBuilder()
-						.put("jdbcURL", "jdbc:h2:" + getDataPath().resolve("data").toAbsolutePath())
+						.put("jdbcURL", "jdbc:h2:retry:" + getDataPath().resolve("data").toAbsolutePath())
 						.put("history", ProcessEngineConfiguration.HISTORY_AUDIT)
 						.build());
 				out.append(yamlString);
@@ -291,7 +291,48 @@ public class WorkspaceProcessEngineProviderConfiguration {
 
 	private String getJdbcURL() {
 		String v = adapt(fConfig.get("jdbcURL"), String.class).trim();
-		return resolve(v, "bpm.yml#jdbcURL");
+		return openThroughRetry(resolve(v, "bpm.yml#jdbcURL"));
+	}
+
+	private static final String H2_URL_PREFIX = "jdbc:h2:";
+
+	/**
+	 * Opens an embedded H2 database file through H2's {@code retry:} file
+	 * system, which reopens the file when a thread is interrupted in the
+	 * middle of reading or writing it. Without it the JDK closes the file for
+	 * every connection, and the engine fails every request until the
+	 * workspace restarts. Only a URL that names the file itself
+	 * ({@code jdbc:h2:/path}, {@code ./path}, {@code ~/path}, {@code C:\path}
+	 * or {@code file:path}) is changed; a server ({@code tcp:}, {@code ssl:}),
+	 * an in-memory database, a URL that already names a file system, and
+	 * other databases are used as written. The database file stays the same.
+	 */
+	static String openThroughRetry(String jdbcUrl) {
+		if (jdbcUrl == null || !jdbcUrl.startsWith(H2_URL_PREFIX)) {
+			return jdbcUrl;
+		}
+		String location = jdbcUrl.substring(H2_URL_PREFIX.length());
+		if (!namesH2File(location)) {
+			return jdbcUrl;
+		}
+		return H2_URL_PREFIX + "retry:" + location;
+	}
+
+	private static boolean namesH2File(String location) {
+		if (location.startsWith("file:")) {
+			return true;
+		}
+		if (location.startsWith("/") || location.startsWith("\\")
+				|| location.startsWith("./") || location.startsWith(".\\")
+				|| location.startsWith("../") || location.startsWith("..\\")
+				|| location.startsWith("~")) {
+			return true;
+		}
+		// A Windows drive: C:\path or C:/path
+		return location.length() >= 3
+				&& Character.isLetter(location.charAt(0))
+				&& location.charAt(1) == ':'
+				&& (location.charAt(2) == '\\' || location.charAt(2) == '/');
 	}
 
 	/**

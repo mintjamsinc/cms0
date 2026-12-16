@@ -64,6 +64,16 @@ public interface WorkspaceManager {
 	void closeWorkspace(String workspaceName) throws RepositoryException;
 
 	/**
+	 * Closes a workspace on this node that is about to be removed, like
+	 * {@link #closeWorkspace(String)}, but without finishing the work still
+	 * pending for it on this node: search index updates of transactions not
+	 * yet applied are dropped rather than waited for, as the index is removed
+	 * with the workspace. Does nothing when the workspace is not open. The
+	 * system workspace cannot be closed.
+	 */
+	void closeWorkspaceForRemoval(String workspaceName) throws RepositoryException;
+
+	/**
 	 * Removes the directory of a workspace that is not open on this node.
 	 * Does nothing when the directory does not exist. The caller is
 	 * responsible for making sure no other node still has it open.

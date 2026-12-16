@@ -43,6 +43,10 @@ import org.mintjams.tools.adapter.Adaptables;
  * there for it: the reader gets the previous content, as it does for every
  * other property, rather than an error. A standalone server has no such
  * reader (its cache is corrected by the commit itself) and removes at once.
+ *
+ * <p>An instance is opened once and closed once: after {@link #close()} it
+ * stays closed, and the next start creates a new instance. Do not open
+ * it again.
  */
 public class WorkspaceCleaner implements Closeable, Adaptable {
 
@@ -111,7 +115,6 @@ public class WorkspaceCleaner implements Closeable, Adaptable {
 			fThread.join(10000);
 		} catch (InterruptedException ignore) {}
 		fThread = null;
-		fCloseRequested = false;
 	}
 
 	@Override

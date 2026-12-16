@@ -98,9 +98,22 @@ import org.mintjams.tools.sql.Query;
 public class JournalObserver implements Adaptable, Closeable {
 
 	private final JcrWorkspaceProvider fWorkspaceProvider;
+	/** How long close() waits for each thread to end. */
+	private static final long CLOSE_TIMEOUT_MILLIS = 10000L;
+
 	private Thread fThread;
 	private Thread fRemoteThread;
-	private boolean fCloseRequested;
+	// Set once by close() and never cleared: a closed observer is not opened
+	// again (a workspace that is opened again gets a new provider, and with it
+	// a new observer), and a thread that outlives close() must keep seeing it.
+	private volatile boolean fCloseRequested;
+	// Set by close() when the pipeline is still applying the transactions
+	// committed before the close once the wait is over, and by dropPending():
+	// it stops after the one it is applying.
+	private volatile boolean fStopRequested;
+	// Set by dropPending(): the workspace is about to be removed, and what the
+	// pipeline has not applied yet is dropped rather than waited for.
+	private volatile boolean fDropRequested;
 	private final List<String> fTransactionIdentifiers = new ArrayList<>();
 	private final Object fRemoteLock = new Object();
 	// Set by wake(), cleared when the poller starts a read; guarded by fRemoteLock.
@@ -128,17 +141,22 @@ public class JournalObserver implements Adaptable, Closeable {
 	}
 
 	public synchronized JournalObserver open() {
+		if (fCloseRequested) {
+			throw new IllegalStateException("The journal observer of workspace '" +
+					fWorkspaceProvider.getWorkspaceName() + "' has been closed; it cannot be opened again.");
+		}
 		if (fThread != null) {
 			return this;
 		}
 
-		fThread = new Thread(new Task());
+		fThread = new Thread(new Task(), "jcr-journal-" + fWorkspaceProvider.getWorkspaceName());
 		fThread.setDaemon(true);
 		fThread.start();
 
 		ClusterController clusterController = adaptTo(ClusterController.class);
 		if (clusterController != null && clusterController.isClusterEnabled()) {
-			fRemoteThread = new Thread(new RemotePoller());
+			fRemoteThread = new Thread(new RemotePoller(),
+					"jcr-cluster-journal-" + fWorkspaceProvider.getWorkspaceName());
 			fRemoteThread.setDaemon(true);
 			fRemoteThread.start();
 		}
@@ -179,6 +197,13 @@ public class JournalObserver implements Adaptable, Closeable {
 			return;
 		}
 
+		// The threads are told, not interrupted. A thread interrupted while it
+		// reads or writes a file makes the JDK close that file for everyone
+		// using it: an interrupt that reached a search index commit left the
+		// index writer unusable, and what the transaction had written was lost
+		// with it. The pipeline applies what was committed before the close and
+		// ends; the cluster poller ends after the transaction it is replaying,
+		// and the rest is replayed when the workspace is opened again.
 		fCloseRequested = true;
 		synchronized (fTransactionIdentifiers) {
 			fTransactionIdentifiers.notifyAll();
@@ -186,19 +211,79 @@ public class JournalObserver implements Adaptable, Closeable {
 		synchronized (fRemoteLock) {
 			fRemoteLock.notifyAll();
 		}
-		try {
-			fThread.interrupt();
-			fThread.join(10000);
-		} catch (InterruptedException ignore) {}
-		fThread = null;
+		if (fThread != null) {
+			try {
+				fThread.join(CLOSE_TIMEOUT_MILLIS);
+			} catch (InterruptedException ignore) {}
+			if (fThread.isAlive()) {
+				fStopRequested = true;
+				Activator.getDefault().getLogger(JournalObserver.class).warn("The thread '" + fThread.getName() +
+						"' did not finish applying the transactions committed on workspace '" +
+						fWorkspaceProvider.getWorkspaceName() + "' within " + (CLOSE_TIMEOUT_MILLIS / 1000) +
+						" seconds; it stops after the transaction it is applying.");
+			}
+		}
 		if (fRemoteThread != null) {
 			try {
-				fRemoteThread.interrupt();
-				fRemoteThread.join(10000);
+				fRemoteThread.join(CLOSE_TIMEOUT_MILLIS);
 			} catch (InterruptedException ignore) {}
-			fRemoteThread = null;
+			if (fRemoteThread.isAlive()) {
+				Activator.getDefault().getLogger(JournalObserver.class).warn("The thread '" + fRemoteThread.getName() +
+						"' did not stop within " + (CLOSE_TIMEOUT_MILLIS / 1000) + " seconds on workspace '" +
+						fWorkspaceProvider.getWorkspaceName() + "'; it stops after the transaction it is replaying.");
+			}
 		}
-		fCloseRequested = false;
+	}
+
+	/**
+	 * Gives up the transactions not yet applied, ahead of a close that is
+	 * followed by the removal of the workspace: its search index goes with it,
+	 * so the pipeline stops after the transaction it is applying instead of
+	 * applying the rest first.
+	 */
+	public void dropPending() {
+		fDropRequested = true;
+		fStopRequested = true;
+		synchronized (fTransactionIdentifiers) {
+			fTransactionIdentifiers.notifyAll();
+		}
+	}
+
+	/**
+	 * Describes a failure in one line, with the causes it wraps, for the log
+	 * of a close: what failed there needs no stack trace.
+	 */
+	private static String describe(Throwable ex) {
+		StringBuilder buf = new StringBuilder();
+		for (Throwable t = ex; t != null; t = (t.getCause() == t) ? null : t.getCause()) {
+			if (buf.length() > 0) {
+				buf.append(" <- ");
+			}
+			buf.append(t.getClass().getName());
+			if (t.getMessage() != null) {
+				buf.append(": ").append(t.getMessage());
+			}
+		}
+		return buf.toString();
+	}
+
+	/**
+	 * Waits for the given time on the given monitor, or until the observer is
+	 * closed. Waking it up for anything else does not shorten it.
+	 */
+	private void pause(Object monitor, long millis) {
+		long deadline = System.currentTimeMillis() + millis;
+		synchronized (monitor) {
+			while (!fCloseRequested) {
+				long remaining = deadline - System.currentTimeMillis();
+				if (remaining <= 0) {
+					break;
+				}
+				try {
+					monitor.wait(remaining);
+				} catch (InterruptedException ignore) {}
+			}
+		}
 	}
 
 	private void buildSearchIndex(Node item, SearchIndex.UpdateMonitor monitor, IndexWriters writers)
@@ -1701,24 +1786,46 @@ public class JournalObserver implements Adaptable, Closeable {
 	private class Task implements Runnable {
 		@Override
 		public void run() {
-			while (!fCloseRequested) {
-				if (Thread.interrupted()) {
-					fCloseRequested = true;
-					break;
-				}
-				String transactionId;
-				synchronized (fTransactionIdentifiers) {
-					if (fTransactionIdentifiers.isEmpty()) {
-						try {
-							fTransactionIdentifiers.wait();
-						} catch (InterruptedException ignore) {}
-						continue;
+			try {
+				// A transaction stays first in the list until it is applied, so
+				// that one the close leaves behind is counted with the rest.
+				while (!fStopRequested) {
+					String transactionId;
+					synchronized (fTransactionIdentifiers) {
+						while (fTransactionIdentifiers.isEmpty() && !fCloseRequested && !fStopRequested) {
+							try {
+								fTransactionIdentifiers.wait();
+							} catch (InterruptedException ignore) {}
+						}
+						if (fTransactionIdentifiers.isEmpty()) {
+							// Closed, and everything committed before is applied.
+							break;
+						}
+						transactionId = fTransactionIdentifiers.get(0);
 					}
 
-					transactionId = fTransactionIdentifiers.remove(0);
+					if (!apply(transactionId)) {
+						break;
+					}
+					synchronized (fTransactionIdentifiers) {
+						fTransactionIdentifiers.remove(0);
+					}
 				}
-
-				apply(transactionId);
+			} finally {
+				int left;
+				synchronized (fTransactionIdentifiers) {
+					left = fTransactionIdentifiers.size();
+					fTransactionIdentifiers.clear();
+				}
+				if (left > 0 && fDropRequested) {
+					Activator.getDefault().getLogger(JournalObserver.class).info(left + " transaction(s) committed on workspace '" +
+							fWorkspaceProvider.getWorkspaceName() + "' were dropped without being applied to its search index: " +
+							"the workspace is being removed.");
+				} else if (left > 0) {
+					Activator.getDefault().getLogger(JournalObserver.class).warn(left + " transaction(s) committed on workspace '" +
+							fWorkspaceProvider.getWorkspaceName() + "' were not applied to its search index, and their events " +
+							"were not posted: the workspace was closed first.");
+				}
 			}
 		}
 
@@ -1726,14 +1833,17 @@ public class JournalObserver implements Adaptable, Closeable {
 		 * Brings the search index up to a transaction this node committed, and
 		 * posts its events. A failure is tried again after a pause, like the
 		 * replay of another node's transaction, until the transaction goes
-		 * through or the observer is closed: the transactions after it wait
-		 * for it, so that none of them is applied without its events and
-		 * index entries. Each failure is logged, with the item it stopped at.
+		 * through: the transactions after it wait for it, so that none of them
+		 * is applied without its events and index entries. Each failure is
+		 * logged, with the item it stopped at. Once the observer is closed, a
+		 * failure is not tried again.
+		 *
+		 * @return whether the transaction was applied
 		 */
-		private void apply(String transactionId) {
+		private boolean apply(String transactionId) {
 			int attempts = 0;
 			String nodeId = adaptTo(JcrRepository.class).getConfiguration().getClusterNodeId();
-			while (!fCloseRequested) {
+			while (!fStopRequested) {
 				boolean applied = false;
 				try (JcrWorkspace workspace = fWorkspaceProvider.createSession(new SystemPrincipal())) {
 					processTransaction(workspace, transactionId, nodeId);
@@ -1742,18 +1852,23 @@ public class JournalObserver implements Adaptable, Closeable {
 					if (applied) {
 						// Only the session failed to close.
 						Activator.getDefault().getLogger(JournalObserver.class).error("An error occurred while writing the journal: " + transactionId, ex);
-						return;
+						return true;
 					}
 					attempts++;
+					if (fCloseRequested || fStopRequested) {
+						// What the close takes away (the search index, the
+						// database) is the likely cause: no stack trace.
+						Activator.getDefault().getLogger(JournalObserver.class).warn("The transaction '" + transactionId +
+								"' could not be applied on workspace '" + fWorkspaceProvider.getWorkspaceName() +
+								"' while it was being closed; it is not tried again (" + describe(ex) + ").");
+						return false;
+					}
 					long pause = retryPause(attempts);
 					Activator.getDefault().getLogger(JournalObserver.class).error("The transaction '" + transactionId +
 							"' could not be applied on workspace '" + fWorkspaceProvider.getWorkspaceName() +
 							"' (attempt " + attempts + "); it is tried again in " + (pause / 1000) + " seconds.", ex);
-					if (!fCloseRequested) {
-						try {
-							Thread.sleep(pause);
-						} catch (InterruptedException ignore) {}
-					}
+					// Cut short by the close, which leaves one more attempt.
+					pause(fTransactionIdentifiers, pause);
 					continue;
 				}
 				if (attempts > 0) {
@@ -1761,8 +1876,9 @@ public class JournalObserver implements Adaptable, Closeable {
 							"' was applied on workspace '" + fWorkspaceProvider.getWorkspaceName() + "' at attempt " +
 							(attempts + 1) + ".");
 				}
-				return;
+				return true;
 			}
+			return false;
 		}
 	}
 
@@ -1796,11 +1912,6 @@ public class JournalObserver implements Adaptable, Closeable {
 			long lastRead = 0L;
 			boolean appliedRemoteChange = false;
 			while (!fCloseRequested) {
-				if (Thread.interrupted()) {
-					fCloseRequested = true;
-					break;
-				}
-
 				// Adaptive cadence, read live each cycle so it retunes without a
 				// restart: poll at the floor while remote commits keep arriving and
 				// back off geometrically toward the ceiling while idle, so a quiet
@@ -1951,14 +2062,18 @@ public class JournalObserver implements Adaptable, Closeable {
 					String message = (ex instanceof ReplayException) ? ex.getMessage() :
 							"An error occurred while consuming the cluster journal on workspace '" +
 									fWorkspaceProvider.getWorkspaceName() + "'";
+					if (fCloseRequested) {
+						// Replayed again when the workspace is opened again; what
+						// the close takes away is the likely cause: no stack trace.
+						Activator.getDefault().getLogger(JournalObserver.class).warn(message +
+								" while the workspace was being closed; it is replayed when the workspace is opened again (" +
+								describe((ex instanceof ReplayException) ? ex.getCause() : ex) + ").");
+						continue;
+					}
 					Activator.getDefault().getLogger(JournalObserver.class).error(message + " (attempt " + fFailedAttempts +
 							"); it is tried again in " + (pause / 1000) + " seconds.",
 							(ex instanceof ReplayException) ? ex.getCause() : ex);
-					if (!fCloseRequested) {
-						try {
-							Thread.sleep(pause);
-						} catch (InterruptedException ignore) {}
-					}
+					pause(fRemoteLock, pause);
 					continue;
 				}
 			}

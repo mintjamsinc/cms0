@@ -258,6 +258,11 @@ public class WorkspaceClassLoaderProvider implements Closeable, Adaptable {
 		}
 	}
 
+	/**
+	 * An instance is opened once and closed once: after {@link #close()} it
+	 * stays closed, and the next start creates a new instance. Do not open
+	 * it again.
+	 */
 	private class Deployer implements EventHandler, Closeable {
 		private Thread fThread;
 		private boolean fCloseRequested;
@@ -334,7 +339,6 @@ public class WorkspaceClassLoaderProvider implements Closeable, Adaptable {
 				fThread.join(10000);
 			} catch (InterruptedException ignore) {}
 			fThread = null;
-			fCloseRequested = false;
 		}
 
 		private void deploy(Node item) throws IOException, RepositoryException {
@@ -483,6 +487,11 @@ public class WorkspaceClassLoaderProvider implements Closeable, Adaptable {
 		}
 	}
 
+	/**
+	 * An instance is opened once and closed once: after {@link #close()} it
+	 * stays closed, and the next start creates a new instance. Do not open
+	 * it again.
+	 */
 	private class Reloader implements Closeable {
 		private Thread fThread;
 		private boolean fCloseRequested;
@@ -515,7 +524,6 @@ public class WorkspaceClassLoaderProvider implements Closeable, Adaptable {
 				fThread.join(10000);
 			} catch (InterruptedException ignore) {}
 			fThread = null;
-			fCloseRequested = false;
 		}
 
 		private class Task implements Runnable {

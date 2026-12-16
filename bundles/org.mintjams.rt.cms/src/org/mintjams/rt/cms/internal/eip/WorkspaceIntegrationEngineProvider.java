@@ -582,6 +582,11 @@ public class WorkspaceIntegrationEngineProvider implements Closeable {
 		}
 	}
 
+	/**
+	 * An instance is opened once and closed once: after {@link #close()} it
+	 * stays closed, and the next start creates a new instance. Do not open
+	 * it again.
+	 */
 	private class RouteDeployer implements EventHandler, Closeable {
 		private Thread fThread;
 		private boolean fCloseRequested;
@@ -655,7 +660,6 @@ public class WorkspaceIntegrationEngineProvider implements Closeable {
 				fThread.join(10000);
 			} catch (InterruptedException ignore) {}
 			fThread = null;
-			fCloseRequested = false;
 		}
 
 		private class Task implements Runnable {
@@ -743,6 +747,11 @@ public class WorkspaceIntegrationEngineProvider implements Closeable {
 		}
 	}
 
+	/**
+	 * An instance is opened once and closed once: after {@link #close()} it
+	 * stays closed, and the next start creates a new instance. Do not open
+	 * it again.
+	 */
 	private class AggregationStrategyDeployer implements EventHandler, Closeable {
 		private Thread fThread;
 		private boolean fCloseRequested;
@@ -815,7 +824,6 @@ public class WorkspaceIntegrationEngineProvider implements Closeable {
 				fThread.join(10000);
 			} catch (InterruptedException ignore) {}
 			fThread = null;
-			fCloseRequested = false;
 		}
 
 		private class Task implements Runnable {

@@ -73,6 +73,10 @@ import org.osgi.service.event.EventHandler;
  * <p>Duplicate triggers (an event racing the scan, repeated change events) are
  * absorbed by an in-memory submitted set plus the job manager's own persisted
  * status check before execution.</p>
+ *
+ * <p>An instance is opened once and closed once: after {@link #close()} it
+ * stays closed, and the next start creates a new instance. Do not open
+ * it again.
  */
 public class SearchIndexRebuildService implements EventHandler, Closeable {
 
@@ -317,7 +321,6 @@ public class SearchIndexRebuildService implements EventHandler, Closeable {
 			fThread = null;
 		}
 		fCloser.close();
-		fCloseRequested = false;
 	}
 
 	private class Task implements Runnable {

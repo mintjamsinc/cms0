@@ -99,6 +99,13 @@ over Server-Sent Events, not WebSockets:
    as `next` and `complete` events whose data is `{"id", "payload"}`.
 4. `DELETE /stream?token=&operationId=` stops one operation (204).
 
+A change subscription (`nodeChanged`, `preferenceChanged`, `jobProgress`,
+...) reports what happens in the workspace whose endpoint started it.
+`workspaceChanged` is the exception: it is about the workspaces themselves,
+so it hears all of them. A subscription's results come in the order the
+changes happened; one that cannot keep up loses the newest results instead
+of holding up the others.
+
 The server sends a heartbeat every 15 seconds and drops a stream whose
 client stops reading. In a cluster the four requests may reach different
 nodes: the stream's owner is recorded cluster-wide, and operations are

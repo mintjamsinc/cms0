@@ -1097,6 +1097,18 @@ public class JcrWorkspaceProvider implements Closeable, Adaptable {
 		fCloser.close();
 	}
 
+	/**
+	 * Gives up the work still pending for this workspace before a close that
+	 * is followed by its removal: the search index updates of transactions
+	 * not yet applied are dropped rather than waited for.
+	 */
+	public void dropPendingWork() {
+		JournalObserver journalObserver = fJournalObserver;
+		if (journalObserver != null) {
+			journalObserver.dropPending();
+		}
+	}
+
 	public JcrWorkspaceProviderConfiguration getConfiguration() {
 		return fConfig;
 	}
@@ -1444,6 +1456,11 @@ public class JcrWorkspaceProvider implements Closeable, Adaptable {
 		}
 	};
 
+	/**
+	 * An instance is opened once and closed once: after {@link #close()} it
+	 * stays closed, and the next start creates a new instance. Do not open
+	 * it again.
+	 */
 	private class ConnectionPool implements Closeable {
 		private boolean fCloseRequested;
 		private HikariDataSource fUserDataSource;
@@ -1472,7 +1489,11 @@ public class JcrWorkspaceProvider implements Closeable, Adaptable {
 				minIdle = numProcessors;
 			}
 
-			String jdbcUrl = fConfig.getDatasourceJdbcUrl("jdbc:h2:" + getJcrDataPath().resolve("data").toAbsolutePath()
+			// "retry:" reopens the database file when a thread is interrupted
+			// in the middle of reading or writing it. Without it the JDK closes
+			// the file for every connection, and the database fails every
+			// request ("Reading from file ... failed") until it is opened again.
+			String jdbcUrl = fConfig.getDatasourceJdbcUrl("jdbc:h2:retry:" + getJcrDataPath().resolve("data").toAbsolutePath()
 					+ ";DB_CLOSE_DELAY=-1;CACHE_SIZE=" + cacheSizeKb);
 			String username = fConfig.getDatasourceUsername("sa");
 			String password = fConfig.getDatasourcePassword("");
@@ -1567,7 +1588,6 @@ public class JcrWorkspaceProvider implements Closeable, Adaptable {
 			try {
 				fSystemDataSource.close();
 			} catch (Throwable ignore) {}
-			fCloseRequested = false;
 		}
 
 		/**

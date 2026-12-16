@@ -178,7 +178,7 @@ public class WorkspaceReconciler implements Closeable {
 			WorkspaceManager workspaceManager = workspaceManager(session);
 			for (String workspaceName : unfinishedDeletions) {
 				try {
-					workspaceManager.closeWorkspace(workspaceName);
+					workspaceManager.closeWorkspaceForRemoval(workspaceName);
 					workspaceManager.removeWorkspaceDirectory(workspaceName);
 					OperationNodes.removeWorkspace(session, workspaceName);
 					session.save();
@@ -397,8 +397,10 @@ public class WorkspaceReconciler implements Closeable {
 
 		if (desired.presence == Presence.ABSENT) {
 			if (open) {
-				CmsService.getDefault().stopWorkspaceServices(workspaceName);
-				workspaceManager.closeWorkspace(workspaceName);
+				// Removed with the workspace: the work still pending for it here
+				// (history records, search index updates) is dropped, not waited for.
+				CmsService.getDefault().stopWorkspaceServicesForRemoval(workspaceName);
+				workspaceManager.closeWorkspaceForRemoval(workspaceName);
 				CmsService.getDefault().forgetWorkspace(workspaceName);
 			}
 			// The shared directory is removed once by one node; the search index
@@ -528,7 +530,11 @@ public class WorkspaceReconciler implements Closeable {
 	}
 
 	private void reportRoutes(Session session, String workspaceName) throws RepositoryException {
-		if (OperationNodes.readDesired(session, workspaceName) == null) {
+		// A workspace being deleted has no routes to report, and its record is
+		// removed by the deletion once every node has closed it: writing here
+		// would race that removal, or bring part of the record back after it.
+		DesiredState desired = OperationNodes.readDesired(session, workspaceName);
+		if (desired == null || desired.presence == Presence.ABSENT) {
 			return;
 		}
 		Map<String, String> statuses = new TreeMap<>();

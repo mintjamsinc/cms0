@@ -242,7 +242,7 @@ run the tool again.
   longer read. Keep them until the CMS has run well on PostgreSQL for a
   while, then delete them.
 - **Going back**: stop the CMS, remove `datasource` from `jcr.yml`, and set
-  `bpm.yml#jdbcURL` back to `jdbc:h2:${workspace.home}/var/bpm/data` (removing
+  `bpm.yml#jdbcURL` back to `jdbc:h2:retry:${workspace.home}/var/bpm/data` (removing
   `username`, `password` and `driverClassName`). The server then reads the
   H2 files as they were at the move. Anything changed since the move is not
   in them.

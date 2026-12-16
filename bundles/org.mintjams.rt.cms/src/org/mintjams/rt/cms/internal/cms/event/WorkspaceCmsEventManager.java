@@ -24,8 +24,7 @@ package org.mintjams.rt.cms.internal.cms.event;
 
 import java.io.Closeable;
 import java.io.IOException;
-import java.util.ArrayList;
-import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import javax.jcr.Node;
 
@@ -42,14 +41,22 @@ public class WorkspaceCmsEventManager implements Closeable {
 
 	private final String fWorkspaceName;
 	private final Closer fCloser = Closer.create();
-	private final List<CmsEventHandler> fEventHandlers = new ArrayList<>();
+	/** Handlers that see the events of this workspace only. */
+	private final CopyOnWriteArrayList<CmsEventHandler> fEventHandlers = new CopyOnWriteArrayList<>();
+	/** Handlers that see the events of every workspace (the workspace list). */
+	private final CopyOnWriteArrayList<CmsEventHandler> fAllWorkspaceHandlers = new CopyOnWriteArrayList<>();
 
 	private final EventHandler fEventHandler = new EventHandler() {
 		@Override
 		public void handleEvent(Event event) {
 			CmsEvent cmsEvent = new OSGiCmsEvent(event);
-			for (CmsEventHandler handler : fEventHandlers.toArray(CmsEventHandler[]::new)) {
-				handler.handleEvent(cmsEvent);
+			if (fWorkspaceName.equals(cmsEvent.getWorkspaceName())) {
+				for (CmsEventHandler handler : fEventHandlers) {
+					deliver(handler, cmsEvent);
+				}
+			}
+			for (CmsEventHandler handler : fAllWorkspaceHandlers) {
+				deliver(handler, cmsEvent);
 			}
 		}
 	};
@@ -62,23 +69,35 @@ public class WorkspaceCmsEventManager implements Closeable {
 		return fWorkspaceName;
 	}
 
+	/**
+	 * Adds a handler for the events of this workspace. It is called on the
+	 * EventAdmin thread, one handler after another, so it must return at once:
+	 * work that reads the repository belongs on another thread.
+	 */
 	public void addEventHandler(CmsEventHandler handler) {
-		synchronized (fEventHandlers) {
-			if (fEventHandlers.contains(handler)) {
-				return;
-			}
+		fEventHandlers.addIfAbsent(handler);
+	}
 
-			fEventHandlers.add(handler);
-		}
+	/**
+	 * Adds a handler that also sees the events of the other workspaces: the
+	 * settings signal of any workspace, and node events wherever they happen.
+	 * Only something about the workspaces themselves needs this.
+	 */
+	public void addEventHandlerForAllWorkspaces(CmsEventHandler handler) {
+		fAllWorkspaceHandlers.addIfAbsent(handler);
 	}
 
 	public void removeEventHandler(CmsEventHandler handler) {
-		synchronized (fEventHandlers) {
-			if (!fEventHandlers.contains(handler)) {
-				return;
-			}
+		fEventHandlers.remove(handler);
+		fAllWorkspaceHandlers.remove(handler);
+	}
 
-			fEventHandlers.remove(handler);
+	private void deliver(CmsEventHandler handler, CmsEvent event) {
+		try {
+			handler.handleEvent(event);
+		} catch (Throwable ex) {
+			// One handler must not keep the event from the others.
+			CmsService.getLogger(getClass()).debug("An event handler failed in workspace: " + fWorkspaceName, ex);
 		}
 	}
 
@@ -89,7 +108,9 @@ public class WorkspaceCmsEventManager implements Closeable {
 		// workspace list reflects (desired and reported states) are node events
 		// of the system workspace. So any connected desktop, whichever workspace
 		// it is bound to, can refresh its workspace switcher and dashboard via
-		// the workspaceChanged subscription.
+		// the workspaceChanged subscription. The manager passes on to its
+		// ordinary handlers only the events of its own workspace; the handlers
+		// added for all workspaces see the rest.
 		Registration.Builder<EventHandler> builder = Registration.newBuilder(EventHandler.class)
 				.setService(fEventHandler)
 				.setProperty(EventConstants.EVENT_TOPIC, new String[] {

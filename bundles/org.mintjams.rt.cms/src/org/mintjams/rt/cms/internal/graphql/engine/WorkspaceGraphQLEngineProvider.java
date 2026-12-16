@@ -560,6 +560,11 @@ public class WorkspaceGraphQLEngineProvider implements Closeable {
 		}
 	}
 
+	/**
+	 * An instance is opened once and closed once: after {@link #close()} it
+	 * stays closed, and the next start creates a new instance. Do not open
+	 * it again.
+	 */
 	private class Deployer implements EventHandler, Closeable {
 		private Thread fThread;
 		private boolean fCloseRequested;
@@ -625,7 +630,6 @@ public class WorkspaceGraphQLEngineProvider implements Closeable {
 				} catch (InterruptedException ignore) {}
 				fThread = null;
 			}
-			fCloseRequested = false;
 		}
 
 		private class Task implements Runnable {

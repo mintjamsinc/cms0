@@ -99,6 +99,11 @@ public class LogWriterService {
 		fCloser.close();
 	}
 
+	/**
+	 * An instance is opened once and closed once: after {@link #close()} it
+	 * stays closed, and the next start creates a new instance. Do not open
+	 * it again.
+	 */
 	private class LogWriter implements LogListener, Closeable {
 		private LogWriterConfiguration fConfiguration;
 		private Thread fRotationThread;
@@ -158,7 +163,6 @@ public class LogWriterService {
 			fWriterThread = null;
 			fRotationThread = null;
 			fConfiguration = null;
-			fCloseRequested = false;
 		}
 
 		private class RotationTask implements Runnable {

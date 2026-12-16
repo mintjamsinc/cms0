@@ -27,7 +27,7 @@ lives under:
 | Key        | Required | Default                                   | Description |
 |------------|----------|-------------------------------------------|-------------|
 | `enabled`  | no       | `true`                                    | Whether the process engine runs for this workspace. Read when the workspace starts; see `documents/workspaces.md`, "Per-workspace service toggles". |
-| `jdbcURL`  | yes      | `jdbc:h2:<workspace>/var/bpm/data`        | JDBC URL for the engine database. Supports `${...}` variable substitution: `${workspace.name}`, `${workspace.home}`, `${repository.home}`, environment variables (`${env.NAME}`), OSGi framework properties, and system properties. |
+| `jdbcURL`  | yes      | `jdbc:h2:retry:<workspace>/var/bpm/data`  | JDBC URL for the engine database. Supports `${...}` variable substitution: `${workspace.name}`, `${workspace.home}`, `${repository.home}`, environment variables (`${env.NAME}`), OSGi framework properties, and system properties. The default opens the embedded H2 database file through H2's `retry:` file system, so that a thread interrupted while reading or writing it does not stop the database for everyone else. A URL that opens an embedded H2 file without it (such as `jdbc:h2:${workspace.home}/var/bpm/data`) is opened the same way; the file and the value in `bpm.yml` stay as they are. |
 | `username` | no       | `sa` (the engine default, matching the embedded H2 database) | Database user. Supports `${...}` variable substitution. |
 | `password` | no       | empty (the engine default, matching the embedded H2 database) | Database password. Supports `${...}` variable substitution. |
 | `driverClassName` | no | resolved from the JDBC URL | JDBC driver class to load before the engine connects. Required for drivers that live in their own OSGi bundle (e.g. `org.postgresql.Driver`); the Camunda bundle declares a dynamic import for `org.postgresql.*`, so installing the PostgreSQL driver bundle is sufficient. A missing driver bundle fails fast at engine bootstrap with a clear message. |
@@ -39,7 +39,7 @@ lives under:
 A freshly generated `bpm.yml` looks like:
 
 ```yaml
-jdbcURL: jdbc:h2:/path/to/workspace/var/bpm/data
+jdbcURL: jdbc:h2:retry:/path/to/workspace/var/bpm/data
 history: audit
 ```
 

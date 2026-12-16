@@ -50,6 +50,10 @@ import org.mintjams.tools.adapter.Adaptables;
  * start itself; a run that fails, or that another node is at, is looked at
  * again after {@link #RETRY_MILLIS}. A run cut short by a shutdown is not
  * recorded, and so is made up for after the next start.
+ *
+ * <p>An instance is opened once and closed once: after {@link #close()} it
+ * stays closed, and the next start creates a new instance. Do not open
+ * it again.
  */
 public class WorkspaceGarbageCollection implements Closeable, Adaptable {
 
@@ -128,7 +132,6 @@ public class WorkspaceGarbageCollection implements Closeable, Adaptable {
 			fThread.join(10000);
 		} catch (InterruptedException ignore) {}
 		fThread = null;
-		fCloseRequested = false;
 	}
 
 	@Override

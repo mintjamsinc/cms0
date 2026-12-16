@@ -2656,7 +2656,8 @@ public final class PlatformWiringContributor implements WiringContributor {
 	 */
 	private static Object workspaceChanged(DataFetchingEnvironment environment) {
 		String workspaceName = GraphQLExecutionContext.from(environment).getWorkspaceName();
-		return new CmsEventPublisher(workspaceName,
+		// The only subscription that hears the other workspaces: the list shows them all.
+		return CmsEventPublisher.acrossWorkspaces(workspaceName,
 				event -> CmsService.TOPIC_WORKSPACE_SETTINGS_CHANGED.equals(event.getTopic())
 						|| ("system".equals(event.getWorkspaceName())
 								&& org.mintjams.rt.cms.internal.operations.OperationNodes.workspaceOf(event.getPath()) != null

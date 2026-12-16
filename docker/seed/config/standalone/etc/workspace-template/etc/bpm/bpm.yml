@@ -1,2 +1,2 @@
 enabled: true
-jdbcURL: jdbc:h2:${workspace.home}/var/bpm/data
+jdbcURL: jdbc:h2:retry:${workspace.home}/var/bpm/data

@@ -727,6 +727,7 @@ public class JcrRepository implements Repository, WorkspaceManager, Closeable, A
 			try {
 				fCloser.unregister(workspaceProvider);
 			} catch (Throwable ignore) {}
+			workspaceProvider.dropPendingWork();
 			try {
 				workspaceProvider.close();
 			} catch (Throwable ex) {
@@ -971,6 +972,15 @@ public class JcrRepository implements Repository, WorkspaceManager, Closeable, A
 
 	@Override
 	public void closeWorkspace(String workspaceName) throws RepositoryException {
+		closeWorkspace(workspaceName, false);
+	}
+
+	@Override
+	public void closeWorkspaceForRemoval(String workspaceName) throws RepositoryException {
+		closeWorkspace(workspaceName, true);
+	}
+
+	private void closeWorkspace(String workspaceName, boolean forRemoval) throws RepositoryException {
 		if (JcrWorkspaceProvider.SYSTEM_WORKSPACE_NAME.equals(workspaceName)) {
 			throw new RepositoryException("The system workspace cannot be closed.");
 		}
@@ -984,6 +994,9 @@ public class JcrRepository implements Repository, WorkspaceManager, Closeable, A
 			try {
 				fCloser.unregister(workspaceProvider);
 			} catch (Throwable ignore) {}
+			if (forRemoval) {
+				workspaceProvider.dropPendingWork();
+			}
 			try {
 				workspaceProvider.close();
 			} catch (Throwable ex) {

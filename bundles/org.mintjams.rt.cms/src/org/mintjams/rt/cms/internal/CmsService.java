@@ -179,6 +179,8 @@ public class CmsService {
 	 * runtime state it complements.
 	 */
 	private final java.util.Set<String> fStoppedWorkspaces = java.util.concurrent.ConcurrentHashMap.newKeySet();
+	// Workspaces whose services are being stopped for their removal.
+	private final java.util.Set<String> fRemovingWorkspaces = java.util.concurrent.ConcurrentHashMap.newKeySet();
 	/**
 	 * Workspaces whose services came fully up on this node and were announced
 	 * with {@link org.mintjams.cms.Workspace#TOPIC_STARTED}. A workspace leaves
@@ -606,6 +608,32 @@ public class CmsService {
 		closeWorkspaceService(fWorkspaceClassLoaderProviders.remove(workspaceName));
 		workspaceStopped(workspaceName);
 		getLogger(getClass()).info("Workspace services have been stopped: " + workspaceName);
+	}
+
+	/**
+	 * Stops a workspace's services ahead of its removal, like
+	 * {@link #stopWorkspaceServices(String)}, but without finishing the work
+	 * still pending for it on this node: exchange history records not yet
+	 * written are dropped rather than waited for, as they go with the
+	 * workspace.
+	 */
+	public synchronized void stopWorkspaceServicesForRemoval(String workspaceName) {
+		fRemovingWorkspaces.add(workspaceName);
+		try {
+			stopWorkspaceServices(workspaceName);
+		} finally {
+			fRemovingWorkspaces.remove(workspaceName);
+		}
+	}
+
+	/**
+	 * Whether the services of a workspace are being stopped for its removal
+	 * ({@link #stopWorkspaceServicesForRemoval(String)}): a service stopping
+	 * now drops its pending work instead of finishing it.
+	 */
+	public static boolean isWorkspaceBeingRemoved(String workspaceName) {
+		CmsService self = fCmsService;
+		return self != null && self.fRemovingWorkspaces.contains(workspaceName);
 	}
 
 	/**

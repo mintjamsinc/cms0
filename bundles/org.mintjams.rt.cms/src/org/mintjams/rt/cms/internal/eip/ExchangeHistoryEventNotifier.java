@@ -145,10 +145,11 @@ public class ExchangeHistoryEventNotifier extends EventNotifierSupport implement
 	// -- configuration --
 	private int fQueueCapacity = 1000;
 
+	// How long close() waits for the writer to write what is queued.
+	private static final long CLOSE_TIMEOUT_MILLIS = 10000;
+
 	// -- async writer --
-	private LinkedBlockingQueue<ExchangeHistoryRecord> fQueue;
-	private Thread fWriterThread;
-	private volatile boolean fCloseRequested;
+	private volatile Writer fWriter;
 
 	// Routes already warned about an unrecognized mi:history value, so a
 	// misconfigured short-period timer route does not flood the log.
@@ -591,10 +592,14 @@ public class ExchangeHistoryEventNotifier extends EventNotifierSupport implement
 				record.getExchangeId(), record.getRouteId(),
 				record.getStatus(), elapsed);
 
-		if (!fQueue.offer(record)) {
+		Writer writer = fWriter;
+		if (writer == null) {
+			return;
+		}
+		if (!writer.fQueue.offer(record)) {
 			// Queue is full — drop the head (oldest) and retry
-			fQueue.poll();
-			if (!fQueue.offer(record)) {
+			writer.fQueue.poll();
+			if (!writer.fQueue.offer(record)) {
 				LOG.warn("Dropped exchange history record for {} — queue full",
 						record.getExchangeId());
 			}
@@ -605,75 +610,142 @@ public class ExchangeHistoryEventNotifier extends EventNotifierSupport implement
 	// Writer thread — one record = one file
 	// ------------------------------------------------------------------
 
-	private void writerLoop() {
-		Session session = null;
-		int consecutiveErrors = 0;
+	/**
+	 * Writes the queued records, one file each, on a thread of its own.
+	 * <p>
+	 * The thread is never interrupted. It reads and writes the workspace's
+	 * repository, and a thread interrupted in the middle of file I/O makes the
+	 * JDK close that file for every thread using it. Closing sets a flag
+	 * instead: the writer sees it within a second, writes what is still
+	 * queued and ends. Each writer keeps its own queue and flags, so one left
+	 * running after a timed-out close never takes records from the next one.
+	 */
+	private final class Writer implements Runnable {
+		private final LinkedBlockingQueue<ExchangeHistoryRecord> fQueue;
+		private final Thread fThread;
+		// Set by close(): write what is queued, then end.
+		private volatile boolean fCloseRequested;
+		// Set when close() gives up waiting, and by drop(): end after the
+		// current record.
+		private volatile boolean fStopRequested;
+		// Set by drop(): the workspace is being removed, and what is queued
+		// goes with it.
+		private volatile boolean fDropRequested;
 
-		while (!fCloseRequested || !fQueue.isEmpty()) {
-			ExchangeHistoryRecord record = null;
+		private Writer(int capacity) {
+			fQueue = new LinkedBlockingQueue<>(capacity);
+			fThread = new Thread(this, "eip-history-writer-" + fWorkspaceName);
+			fThread.setDaemon(true);
+		}
+
+		@Override
+		public void run() {
+			Session session = null;
+			int consecutiveErrors = 0;
+
 			try {
-				record = fQueue.poll(1, TimeUnit.SECONDS);
-				if (record == null) {
-					continue;
+				while (!fStopRequested && (!fCloseRequested || !fQueue.isEmpty())) {
+					ExchangeHistoryRecord record = null;
+					try {
+						record = fQueue.poll(1, TimeUnit.SECONDS);
+						if (record == null) {
+							continue;
+						}
+
+						// Lazy open / reopen session
+						if (session == null || !session.isLive()) {
+							session = CmsService.getRepository().login(new CmsServiceCredentials(), fWorkspaceName);
+						}
+
+						writeRecord(session, record);
+						consecutiveErrors = 0;
+
+					} catch (InterruptedException e) {
+						// Nothing here interrupts the writer; if something else
+						// does, stop rather than touch the repository with the
+						// interrupt pending.
+						break;
+					} catch (Throwable ex) {
+						consecutiveErrors++;
+						if (fCloseRequested) {
+							// What the close takes away is the likely cause: no
+							// stack trace.
+							LOG.warn("Failed to write exchange history for {} while the workspace '{}' was being closed: {}",
+									record != null ? record.getExchangeId() : "unknown", fWorkspaceName, ex.toString());
+						} else {
+							LOG.error("Failed to write exchange history for {}: {}",
+									record != null ? record.getExchangeId() : "unknown",
+									ex.getMessage(), ex);
+						}
+
+						// Close broken session so it gets reopened
+						if (session != null) {
+							try {
+								session.logout();
+							} catch (Throwable ignore) {}
+							session = null;
+						}
+
+						if (consecutiveErrors > 3) {
+							// The repository keeps failing: while closing, give
+							// up on the rest instead of failing on every record.
+							if (fCloseRequested) {
+								break;
+							}
+
+							// Back off on consecutive errors
+							try {
+								Thread.sleep(Math.min(consecutiveErrors * 1000L, 10000L));
+							} catch (InterruptedException ie) {
+								break;
+							}
+						}
+					}
 				}
-
-				// Lazy open / reopen session
-				if (session == null || !session.isLive()) {
-					session = CmsService.getRepository().login(new CmsServiceCredentials(), fWorkspaceName);
+			} finally {
+				int dropped = fQueue.size();
+				fQueue.clear();
+				if (dropped > 0 && fDropRequested) {
+					LOG.info("{} exchange history records of workspace '{}' were dropped: the workspace is being removed.",
+							dropped, fWorkspaceName);
+				} else if (dropped > 0) {
+					LOG.warn("{} exchange history records of workspace '{}' were not written: the writer stopped.",
+							dropped, fWorkspaceName);
 				}
-
-				writeRecord(session, record);
-				consecutiveErrors = 0;
-
-			} catch (InterruptedException e) {
-				Thread.currentThread().interrupt();
-				break;
-			} catch (Throwable ex) {
-				consecutiveErrors++;
-				LOG.error("Failed to write exchange history for {}: {}",
-						record != null ? record.getExchangeId() : "unknown",
-						ex.getMessage(), ex);
-
-				// Close broken session so it gets reopened
 				if (session != null) {
 					try {
 						session.logout();
 					} catch (Throwable ignore) {}
-					session = null;
-				}
-
-				// Back off on consecutive errors
-				if (consecutiveErrors > 3) {
-					try {
-						Thread.sleep(Math.min(consecutiveErrors * 1000L, 10000L));
-					} catch (InterruptedException ie) {
-						Thread.currentThread().interrupt();
-						break;
-					}
 				}
 			}
 		}
 
-		// Drain remaining records before exit
-		if (session == null || !session.isLive()) {
-			try {
-				session = CmsService.getRepository().login(new CmsServiceCredentials(), fWorkspaceName);
-			} catch (Throwable ex) {
-				LOG.error("Cannot open session for final drain: {}", ex.getMessage());
-			}
+		private void close() {
+			fCloseRequested = true;
+			join();
 		}
-		if (session != null) {
-			ExchangeHistoryRecord remaining;
-			while ((remaining = fQueue.poll()) != null) {
-				try {
-					writeRecord(session, remaining);
-				} catch (Throwable ex) {
-					LOG.error("Failed to write remaining record {}: {}", remaining.getExchangeId(), ex.getMessage());
-				}
-			}
+
+		/**
+		 * Ends after the record being written, dropping the rest: the
+		 * workspace is being removed.
+		 */
+		private void drop() {
+			fDropRequested = true;
+			fStopRequested = true;
+			fCloseRequested = true;
+			join();
+		}
+
+		private void join() {
 			try {
-				session.logout();
-			} catch (Throwable ignore) {
+				fThread.join(CLOSE_TIMEOUT_MILLIS);
+			} catch (InterruptedException ex) {
+				Thread.currentThread().interrupt();
+			}
+			if (fThread.isAlive()) {
+				fStopRequested = true;
+				LOG.warn("The exchange history writer of workspace '{}' did not finish in {} ms; it stops after the record it is writing.",
+						fWorkspaceName, CLOSE_TIMEOUT_MILLIS);
 			}
 		}
 	}
@@ -726,12 +798,9 @@ public class ExchangeHistoryEventNotifier extends EventNotifierSupport implement
 	protected void doStart() throws Exception {
 		super.doStart();
 
-		fCloseRequested = false;
-		fQueue = new LinkedBlockingQueue<>(fQueueCapacity);
-		fWriterThread = new Thread(this::writerLoop,
-				"eip-history-writer-" + fWorkspaceName);
-		fWriterThread.setDaemon(true);
-		fWriterThread.start();
+		Writer writer = new Writer(fQueueCapacity);
+		fWriter = writer;
+		writer.fThread.start();
 	}
 
 	@Override
@@ -742,15 +811,18 @@ public class ExchangeHistoryEventNotifier extends EventNotifierSupport implement
 
 	@Override
 	public void close() throws IOException {
-		fCloseRequested = true;
-		if (fWriterThread != null) {
-			fWriterThread.interrupt();
-			try {
-				fWriterThread.join(10000);
-			} catch (InterruptedException ignore) {
-				Thread.currentThread().interrupt();
+		Writer writer = fWriter;
+		if (writer != null) {
+			// Records of exchanges that end while closing still reach the
+			// writer: it keeps going until its queue is empty. A workspace
+			// being removed takes its history with it: what is queued is
+			// dropped instead.
+			if (CmsService.isWorkspaceBeingRemoved(fWorkspaceName)) {
+				writer.drop();
+			} else {
+				writer.close();
 			}
-			fWriterThread = null;
+			fWriter = null;
 		}
 	}
 

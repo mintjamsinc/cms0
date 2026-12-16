@@ -79,6 +79,10 @@ import org.mintjams.tools.sql.Update;
  * tasks — application code uses session-scoped JCR locks for that. In
  * standalone mode (the default) the registry, heartbeat and signal
  * machinery are a no-op and every lease is granted immediately.
+ *
+ * <p>An instance is opened once and closed once: after {@link #close()} it
+ * stays closed, and the next start creates a new instance. Do not open
+ * it again.
  */
 public class ClusterController implements ClusterCoordinator, ClusterLeaseStore, Closeable {
 
@@ -783,7 +787,6 @@ public class ClusterController implements ClusterCoordinator, ClusterLeaseStore,
 						.warn("An error occurred while deregistering the cluster node.", ex);
 			}
 		}
-		fCloseRequested = false;
 	}
 
 	private class HeartbeatTask implements Runnable {

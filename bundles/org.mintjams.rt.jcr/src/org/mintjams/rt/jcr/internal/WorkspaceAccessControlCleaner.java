@@ -64,6 +64,10 @@ import org.mintjams.tools.adapter.Adaptables;
  * on a workspace where none ever has; when that was is recorded in the
  * workspace's database ({@code jcr_maintenance}), so a restart does not start
  * the wait over and the nodes of a cluster share one schedule.
+ *
+ * <p>An instance is opened once and closed once: after {@link #close()} it
+ * stays closed, and the next start creates a new instance. Do not open
+ * it again.
  */
 public class WorkspaceAccessControlCleaner implements Closeable, Adaptable {
 
@@ -125,7 +129,6 @@ public class WorkspaceAccessControlCleaner implements Closeable, Adaptable {
 			fThread.join(10000);
 		} catch (InterruptedException ignore) {}
 		fThread = null;
-		fCloseRequested = false;
 	}
 
 	@Override
