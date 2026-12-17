@@ -23,6 +23,7 @@ import { TaskItem } from '@tiptap/extension-task-item';
 import { Table, TableRow, TableHeader, TableCell } from '@tiptap/extension-table';
 import { Image } from '@tiptap/extension-image';
 import { Placeholder } from '@tiptap/extension-placeholder';
+import { createDropdownExtension, type DropdownHost } from './memo-dropdown.js';
 import { createPageBreakExtension } from './memo-page-break.js';
 
 export const MEMO_MIME = 'application/vnd.mintjams.cms.memo+json';
@@ -31,9 +32,12 @@ export const MEMO_FORMAT_VERSION = 1;
 
 export interface MemoDocumentOptions {
 	/** The text an empty document shows. */
-	placeholder?: string;
+	/** Shown in an empty document; a function is asked again as the document changes (a change of language). */
+	placeholder?: string | (() => string);
 	/** The label of a page break on screen. */
 	pageBreakLabel?: () => string;
+	/** What the dropdowns say and do (memo-dropdown.ts). */
+	dropdown?: DropdownHost;
 }
 
 /** The extensions that make the memo document, in the Memo app's order. */
@@ -70,11 +74,13 @@ export function memoDocumentExtensions(options: MemoDocumentOptions = {}): Exten
 				minHeight: 48,
 			},
 		}),
-		Placeholder.configure({ placeholder: options.placeholder || '' }),
+		Placeholder.configure({ placeholder: () => (typeof options.placeholder === 'function' ? options.placeholder() : options.placeholder || '') }),
 		// Where the printed memo moves on to the next page (memo-page-break.ts).
 		createPageBreakExtension({
 			label: options.pageBreakLabel || (() => 'Page break'),
 		}),
+		// A value chosen from a list, in the text (memo-dropdown.ts).
+		createDropdownExtension(options.dropdown || { placeholder: () => 'Choose' }),
 	];
 }
 

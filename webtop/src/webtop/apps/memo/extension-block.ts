@@ -25,6 +25,8 @@
 //         return {
 //           update(attrs) {},     // the attributes changed, or the memo did (its first save)
 //           destroy() {},         // the block is gone
+//           edit(editing) {},     // editing started (true) or ended (false): show the form, or put it away
+//           valid() {},           // false while the editing cannot end as things stand, synchronous
 //           menu() {},            // -> [{ id, label, icon, danger }] for the block's menu, synchronous
 //           run(id) {},           // a menu item was chosen
 //           drop(items) {},       // Content Browser items dropped on the block; true when taken, synchronous
@@ -33,8 +35,13 @@
 //     };
 //   }
 //
+// When the user switches the language, every block is drawn anew: `render`
+// is called again on a fresh container (after `destroy` of the old handle),
+// and `edit(true)` follows when the block is being edited.
+//
 // `ctx`: `api` (the Memo's `instance.api`), `userId`, `locale`,
 // `t(id, params, fallback)` (a message of the declaring app's own bundles),
+// `popup` (the shell's popup lists, `popup.open({ anchor, items })`),
 // `openApp(options)` (opens the declaring app) and `openFile(path, mimeType)`
 // (opens a repository file in its editor).
 //
@@ -54,8 +61,9 @@
 // shows a note with the extension's name and keeps its attributes; so does
 // the embeddable editor (ui/memo-editor.ts).
 //
-// The memo owns the node (selection, moving, deleting, copying, undo), the
-// frame around the block and its menu button. The extension owns what is
+// The memo owns the node (selection, moving, deleting, copying, undo) and the
+// frame around the block: the pill that starts its editing, and the bar with
+// its menu while it is edited (block-editing.ts). The extension owns what is
 // inside `container`, and nothing outside it: that is an agreement, not
 // something enforced, on the same footing as the extensions of the Content
 // Browser (only an administrator installs an app). A module that cannot be
@@ -66,6 +74,7 @@ import { Node as TiptapNode, type Editor } from '@tiptap/core';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import type { NodeView } from '@tiptap/pm/view';
 import { openFileInEditor, openApp } from '../../lib/open-file.js';
+import { createEditPill, editingEnded, editingStarted, insertEdited, leaveBlock, relabelEditPill, startsEdited, type EditingBlock } from './block-editing.js';
 
 export const EXTENSION_BLOCK_NODE = 'extensionBlock';
 /** What is extended: the key under `extensions` in app.yml. */
@@ -102,6 +111,8 @@ export interface DeclaredBlock {
 interface BlockHandle {
 	update?: (attrs: Record<string, unknown>) => unknown;
 	destroy?: () => unknown;
+	edit?: (editing: boolean) => unknown;
+	valid?: () => unknown;
 	menu?: () => unknown;
 	run?: (id: string) => unknown;
 	drop?: (items: unknown[]) => unknown;
@@ -197,6 +208,7 @@ function load(host: ExtensionBlockHost, use: string): Promise<Hooks | null> {
 				get api() { return host.api(); },
 				get userId() { return host.userId(); },
 				get locale() { return host.locale(); },
+				get popup() { return host.popup(); },
 				t: (id: string, params?: Record<string, unknown>, fallback?: string) => {
 					const i18n = host.api()?.i18n;
 					if (!i18n || typeof i18n.format !== 'function') return fallback ?? id;
@@ -225,10 +237,15 @@ export function refreshExtensionBlocks(): void {
 	for (const view of views) view.refresh();
 }
 
+/** Has every extension block draw itself again in the language chosen now. */
+export function relocalizeExtensionBlocks(): void {
+	for (const view of views) view.relocalize();
+}
+
 /**
  * Inserts a block of an extension at the selection: asks the extension for the
  * new block's attributes first (its `insert`), and inserts nothing when it
- * answers null or cannot be loaded.
+ * answers null or cannot be loaded. The new block starts out edited.
  */
 export async function insertExtensionBlock(host: ExtensionBlockHost, editor: Editor, use: string): Promise<boolean> {
 	const hooks = await load(host, use);
@@ -248,7 +265,7 @@ export async function insertExtensionBlock(host: ExtensionBlockHost, editor: Edi
 		if (attrs == null) return false;
 	}
 	if (editor.isDestroyed) return false;
-	return editor.chain().focus().insertContent({ type: EXTENSION_BLOCK_NODE, attrs: { use, attrs: plainAttrs(attrs) } }).run();
+	return insertEdited(() => editor.chain().focus().insertContent({ type: EXTENSION_BLOCK_NODE, attrs: { use, attrs: plainAttrs(attrs) } }).run());
 }
 
 export function createExtensionBlockExtension(host: ExtensionBlockHost) {
@@ -300,13 +317,16 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, t
 	return e;
 }
 
-class ExtensionNodeView implements NodeView {
+class ExtensionNodeView implements NodeView, EditingBlock {
 	dom: HTMLElement;
 
 	private node: PMNode;
-	private readonly head: HTMLElement;
+	private readonly pill: HTMLElement;
+	// Over the block while it is edited: its name and its menu.
+	private readonly bar: HTMLElement;
 	private readonly icon: HTMLElement;
 	private readonly title: HTMLElement;
+	private readonly menu: HTMLElement;
 	private readonly body: HTMLElement;
 	private handle: BlockHandle | null = null;
 	// What the block shows: the extension's name and its attributes, as text.
@@ -315,6 +335,7 @@ class ExtensionNodeView implements NodeView {
 	// Counts the renders, so a module that arrives late is not drawn over a newer one.
 	private generation = 0;
 	private destroyed = false;
+	private editing = false;
 	private readonly block: BlockApi;
 
 	constructor(
@@ -328,20 +349,21 @@ class ExtensionNodeView implements NodeView {
 		this.dom.setAttribute('data-extension-block', String(node.attrs.use || ''));
 		this.dom.contentEditable = 'false';
 
-		// The heading floats over the block's corner while the pointer is on the
-		// block or the block is selected, so the block itself keeps its place.
-		this.head = el('div', 'memo-ext-head');
+		this.pill = createEditPill(this.t('app.memo.block.edit', undefined, 'Edit block'), () => this.startEditing());
+
+		this.bar = el('div', 'memo-block-bar');
 		this.icon = el('i');
-		this.title = el('span', 'memo-ext-title');
-		const menu = el('button', 'btn-icon');
+		this.title = el('span', 'memo-block-bar-title');
+		const menu = el('button', 'wt wt-circle wt-primary');
+		this.menu = menu;
 		menu.type = 'button';
 		menu.title = this.t('app.memo.extension.menu', undefined, 'Block menu');
 		menu.appendChild(el('i', 'bi bi-three-dots'));
 		menu.addEventListener('click', () => { void this.openMenu(menu); });
-		this.head.append(this.icon, this.title, menu);
+		this.bar.append(this.icon, this.title, el('span', 'memo-block-bar-spacer'), menu);
 
 		this.body = el('div', 'memo-ext-body');
-		this.dom.append(this.head, this.body);
+		this.dom.append(this.pill, this.bar, this.body);
 
 		(this.dom as any)[EXTENSION_DROP_HANDLER] = (items: unknown[]) => this.onDropItems(items);
 
@@ -357,6 +379,7 @@ class ExtensionNodeView implements NodeView {
 
 		views.add(this);
 		void this.render();
+		startsEdited(() => this.startEditing());
 	}
 
 	private t(key: string, params?: Record<string, any>, fallback?: string): string {
@@ -383,6 +406,46 @@ class ExtensionNodeView implements NodeView {
 		if (pos == null) return;
 		this.editor.view.dispatch(this.editor.view.state.tr.delete(pos, pos + this.node.nodeSize));
 		this.editor.commands.focus();
+	}
+
+	// ---- editing (block-editing.ts) ----
+
+	private startEditing(): void {
+		if (this.destroyed || this.editing || !this.editor.isEditable) return;
+		this.editing = true;
+		this.dom.classList.add('is-editing');
+		editingStarted(this);
+		this.tellEditing();
+	}
+
+	finishEditing(): boolean {
+		if (!this.editing) return true;
+		if (!this.isValid()) return false;
+		this.editing = false;
+		this.dom.classList.remove('is-editing');
+		editingEnded(this);
+		this.tellEditing();
+		return true;
+	}
+
+	/** Whether the extension would let the editing end now. One that does not say, would. */
+	private isValid(): boolean {
+		if (!this.handle || typeof this.handle.valid !== 'function') return true;
+		try {
+			return this.handle.valid() !== false;
+		} catch (error) {
+			console.warn(`[Memo] The block extension ${this.shownUse} failed to check its block:`, error);
+			return true;
+		}
+	}
+
+	private tellEditing(): void {
+		if (!this.handle || typeof this.handle.edit !== 'function') return;
+		try {
+			this.handle.edit(this.editing);
+		} catch (error) {
+			console.warn(`[Memo] The block extension ${this.shownUse} failed to ${this.editing ? 'start' : 'end'} its editing:`, error);
+		}
 	}
 
 	private release(): void {
@@ -433,10 +496,23 @@ class ExtensionNodeView implements NodeView {
 				return;
 			}
 			this.handle = handle && typeof handle === 'object' ? handle as BlockHandle : null;
+			// Started before the module was there, or the block was drawn anew.
+			if (this.editing) this.tellEditing();
 		} catch (error) {
 			console.warn(`[Memo] The block extension ${use} failed to draw its block:`, error);
 			this.note(this.t('app.memo.extension.failed', { name: use }, `This block could not be shown (${use}).`));
 		}
+	}
+
+	/**
+	 * The language changed: the frame says its words again, and the block is
+	 * drawn anew (render) for the extension's words; the editing goes on.
+	 */
+	relocalize(): void {
+		if (this.destroyed) return;
+		relabelEditPill(this.pill, this.t('app.memo.block.edit', undefined, 'Edit block'));
+		this.menu.title = this.t('app.memo.extension.menu', undefined, 'Block menu');
+		void this.render();
 	}
 
 	/** The memo changed (its first save gave it a path): the block is told through its update. */
@@ -466,11 +542,18 @@ class ExtensionNodeView implements NodeView {
 				console.warn(`[Memo] The block extension ${this.use} failed to list its menu:`, error);
 			}
 		}
-		const items: any[] = [...own];
-		if (this.editor.isEditable) {
-			items.push({ id: 'remove', label: this.t('app.memo.extension.remove', undefined, 'Remove block'), icon: 'bi bi-x-lg' });
-		}
-		if (items.length === 0) return;
+		const valid = this.isValid();
+		const items: any[] = [
+			{
+				id: 'finish',
+				label: this.t('app.memo.block.finish', undefined, 'Finish editing the block'),
+				description: valid ? undefined : this.t('app.memo.block.finishBlocked', undefined, 'Some entries need to be corrected first.'),
+				icon: 'bi bi-check-lg',
+				disabled: !valid,
+			},
+			...own,
+			{ id: 'remove', label: this.t('app.memo.extension.remove', undefined, 'Remove block'), icon: 'bi bi-x-lg' },
+		];
 		const rect = anchor.getBoundingClientRect();
 		const opened = popup.open({
 			anchor: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, width: rect.width, height: rect.height },
@@ -479,7 +562,10 @@ class ExtensionNodeView implements NodeView {
 			items,
 		});
 		const picked = await opened.result;
-		if (picked === 'remove') {
+		if (picked === 'finish') {
+			const pos = this.getPos();
+			if (this.finishEditing() && pos != null) leaveBlock(this.editor, pos + this.node.nodeSize);
+		} else if (picked === 'remove') {
 			this.removeBlock();
 		} else if (typeof picked === 'string' && picked.startsWith('ext:') && this.handle && typeof this.handle.run === 'function') {
 			try {
@@ -524,13 +610,15 @@ class ExtensionNodeView implements NodeView {
 		return true;
 	}
 
-	// The block's own controls (its buttons and fields, the menu button) work
-	// as they are; a press anywhere else on the block selects it, like any
-	// other block of the memo.
+	// The block's own controls (its buttons and fields, the pill) work as they
+	// are; a press anywhere else on the block selects it, like any other block
+	// of the memo. While the block is edited, all of it is the block's: a press
+	// beside a field must not take the focus from the form.
 	stopEvent(event: Event): boolean {
+		if (this.editing) return true;
 		const target = event.target as HTMLElement | null;
 		if (!target || typeof target.closest !== 'function') return false;
-		if (this.head.contains(target)) return true;
+		if (this.pill.contains(target)) return true;
 		// Only a control of the block itself counts: the editor around it is
 		// editable too, and would match from anywhere.
 		const control = target.closest('input, textarea, select, button, a, [contenteditable="true"]');
@@ -552,6 +640,7 @@ class ExtensionNodeView implements NodeView {
 	destroy(): void {
 		this.destroyed = true;
 		views.delete(this);
+		editingEnded(this);
 		this.release();
 	}
 }

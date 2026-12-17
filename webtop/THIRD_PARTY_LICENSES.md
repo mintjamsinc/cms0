@@ -191,6 +191,7 @@ licensed packages are not dependencies of the Webtop.
 | `get-nonce` | 1.0.1 | MIT | sheet |
 | `hls.js` | 1.7.3 | Apache-2.0 | radio |
 | `intl-messageformat` | 11.2.13 | BSD-3-Clause | shell |
+| `js-yaml` | 5.6.0 | MIT | memo |
 | `kdbush` | 4.1.0 | ISC | sheet |
 | `linkifyjs` | 4.3.3 | MIT | mail, memo, sticky-notes, wt-markdown, wt-memo |
 | `lodash-es` | 4.18.1 | MIT | sheet |

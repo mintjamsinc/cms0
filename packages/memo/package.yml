@@ -7,7 +7,7 @@
 format: cms-package
 formatVersion: 1
 id: jp.mintjams.memo
-version: 1.1.0
+version: 1.2.0
 title: Memo
 description: Writes memos in rich text and keeps them as files in the repository. Other apps add blocks to a memo, such as a sheet shown as a table or the conversation of a file.
 vendor:
@@ -23,6 +23,7 @@ locales:
     title: メモ
     description: リッチテキストでメモを書き、リポジトリにファイルとして保存します。表として表示するシートやファイルの会話など、他のアプリが追加するブロックもメモに入れられます。
 requires:
-  # The app runs on the Webtop runtime, which comes with this platform
-  # release.
-  platform: ">=0.8.0"
+  # The app runs on the Webtop runtime, which comes with the platform; 1.2.0
+  # adds dropdowns to the memo document, whose look (ui/wt-memo.css) and
+  # embeddable editor (ui/wt-memo.esm.js) come with 0.14.0.
+  platform: ">=0.14.0"

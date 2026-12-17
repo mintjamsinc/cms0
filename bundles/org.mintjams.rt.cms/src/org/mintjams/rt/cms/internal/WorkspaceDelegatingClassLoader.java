@@ -28,6 +28,8 @@ import java.net.URL;
 import java.util.Enumeration;
 import java.util.stream.Stream;
 
+import org.mintjams.rt.cms.internal.script.WorkspaceClassLoaderProvider;
+
 public class WorkspaceDelegatingClassLoader extends ClassLoader {
 
 	private final String fWorkspaceName;
@@ -36,8 +38,20 @@ public class WorkspaceDelegatingClassLoader extends ClassLoader {
 		fWorkspaceName = workspaceName;
 	}
 
+	/**
+	 * The class loader of the workspace's running services. A thread can outlive
+	 * the services that started it: a route's exchange still compiling a script
+	 * when its Camel context gave up waiting and was forced to stop. It then
+	 * gets an IllegalStateException naming the workspace, not a
+	 * NullPointerException; returning nothing instead would read as a missing
+	 * class and send a compile on with errors that are not in the script.
+	 */
 	private ClassLoader getClassLoader() {
-		return CmsService.getWorkspaceClassLoaderProvider(fWorkspaceName).getClassLoader();
+		WorkspaceClassLoaderProvider provider = CmsService.getWorkspaceClassLoaderProvider(fWorkspaceName);
+		if (provider == null) {
+			throw new IllegalStateException("The services of workspace '" + fWorkspaceName + "' are not running.");
+		}
+		return provider.getClassLoader();
 	}
 
 	@Override

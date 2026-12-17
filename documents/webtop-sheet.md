@@ -210,10 +210,15 @@ A sheet can be shown in a memo as a table. In the Memo app, the slash menu
 file, and prints with the memo. The block is Sheet's, added to the Memo
 through the Memo's block extensions (`webtop-memo-blocks.md`).
 
-- **Choosing the sheet.** A new block offers to make a sheet next to the
-  memo (the memo's name is suggested; the new sheet opens in Sheet), or
-  takes a sheet file dropped on it from the Content Browser. A memo that
-  was never saved has no folder yet: save it first, or drop a sheet.
+- **Choosing the sheet.** A new block starts out edited and offers to make
+  a sheet next to the memo (the memo's name is suggested; the new sheet
+  opens in Sheet), or takes a sheet file dropped on it from the Content
+  Browser. A memo that was never saved has no folder yet: save it first, or
+  drop a sheet. A block without a sheet that is not edited says so, and
+  takes a dropped sheet all the same. *Unlink the sheet* in the "…" menu
+  of the edited block lets go of the sheet (the file stays as it is), so
+  that the block can make or take another; it is there too for a sheet
+  that is gone or may not be read.
 - **A sheet of the repository only.** The block names the file by its
   identifier, which a file in cloud storage does not have: a sheet kept in
   cloud storage cannot be shown, and the block says so when one is dropped
@@ -222,11 +227,14 @@ through the Memo's block extensions (`webtop-memo-blocks.md`).
   sheets that are both in the repository.
 - **What is shown.** The first sheet and the cells it uses, as a table: the
   texts as Sheet showed them when the file was saved, the looks, the merged
-  cells, the column widths. *Change the range…* in the block's menu chooses
-  another sheet of the file and the cells to show (`A1:E6`; empty for all
-  the sheet uses). At most 500 rows and 50 columns are shown; a line under
+  cells, the column widths. While the block is edited (*Edit block*), a
+  form over the table says what is shown now, and chooses another sheet of
+  the file and the cells to show (`A1:E6`; empty for all the sheet uses):
+  *Apply* shows them. What is typed and not applied is dropped when the
+  editing ends. At most 500 rows and 50 columns are shown; a line under
   the table says how many are left out.
-- **Editing.** Not in the memo. *Open in Sheet* in the block's menu, or a
+- **Editing.** Not in the memo. *Open in Sheet* in the block's menu (*Edit
+  block*, then "…"), or a
   double-click on the table, opens the file in Sheet. When Sheet saves, the
   table in the memo changes by itself.
 - **Printing.** The table prints at the size it has on screen, without the
@@ -243,8 +251,12 @@ through the Memo's block extensions (`webtop-memo-blocks.md`).
 The block reads the file with the reader's own rights, each time the memo
 is opened and whenever the file changes. It does not load the spreadsheet
 library (the bundle the Memo loads, `apps/sheet/memo/table.js`, is about
-17 KB), and calculates nothing: a formula shows the result of the last
+18 KB), and calculates nothing: a formula shows the result of the last
 save.
+
+The editing of the block comes with Memo 1.2.0. With an older Memo, Sheet
+1.2.0's block shows its sheet and takes a sheet dropped on it, but its range
+cannot be changed and it cannot make a new sheet.
 
 ## A sheet as a table
 

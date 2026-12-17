@@ -11,9 +11,9 @@ round, because both use the same definition of the document:
 - **`webtop/src/webtop/lib/memo-document.ts`** — the Tiptap extensions that
   make a memo (headings 1–3, bold, italic, underline, strike, code, text and
   highlight colours, links, alignment, bullet, numbered and task lists,
-  quotes, code blocks, rules, tables, images, page breaks), the file format
-  (`{ version: 1, type: 'tiptap', doc }`; a bare `{ type: 'doc' }` is read
-  too) and its MIME type. The Memo app carries its own Tiptap, and so its
+  quotes, code blocks, rules, tables, images, page breaks, dropdowns), the
+  file format (`{ version: 1, type: 'tiptap', doc }`; a bare
+  `{ type: 'doc' }` is read too) and its MIME type. The Memo app carries its own Tiptap, and so its
   own copy of this file (`apps/memo/memo-document.ts`): Tiptap extensions
   work only with the Tiptap they were made with. A build of the Memo app or
   of this bundle stops when the two copies would make different documents
@@ -95,6 +95,9 @@ reads as changed until it is written once. Take the baseline from
   another app adds (a sheet shown as a table, say) — are shown as a note
   ("shown in the Memo app") and kept with all their settings, so an edit
   here never loses them.
+- **Dropdowns** (`webtop-memo-dropdown.md`) show and can be chosen from; the
+  list is a small panel of the editor's own. Inserting one and changing its
+  list are the Memo app's.
 - **Images** the memo holds are shown and can be resized; placing new ones
   (by dropping files) is the Memo app's.
 - In a box the document uses the box's width with small margins

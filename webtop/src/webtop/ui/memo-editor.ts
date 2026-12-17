@@ -33,7 +33,8 @@
 
 import { Editor, Node as TiptapNode } from '@tiptap/core';
 import { BUILD_VERSION } from '../utils/build-version.js';
-import { SWATCH_COLORS, SWATCH_HIGHLIGHT_COLORS, type SwatchColor } from '../lib/color-palette.js';
+import { SWATCH_COLORS, SWATCH_COLOR_MAP, SWATCH_HIGHLIGHT_COLORS, type SwatchColor } from '../lib/color-palette.js';
+import type { DropdownTarget } from '../lib/memo-dropdown.js';
 import { memoDocumentExtensions, parseMemoDocument, serializeMemoDocument } from '../lib/memo-document.js';
 import { editorCommands, type EditorCommands, type RichTextJSON } from './editor-commands.js';
 
@@ -125,6 +126,8 @@ const MESSAGES_JA: Record<string, string> = {
 	'app.memo.format.divider': '区切り線',
 	'app.memo.format.pageBreak': '改ページ (Ctrl+Enter)',
 	'app.memo.pageBreak': '改ページ',
+	'app.memo.dropdown.empty': '選択',
+	'app.memo.dropdown.clear': '選択を取り消す',
 	'app.memo.table.addColumn': '列を追加',
 	'app.memo.table.addRow': '行を追加',
 	'app.memo.table.deleteColumn': '列を削除',
@@ -231,6 +234,10 @@ export function createMemoEditor(options: MemoEditorOptions): MemoEditorHandle {
 			...memoDocumentExtensions({
 				placeholder: options.placeholder || '',
 				pageBreakLabel: () => t('app.memo.pageBreak', 'Page break'),
+				dropdown: {
+					placeholder: () => t('app.memo.dropdown.empty', 'Choose'),
+					open: (target) => openDropdown(target),
+				},
 			}),
 			foreignBlock('datasetView', 'data-dataset-view', {
 				path: '', view: 'table', hidden: [], sort: null, group: '', date: '', chart: 'bar',
@@ -309,6 +316,34 @@ export function createMemoEditor(options: MemoEditorOptions): MemoEditorHandle {
 			clear.addEventListener('mousedown', (e) => { e.preventDefault(); apply(null); });
 			grid.appendChild(clear);
 			panel.appendChild(grid);
+		});
+	};
+
+	// The list of a dropdown: a value is chosen here; the list itself is
+	// changed in the Memo app.
+	const openDropdown = (target: DropdownTarget) => {
+		openPopover(target.anchor, (panel) => {
+			const list = document.createElement('div');
+			list.className = 'wt-memo-choices';
+			const add = (text: string, color: string, selected: boolean, value: string) => {
+				const button = document.createElement('button');
+				button.type = 'button';
+				button.className = 'wt-memo-choice' + (selected ? ' is-selected' : '');
+				const dot = document.createElement('span');
+				dot.className = 'wt-memo-choice-dot';
+				dot.style.backgroundColor = color;
+				button.append(dot, document.createTextNode(text));
+				button.addEventListener('mousedown', (event) => {
+					event.preventDefault();
+					closePopover();
+					target.set({ value });
+					editor.commands.focus(undefined, { scrollIntoView: false });
+				});
+				list.appendChild(button);
+			};
+			for (const c of target.attrs.choices) add(c.label, SWATCH_COLOR_MAP[c.color] || '', c.value === target.attrs.value, c.value);
+			if (target.attrs.value) add(t('app.memo.dropdown.clear', 'Clear the choice'), '', false, '');
+			panel.appendChild(list);
 		});
 	};
 

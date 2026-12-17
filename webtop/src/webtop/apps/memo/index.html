@@ -501,6 +501,58 @@
 			</template>
 		</wt-dialog>
 
+		<!-- One choice of a dropdown, added or edited from the dropdown's pane in
+		     the Inspector. A new one takes several lines, one choice each. -->
+		<wt-dialog :open="dropdownChoiceDialog.visible" size="sm" @close="closeDropdownChoiceDialog">
+			<template v-slot:title="d">
+				<template v-if="dropdownChoiceDialog.isNew">
+					<i class="bi bi-plus-lg me-2"></i>{{ t('app.memo.dataset.form.addChoice', undefined, 'Add choice') }}
+				</template>
+				<template v-else>
+					<i class="bi bi-pencil me-2"></i>{{ t('app.memo.dropdown.editChoiceTitle', undefined, 'Edit the choice') }}
+				</template>
+			</template>
+			<template v-slot="d">
+				<div class="wt-fields">
+					<div class="wt-field">
+						<span class="wt-field-label">{{ t('app.memo.dropdown.choice', undefined, 'Choice') }}</span>
+						<div class="memo-dataset-choice-line">
+							<button type="button" class="memo-dataset-choice-dot" :class="{ 'is-none': !dropdownChoiceDialog.color }"
+								:style="{ backgroundColor: datasetChoiceColor(dropdownChoiceDialog.color) }"
+								:title="t('app.memo.dataset.form.choiceColor', undefined, 'Color')"
+								:disabled="dropdownChoiceDialog.isSaving"
+								@click="pickDropdownChoiceColor($event)"></button>
+							<textarea v-if="dropdownChoiceDialog.isNew" class="wt memo-dropdown-choice-input" rows="4"
+								v-model="dropdownChoiceDialog.label" :disabled="dropdownChoiceDialog.isSaving"
+								:placeholder="t('app.memo.dropdown.newPlaceholder', undefined, 'One choice per line')"
+								@keydown="onDropdownChoiceKeydown($event)"></textarea>
+							<input v-else type="text" class="wt memo-dropdown-choice-input" maxlength="100"
+								v-model="dropdownChoiceDialog.label" :disabled="dropdownChoiceDialog.isSaving"
+								@keydown="onDropdownChoiceKeydown($event)" />
+						</div>
+						<span v-if="dropdownChoiceProblem()" class="wt-field-error">{{ dropdownChoiceProblem() }}</span>
+						<span v-else-if="dropdownChoiceDialog.isNew" class="wt-field-hint">{{ t('app.memo.dropdown.newHint', undefined, 'Several lines add as many choices, all in this colour.') }}</span>
+					</div>
+					<div v-if="dropdownChoiceDialog.errorMessage" class="text-danger">
+						<i class="bi bi-exclamation-circle me-1"></i>{{ dropdownChoiceDialog.errorMessage }}
+					</div>
+				</div>
+			</template>
+			<template v-slot:footer="d">
+				<button class="wt" @click="closeDropdownChoiceDialog" :disabled="dropdownChoiceDialog.isSaving">{{ t('common.cancel', undefined, 'Cancel') }}</button>
+				<button class="wt wt-primary" @click="submitDropdownChoice" :disabled="!canSaveDropdownChoice()">
+					<template v-if="dropdownChoiceDialog.isNew"><i class="bi bi-plus-lg me-1"></i>{{ t('app.memo.dropdown.add', undefined, 'Add') }}</template>
+					<template v-else><i class="bi bi-check-lg me-1"></i>{{ t('common.save', undefined, 'Save') }}</template>
+				</button>
+			</template>
+		</wt-dialog>
+
+		<!-- Share the choices of a dropdown: the list as a file, put where its
+		     chip is dropped. -->
+		<wt-save-as v-model:open="dropdownShareDialog.visible" :file-name="dropdownShareDialog.fileName"
+			:formats="dropdownShareFormats" :title="t('app.memo.dropdown.shareTitle', undefined, 'Share the choices')" icon="bi-list-ul" :labels="saveAsLabels"
+			@saved="onDropdownShared($event.detail)"></wt-save-as>
+
 		<!-- Dataset save as template (a dataset block's "Save as template…"). -->
 		<wt-dialog :open="datasetTemplateDialog.visible" size="sm" @close="closeDatasetTemplateDialog">
 			<template v-slot:title="d">

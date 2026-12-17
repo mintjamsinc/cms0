@@ -18,7 +18,9 @@
 //
 // The block has two faces. In the document it shows the rows, with a header
 // (view switch, the view's own controls, the block menu) that appears only
-// while the block is active: the cursor is in it. While it is active the
+// while the block is active: it is being edited, which its "Edit block" pill
+// starts (block-editing.ts). The rows work either way: a cell is edited, a
+// row is added or opened without editing the block. While it is active the
 // block also hands the host a pane — the dataset's name, path and row count,
 // and the column list — which the host shows in the Inspector in place of the
 // memo's own details. Both faces are rendered here, so the pane is only ever a
@@ -46,6 +48,8 @@ import {
 	chartXColumns, chartYColumns, chartSeriesColumns, chartDateColumns, isNumericColumn,
 } from './dataset-chart.js';
 import type { ChartKind, Aggregate, Bucket, ChartSpec } from './dataset-chart.js';
+
+import { createEditPill, editingEnded, editingStarted, leaveBlock, relabelEditPill, startsEdited, type EditingBlock } from './block-editing.js';
 
 export const DATASET_VIEW_NODE = 'datasetView';
 export const DATASET_DESCRIPTOR_NAME = '.dataset.yml';
@@ -116,7 +120,7 @@ export interface DatasetViewHost {
 	// Id of the signed-in user, '' when unknown; their own templates live
 	// under their home folder.
 	userId(): string;
-	// The block that holds the cursor now: the host shows `pane.el` in the
+	// The block that is being edited now: the host shows `pane.el` in the
 	// Inspector in place of the memo's own details, and deactivates the block
 	// that was active before. deactivatePane clears the pane only when it is
 	// the active one, so a block going away cannot unseat its successor.
@@ -152,7 +156,8 @@ export interface DatasetPane {
 	// The block's root in the document, so the host can tell a click inside
 	// the block from one elsewhere in the editor.
 	blockEl: HTMLElement;
-	// Called by the host when the cursor moves elsewhere in the document.
+	// Called by the host when another block takes the pane, or the block's
+	// tab is not the one shown.
 	deactivate(): void;
 }
 
@@ -279,6 +284,11 @@ const views = new Set<DatasetNodeView>();
 /** Has every block that is not linked to a folder yet draw its setup again. */
 export function refreshDatasetViews(): void {
 	for (const view of views) view.refreshSetup();
+}
+
+/** Has every block draw itself again in the language chosen now. */
+export function relocalizeDatasetViews(): void {
+	for (const view of views) view.relocalize();
 }
 
 export function createDatasetViewExtension(host: DatasetViewHost) {
@@ -525,7 +535,7 @@ function dayString(utcMs: number): string {
 	return new Date(utcMs).toISOString().slice(0, 10);
 }
 
-class DatasetNodeView implements NodeView {
+class DatasetNodeView implements NodeView, EditingBlock {
 	dom: HTMLElement;
 
 	private node: PMNode;
@@ -550,9 +560,10 @@ class DatasetNodeView implements NodeView {
 	// The month the calendar shows ("yyyy-mm"); the current month until the
 	// user navigates. Not stored in the memo: where a reader lands is today.
 	private month: string | null = null;
-	// Whether the cursor is in the block: the header shows and the pane is in
+	// Whether the block is being edited: the header shows and the pane is in
 	// the Inspector.
 	private active = false;
+	private readonly pill: HTMLElement;
 	// The Inspector face (see DatasetPane); rendered together with the block.
 	private readonly paneEl: HTMLElement;
 	private readonly pane: DatasetPane;
@@ -584,14 +595,7 @@ class DatasetNodeView implements NodeView {
 		(this.dom as any)[DATASET_DROP_HANDLER] = (items: any[]) => this.onDropItems(items);
 		this.paneEl = el('div', 'memo-dataset-pane');
 		this.pane = { el: this.paneEl, blockEl: this.dom, deactivate: () => this.deactivate() };
-		// The cursor comes into the block by a click, a right click, or focus
-		// moving into one of its inputs (Tab). Activation waits for the click
-		// rather than the mousedown: showing the header shifts the rows down,
-		// and a shift between mousedown and mouseup would land the click on
-		// another cell than the one pressed.
-		this.dom.addEventListener('click', () => this.activate());
-		this.dom.addEventListener('contextmenu', () => this.activate());
-		this.dom.addEventListener('focusin', () => this.activate());
+		this.pill = createEditPill(this.t('app.memo.block.edit', undefined, 'Edit block'), () => this.activate());
 		if (typeof MutationObserver === 'function') {
 			this.themeObserver = new MutationObserver(() => {
 				if (this.chart && this.attrs.view === 'chart') this.render();
@@ -601,6 +605,7 @@ class DatasetNodeView implements NodeView {
 		views.add(this);
 		this.render();
 		this.connect();
+		startsEdited(() => this.activate());
 	}
 
 	// ---- NodeView contract ----
@@ -635,11 +640,9 @@ class DatasetNodeView implements NodeView {
 		return true;
 	}
 
-	// The whole block is selected (a click on the grip, arrow keys onto it):
-	// the cursor is in it.
+	// The whole block is selected (a click on the grip, arrow keys onto it).
 	selectNode(): void {
 		this.dom.classList.add('is-selected');
-		this.activate();
 	}
 
 	deselectNode(): void {
@@ -658,6 +661,13 @@ class DatasetNodeView implements NodeView {
 		}
 	}
 
+	// The language changed: the pill, and everything the block draws.
+	relocalize(): void {
+		if (this.destroyed) return;
+		relabelEditPill(this.pill, this.t('app.memo.block.edit', undefined, 'Edit block'));
+		this.render();
+	}
+
 	// Draw the setup screen again (see refreshDatasetViews); a linked block is
 	// left as it is.
 	refreshSetup(): void {
@@ -665,29 +675,48 @@ class DatasetNodeView implements NodeView {
 		this.render();
 	}
 
-	// ---- activation ----
+	// ---- activation (block-editing.ts) ----
 
 	private activate(): void {
-		if (this.destroyed) return;
-		const wasActive = this.active;
+		if (this.destroyed || this.active || !this.editor.isEditable) return;
 		this.active = true;
-		this.dom.classList.add('is-active');
-		// The panel, if one is open, moves from under the header to the pane.
-		if (!wasActive && this.panel) this.render();
-		// Told to the host every time: a host that refused the block (its tab
-		// is not the active one) answers by deactivating it.
+		this.dom.classList.add('is-editing');
+		editingStarted(this);
+		// The panel, if one is open, moves from over the rows to the pane; a
+		// block without a folder shows its setup in place of the note.
+		if (this.panel) this.host.revealPane();
+		if (this.panel || !this.attrs.path) this.render();
+		// A host that refuses the block (its tab is not the active one)
+		// answers by deactivating it.
 		this.host.activatePane(this.pane);
+		if (this.active) this.focusSetup();
 	}
 
 	private deactivate(): void {
 		if (!this.active) return;
 		this.active = false;
-		this.dom.classList.remove('is-active');
-		// A form left open belongs to the block the cursor has left; the pane
-		// it lived in is gone with the activation.
+		this.dom.classList.remove('is-editing');
+		editingEnded(this);
+		// A form left open belongs to the block the user has left; the pane it
+		// lived in is gone with the activation.
 		this.panel = null;
 		this.host.deactivatePane(this.pane);
 		if (!this.destroyed) this.render();
+	}
+
+	// A block can be left at any time: what its header changes is in the memo
+	// at once, and a block without a folder waits for one.
+	finishEditing(): boolean {
+		this.deactivate();
+		return true;
+	}
+
+	// The folder's name on the setup screen, when that is what shows.
+	private focusSetup(): void {
+		const input = this.dom.querySelector('.memo-dataset-setup input') as HTMLInputElement | null;
+		if (!input) return;
+		input.focus();
+		input.select();
 	}
 
 	// ---- attributes ----
@@ -957,12 +986,12 @@ class DatasetNodeView implements NodeView {
 		}
 		const attrs = this.attrs;
 		this.dom.dataset.view = attrs.view;
-		this.dom.appendChild(this.renderHeader());
-		// A form opened while the block is inactive (the Inspector is closed,
-		// say) shows under the header; the active block shows it in the pane.
+		this.dom.append(this.pill, this.renderHeader());
+		// A form opened while the block is not edited (deleting a row, say) shows
+		// over the rows; the edited block shows it in the pane.
 		if (this.panel && !this.active) this.dom.appendChild(this.panel);
 		if (!attrs.path) {
-			this.dom.appendChild(this.renderSetup());
+			this.dom.appendChild(this.active ? this.renderSetup() : this.renderUnset());
 			this.renderPane();
 			return;
 		}
@@ -995,10 +1024,10 @@ class DatasetNodeView implements NodeView {
 	// count live in the pane.
 	private renderHeader(): HTMLElement {
 		const attrs = this.attrs;
-		const header = el('div', 'memo-dataset-header');
+		const header = el('div', 'memo-block-bar memo-dataset-header');
 		if (this.dataset) {
 			const viewLabel = this.t('app.memo.dataset.view.' + attrs.view, undefined, attrs.view);
-			const viewBtn = button('wt wt-slim memo-dataset-btn memo-dataset-picker',
+			const viewBtn = button('wt wt-slim wt-primary memo-dataset-btn memo-dataset-picker',
 				this.t('app.memo.dataset.view.switch', undefined, 'View'), VIEW_ICONS[attrs.view] || VIEW_ICONS.table, viewLabel);
 			viewBtn.appendChild(icon('bi-chevron-down ms-1'));
 			viewBtn.addEventListener('click', () => this.openViewMenu(viewBtn));
@@ -1010,12 +1039,12 @@ class DatasetNodeView implements NodeView {
 					this.groupColumn(), this.groupableColumns(), key => this.setAttrs({ group: key })));
 			} else if (attrs.view === 'calendar') {
 				const nav = el('div', 'memo-dataset-nav');
-				const prev = button('wt wt-circle memo-dataset-btn', this.t('app.memo.dataset.calendar.prev', undefined, 'Previous month'), 'bi-chevron-left');
+				const prev = button('wt wt-circle wt-primary memo-dataset-btn', this.t('app.memo.dataset.calendar.prev', undefined, 'Previous month'), 'bi-chevron-left');
 				prev.addEventListener('click', () => this.shiftMonth(-1));
 				const label = el('span', 'memo-dataset-month', this.monthLabel(this.currentMonth()));
-				const next = button('wt wt-circle memo-dataset-btn', this.t('app.memo.dataset.calendar.next', undefined, 'Next month'), 'bi-chevron-right');
+				const next = button('wt wt-circle wt-primary memo-dataset-btn', this.t('app.memo.dataset.calendar.next', undefined, 'Next month'), 'bi-chevron-right');
 				next.addEventListener('click', () => this.shiftMonth(1));
-				const today = button('wt wt-slim memo-dataset-btn', '', null, this.t('app.memo.dataset.calendar.today', undefined, 'Today'));
+				const today = button('wt wt-slim wt-primary memo-dataset-btn', '', null, this.t('app.memo.dataset.calendar.today', undefined, 'Today'));
 				today.addEventListener('click', () => { this.month = null; this.render(); });
 				nav.appendChild(prev);
 				nav.appendChild(label);
@@ -1029,12 +1058,12 @@ class DatasetNodeView implements NodeView {
 				this.renderChartControls(header);
 			}
 		} else {
-			header.appendChild(icon('bi-database memo-dataset-icon'));
-			header.appendChild(el('span', 'memo-dataset-title', this.t('app.memo.dataset.title', undefined, 'Dataset')));
+			header.appendChild(icon('bi-database'));
+			header.appendChild(el('span', 'memo-block-bar-title', this.t('app.memo.dataset.title', undefined, 'Dataset')));
 		}
 
-		header.appendChild(el('span', 'memo-dataset-spacer'));
-		const menu = button('wt wt-circle memo-dataset-btn', this.t('app.memo.dataset.menu', undefined, 'Block menu'), 'bi-three-dots');
+		header.appendChild(el('span', 'memo-block-bar-spacer'));
+		const menu = button('wt wt-circle wt-primary memo-dataset-btn', this.t('app.memo.dataset.menu', undefined, 'Block menu'), 'bi-three-dots');
 		menu.addEventListener('click', (e) => this.openBlockMenu(e));
 		header.appendChild(menu);
 		return header;
@@ -1061,7 +1090,7 @@ class DatasetNodeView implements NodeView {
 	}
 
 	private renderColumnPicker(caption: string, current: DatasetProperty | null, candidates: DatasetProperty[], choose: (key: string) => void): HTMLElement {
-		const btn = el('button', 'wt wt-slim memo-dataset-btn memo-dataset-picker');
+		const btn = el('button', 'wt wt-slim wt-primary memo-dataset-btn memo-dataset-picker');
 		btn.type = 'button';
 		btn.appendChild(el('span', 'memo-dataset-picker-caption', caption + ': '));
 		btn.appendChild(el('span', undefined, current ? (current.label || current.key) : '—'));
@@ -1080,8 +1109,17 @@ class DatasetNodeView implements NodeView {
 		return btn;
 	}
 
-	// The block before it points anywhere: create a folder next to the memo,
-	// or take a folder dropped from the Content Browser.
+	// A block that points nowhere, while it is not edited. It takes a folder
+	// dropped from the Content Browser all the same.
+	private renderUnset(): HTMLElement {
+		const note = el('div', 'memo-ext-note');
+		note.append(icon('bi-database'), el('span', undefined, this.t('app.memo.dataset.unset', undefined,
+			'No dataset yet. Create one with "Edit block", or drop a dataset folder here from the Content Browser.')));
+		return note;
+	}
+
+	// The same while it is edited: create a folder next to the memo, or take a
+	// folder dropped from the Content Browser.
 	private renderSetup(): HTMLElement {
 		const box = el('div', 'memo-dataset-setup');
 		const memoPath = this.host.activeMemoPath();
@@ -1188,7 +1226,6 @@ class DatasetNodeView implements NodeView {
 		input.addEventListener('keydown', (e) => {
 			if (e.key === 'Enter') { e.preventDefault(); void submit(); }
 		});
-		setTimeout(() => { input.focus(); input.select(); }, 0);
 		return box;
 	}
 
@@ -1203,6 +1240,8 @@ class DatasetNodeView implements NodeView {
 		pane.replaceChildren();
 		const attrs = this.attrs;
 		const dataset = this.dataset;
+		// Over the rows, not here, while the block is not edited (see render).
+		const panel = this.active ? this.panel : null;
 
 		pane.appendChild(el('div', 'detail-section-header', this.t('app.memo.dataset.title', undefined, 'Dataset')));
 		const info = el('div', 'detail-section-body memo-dataset-pane-info');
@@ -1246,7 +1285,7 @@ class DatasetNodeView implements NodeView {
 		pane.appendChild(info);
 
 		if (!dataset) {
-			if (this.panel) pane.appendChild(this.panel);
+			if (panel) pane.appendChild(panel);
 			return;
 		}
 
@@ -1259,8 +1298,8 @@ class DatasetNodeView implements NodeView {
 		pane.appendChild(head);
 
 		const body = el('div', 'detail-section-body memo-dataset-pane-columns');
-		if (this.panel) {
-			body.appendChild(this.panel);
+		if (panel) {
+			body.appendChild(panel);
 		} else if (columns.length === 0) {
 			body.appendChild(el('div', 'text-muted small', this.t('app.memo.dataset.pane.noColumns', undefined, 'No columns yet. Add one with "+".')));
 		} else {
@@ -1954,7 +1993,7 @@ class DatasetNodeView implements NodeView {
 
 	// A picker in the header: a caption, the current choice, a menu of items.
 	private renderOptionPicker(caption: string, current: string, items: { id: string; label: string; icon?: string }[], currentId: string, choose: (id: string) => void): HTMLElement {
-		const btn = el('button', 'wt wt-slim memo-dataset-btn memo-dataset-picker');
+		const btn = el('button', 'wt wt-slim wt-primary memo-dataset-btn memo-dataset-picker');
 		btn.type = 'button';
 		if (caption) btn.appendChild(el('span', 'memo-dataset-picker-caption', caption + ': '));
 		btn.appendChild(el('span', undefined, current || '—'));
@@ -2411,7 +2450,9 @@ class DatasetNodeView implements NodeView {
 		const target = event.currentTarget as HTMLElement;
 		const attrs = this.attrs;
 		const hidden = attrs.hidden || [];
-		const items: any[] = [];
+		const items: any[] = [
+			{ id: 'finish', label: this.t('app.memo.block.finish', undefined, 'Finish editing the block'), icon: 'bi bi-check-lg' },
+		];
 		if (this.dataset) {
 			items.push({ id: 'reload', label: this.t('app.memo.dataset.reload', undefined, 'Reload'), icon: 'bi bi-arrow-clockwise' });
 			if (hidden.length > 0) {
@@ -2435,6 +2476,11 @@ class DatasetNodeView implements NodeView {
 		});
 		handle.result.then((id: string | null) => {
 			switch (id) {
+				case 'finish': {
+					const pos = this.getPos();
+					if (this.finishEditing() && pos != null) leaveBlock(this.editor, pos + this.node.nodeSize);
+					break;
+				}
 				case 'reload': void this.reload(); break;
 				case 'showAll': this.setAttrs({ hidden: [] }); break;
 				case 'rename': this.openRenameForm(); break;
@@ -2479,12 +2525,11 @@ class DatasetNodeView implements NodeView {
 
 	// ---- forms and confirmations ----
 
-	// Show a form: in the Inspector pane, which the block takes over and asks
-	// the host to reveal; under the header when the block cannot be activated.
+	// Show a form: in the Inspector pane, which the host is asked to reveal,
+	// while the block is edited; over the rows otherwise.
 	private showPanel(panel: HTMLElement): void {
 		this.panel = panel;
-		this.activate();
-		this.host.revealPane();
+		if (this.active) this.host.revealPane();
 		this.render();
 	}
 

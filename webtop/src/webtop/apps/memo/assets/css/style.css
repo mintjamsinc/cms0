@@ -179,6 +179,65 @@
 .fs-2 { font-size: 1.5rem !important; }
 
 
+/* ---- Editing a working block (see block-editing.ts) ----
+   The dataset block and the blocks of other apps look the same here: a pill
+   that shows while the pointer is on the block, and a bar over the block
+   while it is edited. */
+
+/* Straddles the block's upper edge, half in the margin above it, so it covers
+   little of the block and nothing moves when it shows. */
+.memo-block-edit {
+	position: absolute;
+	top: -0.875rem;
+	right: 0.25rem;
+	z-index: 2;
+	display: none;
+	align-items: center;
+	gap: 0.375rem;
+	user-select: none;
+}
+
+:is(.memo-dataset, .memo-ext):not(.is-editing):is(:hover, .is-selected, :focus-within) > .memo-block-edit {
+	display: inline-flex;
+}
+
+.ProseMirror[contenteditable="false"] .memo-block-edit {
+	display: none !important;
+}
+
+/* One small row: the block's name or its own controls, and its menu. */
+.memo-block-bar {
+	display: none;
+	align-items: center;
+	gap: 0.375rem;
+	padding: 0.25rem 0.5rem;
+	background-color: var(--item-hover-bg);
+	font-size: 11px;
+	flex-wrap: wrap;
+	user-select: none;
+}
+
+:is(.memo-dataset, .memo-ext).is-editing > .memo-block-bar {
+	display: flex;
+}
+
+/* The bar says which block is at work; a block just inserted is selected too. */
+:is(.memo-dataset, .memo-ext).is-editing.is-selected {
+	box-shadow: none;
+}
+
+.memo-block-bar > .bi {
+	color: var(--text-soft-color);
+}
+
+.memo-block-bar-title {
+	font-weight: 600;
+}
+
+.memo-block-bar-spacer {
+	flex: 1;
+}
+
 /* ---- Dataset block (see dataset-view.ts) ---- */
 
 /* The editor host is the size container a full-width block measures itself
@@ -188,12 +247,12 @@
 }
 
 .memo-dataset {
+	position: relative;
 	margin: 1rem 0;
 	/* border: 1px solid var(--input-border-color); */
 	/* border-radius: 0.5rem; */
 	/* background-color: var(--body-bg); */
 	/* font-size: 0.875rem; */
-	overflow: hidden;
 	box-sizing: border-box;
 }
 
@@ -264,10 +323,7 @@
 }
 
 /* A block another app draws (extension-block.ts). The frame is the memo's:
-   the block has no border of its own, and its heading (the extension's name
-   and the menu button) floats across the top right corner while the pointer
-   is on the block or the block is selected, so nothing moves when it shows.
-   It sits half in the margin above the block, to cover little of the block. */
+   the block has no border of its own. */
 .memo-ext {
 	position: relative;
 	margin: 1rem 0;
@@ -279,50 +335,16 @@
 	box-shadow: 0 0 0 2px var(--primary-color);
 }
 
-.memo-ext-head {
-	position: absolute;
-	top: -0.875rem;
-	right: 0.25rem;
-	z-index: 2;
-	display: none;
-	align-items: center;
-	gap: 0.375rem;
-	max-width: calc(100% - 0.5rem);
-	padding: 0.125rem 0.125rem 0.125rem 0.5rem;
-	border: 1px solid var(--island-border-color);
-	border-radius: 0.5rem;
-	/* Opaque: it lies over the block's own content. */
-	background: var(--body-bg);
-	box-shadow: 0 0.125rem 0.5rem rgb(0 0 0 / 0.12);
-	font-size: 12px;
-	user-select: none;
-}
-
-.memo-ext:hover > .memo-ext-head,
-.memo-ext.is-selected > .memo-ext-head,
-.memo-ext-head:focus-within {
-	display: flex;
-}
-
-.memo-ext-head > .bi {
-	flex-shrink: 0;
-	color: var(--text-soft-color);
-}
-
-.memo-ext-title {
-	min-width: 0;
-	font-weight: 600;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
 .memo-ext-body {
 	min-height: 2rem;
 }
 
-/* In place of a block that cannot be shown: its app is not installed, or
-   its module failed. */
+.memo-ext.is-editing > .memo-ext-body {
+	padding: 0.75rem;
+}
+
+/* In place of a block that cannot be shown: its app is not installed, its
+   module failed, or (a dataset block) it points at no folder yet. */
 .memo-ext-note {
 	display: flex;
 	align-items: center;
@@ -335,40 +357,12 @@
 	user-select: none;
 }
 
-/* The header shows only while the cursor is in the block (.is-active); it is
-   one small row: view switch, the view's controls, the block menu. */
-.memo-dataset-header {
-	display: none;
-	align-items: center;
-	gap: 0.375rem;
-	padding: 0.25rem 0.5rem;
-	/* border-bottom: 1px solid var(--input-border-color); */
-	background-color: var(--item-hover-bg);
-	font-size: 11px;
-	flex-wrap: wrap;
-}
-
-.memo-dataset.is-active > .memo-dataset-header {
-	display: flex;
-}
-
+/* The bar of the edited block: view switch, the view's controls, the menu. */
 .memo-dataset-header .wt.wt-slim {
 	font-size: inherit;
 	padding: 0.125rem 0.5rem;
 	line-height: 1.5;
 	min-height: 0;
-}
-
-.memo-dataset-icon {
-	color: var(--text-soft-color);
-}
-
-.memo-dataset-title {
-	font-weight: 600;
-}
-
-.memo-dataset-spacer {
-	flex: 1;
 }
 
 .memo-dataset-btn {
@@ -765,6 +759,137 @@ textarea.memo-dataset-input {
 
 .memo-dataset-choice-add {
 	align-self: flex-start;
+}
+
+.memo-dataset-choice-line textarea {
+	flex: 1;
+	min-width: 0;
+	resize: vertical;
+}
+
+/* ---- Dropdown while its list is edited (dropdown-editing.ts) ----
+   The chip opens up into a small block in the line: the bar of a working
+   block, and the choices in a row, put in order by dragging them. */
+
+/* On paper a dropdown being edited is the chip it is. */
+@media screen {
+	.ProseMirror .memo-dropdown.is-editing {
+		display: inline-flex;
+		flex-direction: column;
+		align-items: stretch;
+		gap: 0;
+		max-width: 100%;
+		padding: 0;
+		border-radius: 0.375rem;
+		/* The chip's colour is set on the element; the open block has none. */
+		background-color: var(--body-bg) !important;
+		color: inherit !important;
+		box-shadow: inset 0 0 0 1px var(--memo-rule-color);
+		overflow: hidden;
+		cursor: default;
+		vertical-align: top;
+		line-height: 1.5;
+	}
+
+	.ProseMirror .memo-dropdown.is-editing > .memo-dropdown-label,
+	.ProseMirror .memo-dropdown.is-editing > .memo-dropdown-chevron {
+		display: none;
+	}
+}
+
+.memo-dropdown-edit {
+	display: flex;
+	flex-direction: column;
+	outline: none;
+}
+
+.memo-dropdown-edit > .memo-block-bar {
+	display: flex;
+	flex-wrap: nowrap;
+	white-space: nowrap;
+}
+
+.memo-dropdown-edit-items {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.375rem;
+	padding: 0.375rem 0.5rem;
+}
+
+.memo-dropdown-edit-item {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.25em;
+	padding: 0 0.5em;
+	border-radius: 9999px;
+	background-color: var(--badge-bg);
+	white-space: nowrap;
+}
+
+.memo-dropdown-edit-item[draggable="true"] {
+	cursor: grab;
+}
+
+.memo-dropdown-edit-item.is-chosen {
+	box-shadow: 0 0 0 1px var(--primary-color);
+}
+
+.memo-dropdown-edit-item.is-dragging {
+	opacity: 0.4;
+}
+
+/* Where a dragged choice goes: before or after this one. */
+.memo-dropdown-edit-item.is-drop-before {
+	box-shadow: -3px 0 0 var(--primary-color);
+}
+
+.memo-dropdown-edit-item.is-drop-after {
+	box-shadow: 3px 0 0 var(--primary-color);
+}
+
+.memo-dropdown-edit-note {
+	color: var(--text-muted-color);
+	font-size: 13px;
+	white-space: normal;
+}
+
+/* The dropdown's pane in the Inspector. */
+.memo-dropdown-pane-buttons {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.375rem;
+	margin-top: 0.25rem;
+}
+
+.memo-dropdown-pane-all {
+	display: flex;
+	align-items: flex-start;
+	gap: 0.375rem;
+	font-size: 12px;
+	cursor: pointer;
+}
+
+.memo-dropdown-pane-dot {
+	display: inline-block;
+	width: 0.75rem;
+	height: 0.75rem;
+	border-radius: 50%;
+	border: 1px solid rgb(from var(--body-color) r g b / 0.3);
+}
+
+.memo-dropdown-pane-dot.is-none {
+	border-style: dashed;
+}
+
+.memo-dropdown-pane-hint {
+	margin-top: 0.375rem;
+}
+
+@media print {
+	.memo-dropdown-edit {
+		display: none !important;
+	}
 }
 
 /* Inspector pane (the block's face in the Inspector; see renderPane) */
@@ -1185,20 +1310,21 @@ textarea.memo-dataset-input {
 		height: auto;
 	}
 
-	/* Dataset blocks: the rows alone. The header, the resizers, the new-row
-	   inputs, the status line and the columns the descriptor marks
-	   print: false stay off the page. */
+	/* Working blocks: what they show, without the pill and the bar. */
+	.memo-block-edit,
+	.memo-block-bar {
+		display: none !important;
+	}
+
+	/* Dataset blocks: the rows alone. The resizers, the new-row inputs, the
+	   status line and the columns the descriptor marks print: false stay off
+	   the page. */
 	.memo-dataset .is-noprint,
-	.memo-dataset-header,
 	.memo-dataset-resizer,
 	.memo-dataset-new-row,
 	.memo-dataset-day-add,
 	.memo-dataset-status {
 		display: none !important;
-	}
-
-	.memo-dataset {
-		overflow: visible;
 	}
 
 	.memo-dataset.is-selected {
@@ -1223,12 +1349,8 @@ textarea.memo-dataset-input {
 		height: auto;
 	}
 
-	/* A block another app draws: what it shows, without the heading and the
-	   selection ring. What is inside is the extension's to style for paper. */
-	.memo-ext-head {
-		display: none !important;
-	}
-
+	/* A block another app draws: what it shows, without the selection ring.
+	   What is inside is the extension's to style for paper. */
 	.memo-ext.is-selected {
 		box-shadow: none;
 	}

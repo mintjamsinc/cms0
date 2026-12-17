@@ -190,28 +190,35 @@ data-x=… data-y=… data-agg=… data-series=… data-bucket=… data-start=�
 data-end=… data-widths=… data-order=… data-wide>`; an attribute at its
 default is left out.
 
-**Active block.** The block has two faces. In the document it shows the
-rows; its header — the view dropdown (table / board / calendar / chart), the
+**Editing the block.** The block has two faces. In the document it shows the
+rows, and they are worked with as they are: a cell is edited, a row added or
+deleted, a row's memo opened. Its header — the view dropdown (table / board / calendar / chart), the
 view's own controls (the board's group column; the calendar's month, "Today"
 and date column; the chart's kind and columns) and the "⋯" block menu —
 appears only while the block is
-*active*: the cursor is in it. The block is moved like any other block, with
-the editor's drag handle in the left gutter (`apps/memo/drag-handle.ts`). A block becomes active on a
-click, a right click, focus moving into one of its inputs, or a ProseMirror
-node selection, and stops being active when the cursor moves elsewhere in
-the document (a mousedown in the editor outside the block, a caret move
-elsewhere), when the tab changes, or when the block is destroyed. Clicks in
-the Inspector, the toolbars or the shell's menus leave it active.
+edited. The block is moved like any other block, with
+the editor's drag handle in the left gutter (`apps/memo/drag-handle.ts`).
+The button *Edit block*, shown at the block's corner while the pointer is on
+it, starts the editing; a click in the block does not. A block just inserted
+is edited from the start, with the cursor in the name of the new dataset; a
+block without a folder that is not edited shows a note in place of that
+form. The editing ends with *Finish editing the block* in the "⋯" menu, with
+a click elsewhere in the document, when the caret moves elsewhere, when the
+tab changes, when the memo is printed, or when the block is destroyed.
+Clicks in the Inspector, the toolbars or the shell's menus leave it as it
+is. The blocks of other apps work the same way
+(`apps/memo/block-editing.ts`, `webtop-memo-blocks.md`).
 
-While a block is active, the Memo app hands its *pane* to the Inspector
+While a block is edited, the Memo app hands its *pane* to the Inspector
 (`viewOptions.pane` and the `pane` slot, see above): the dataset's name and
 path, the row count (and how many rows were left out), and the column list.
 Columns are added, edited and deleted there; the table's column menu still
 offers "Edit column…" and "Delete column…". Adding or editing a column opens
 the app's own dialog, from the pane or the column menu alike. The other forms
 and confirmations (rename, delete column) open in the pane and, when the
-Inspector is closed, open it; a form left open when the block loses the
-cursor is discarded. Switching to a board or a calendar picks the
+Inspector is closed, open it; a form left open when the editing ends is
+discarded. While the block is not edited, a question about a row (deleting
+it) shows over the rows instead. Switching to a board or a calendar picks the
 first usable column when none is set, and the header's picker changes it. The
 month a calendar shows is not stored: a reader lands on the current month.
 

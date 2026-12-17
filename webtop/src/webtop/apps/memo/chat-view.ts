@@ -77,6 +77,11 @@ export function refreshChatViews(): void {
 	for (const view of views) view.render();
 }
 
+/** Has every conversation block say its words in the language chosen now. */
+export function relocalizeChatViews(): void {
+	for (const view of views) view.relocalize();
+}
+
 export function createChatViewExtension(host: ChatViewHost) {
 	return TiptapNode.create({
 		name: CHAT_VIEW_NODE,
@@ -137,6 +142,8 @@ class ChatNodeView implements NodeView {
 	private readonly head: HTMLElement;
 	private readonly icon: HTMLElement;
 	private readonly title: HTMLElement;
+	private readonly openButton: HTMLElement;
+	private readonly menuButton: HTMLElement;
 	private readonly body: HTMLElement;
 	// The application around the block's <wt-chat-thread>, while one is shown.
 	private app: { bindings?: { set(key: string, value: any): void }; unmount(): void } | null = null;
@@ -163,6 +170,7 @@ class ChatNodeView implements NodeView {
 		this.icon = el('i', 'bi bi-chat-dots');
 		this.title = el('span', 'memo-chat-title');
 		const open = el('button', 'btn-icon');
+		this.openButton = open;
 		open.type = 'button';
 		open.title = this.t('app.memo.chat.openInChat', undefined, 'Open in Chat');
 		open.appendChild(el('i', 'bi bi-box-arrow-up-right'));
@@ -171,6 +179,7 @@ class ChatNodeView implements NodeView {
 			if (ref) openConversationInChat(ref);
 		});
 		const menu = el('button', 'btn-icon');
+		this.menuButton = menu;
 		menu.type = 'button';
 		menu.title = this.t('app.memo.chat.choose', undefined, 'Choose the conversation');
 		menu.appendChild(el('i', 'bi bi-three-dots'));
@@ -212,6 +221,16 @@ class ChatNodeView implements NodeView {
 
 	private t(key: string, params?: Record<string, any>, fallback?: string): string {
 		return this.host.t(key, params, fallback);
+	}
+
+	// The heading in the language chosen now; the thread follows the
+	// localization it was given on its own.
+	relocalize(): void {
+		this.openButton.title = this.t('app.memo.chat.openInChat', undefined, 'Open in Chat');
+		this.menuButton.title = this.t('app.memo.chat.choose', undefined, 'Choose the conversation');
+		// The note in place of a thread is the block's own.
+		if (!this.app) this.render();
+		else this.renderTitle();
 	}
 
 	private get attrs(): ChatViewAttrs {

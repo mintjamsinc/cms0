@@ -17,7 +17,7 @@
 // reads the file each time it is shown, and again whenever the file changes.
 
 import { parseSheetDocument, SHEET_MIME, SHEET_EXTENSION, EMPTY_SHEET_CONTENT, type SheetDocument } from '../sheet-document.js';
-import { buildSheetTable, sheetNames, parseSheetRange, formatSheetRange } from '../sheet-table.js';
+import { buildSheetTable, sheetNames, parseSheetRange, formatSheetRange, type SheetTable } from '../sheet-table.js';
 
 interface Attrs {
 	file: string;
@@ -51,6 +51,7 @@ const CSS = `
 .wt-sheet-block-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 .wt-sheet-block-row > input { flex: 1; min-width: 8rem; }
 .wt-sheet-block-caption { flex: none; color: var(--text-muted-color); }
+.wt-sheet-block-current { color: var(--text-muted-color); }
 .wt-sheet-block-error { color: var(--danger-color, #dc3545); }
 .wt-sheet-block-notice { margin-top: 0.25rem; font-size: 13px; }
 @media print {
@@ -107,7 +108,8 @@ class SheetBlock {
 	private timer: ReturnType<typeof setTimeout> | null = null;
 	// Counts the loads, so an answer that arrives late is not shown over a newer one.
 	private generation = 0;
-	private editingRange = false;
+	// While the block is edited, the form for the sheet and the cells shows over the table.
+	private editing = false;
 	private destroyed = false;
 
 	constructor(
@@ -132,7 +134,6 @@ class SheetBlock {
 		const next = attrsOf(attrs);
 		const sameFile = next.file === this.attrs.file;
 		this.attrs = next;
-		this.editingRange = false;
 		// Another range of the file in hand needs no request.
 		if (sameFile && this.document) this.draw();
 		else void this.load();
@@ -145,21 +146,26 @@ class SheetBlock {
 	}
 
 	menu(): { id: string; label: string; icon: string }[] {
-		if (!this.node) return [];
-		const items = [{ id: 'open', label: this.t('open', undefined, 'Open in Sheet'), icon: 'bi-box-arrow-up-right' }];
-		if (this.document && !this.block.readOnly) {
-			items.push({ id: 'range', label: this.t('changeRange', undefined, 'Change the range…'), icon: 'bi-bounding-box' });
-		}
+		const items: { id: string; label: string; icon: string }[] = [];
+		if (this.node) items.push({ id: 'open', label: this.t('open', undefined, 'Open in Sheet'), icon: 'bi-box-arrow-up-right' });
+		// Also for a sheet that is gone or may not be read: the block can then take another.
+		if (this.attrs.file && !this.block.readOnly) items.push({ id: 'unlink', label: this.t('unlink', undefined, 'Unlink the sheet'), icon: 'bi-file-earmark-minus' });
 		return items;
 	}
 
 	run(id: string): void {
-		if (id === 'open') {
-			this.open();
-		} else if (id === 'range' && this.document) {
-			this.editingRange = true;
-			this.draw();
-		}
+		if (id === 'open') this.open();
+		// The file stays as it is; the block offers to make or take a sheet again.
+		else if (id === 'unlink') this.block.setAttrs({ file: '', sheet: '', range: '' });
+	}
+
+	/** The block's editing started or ended: the form shows over the table, or goes. */
+	edit(editing: boolean): void {
+		if (this.editing === editing) return;
+		this.editing = editing;
+		if (this.document) this.draw();
+		else if (!this.attrs.file) this.drawSetup();
+		if (editing) setTimeout(() => (this.container.querySelector('.wt-sheet-block-form input, .wt-sheet-block-setup input') as HTMLInputElement | null)?.focus(), 0);
 	}
 
 	/** Content Browser items dropped on the block: the first sheet file becomes the block's. */
@@ -260,13 +266,13 @@ class SheetBlock {
 		}
 	}
 
-	/** The table of the file in hand, with the range form over it while the range is being changed. */
+	/** The table of the file in hand, with the form for the range over it while the block is edited. */
 	private draw(): void {
 		const document = this.document;
 		if (!document) return;
 		const parts: HTMLElement[] = [];
-		if (this.editingRange && !this.block.readOnly) parts.push(this.rangeForm(document));
 		const table = buildSheetTable(document, { sheet: this.attrs.sheet, range: this.attrs.range });
+		if (this.editing && !this.block.readOnly) parts.push(this.rangeForm(document, table));
 		if (!table.element) {
 			const box = el('div', 'wt-sheet-block-message');
 			box.append(el('i', 'bi bi-table'), el('span', undefined, this.t('empty', { name: this.node?.name || '' }, 'The sheet is empty. Double-click to open it in Sheet.')));
@@ -285,9 +291,16 @@ class SheetBlock {
 		this.container.replaceChildren(...parts);
 	}
 
-	/** The sheet and the cells to show. An empty range is the cells the sheet uses. */
-	private rangeForm(document: SheetDocument): HTMLElement {
+	/**
+	 * The sheet and the cells to show, with what shows now. An empty range is
+	 * the cells the sheet uses. Nothing changes until "Apply".
+	 */
+	private rangeForm(document: SheetDocument, shown: SheetTable): HTMLElement {
 		const form = el('div', 'wt-sheet-block-form');
+		const cells = shown.range ? formatSheetRange(shown.range) : '—';
+		form.appendChild(el('div', 'wt-sheet-block-current', this.attrs.range
+			? this.t('range.current', { sheet: shown.sheetName, cells }, `Now: ${cells} of ${shown.sheetName}`)
+			: this.t('range.currentUsed', { sheet: shown.sheetName, cells }, `Now: ${cells} of ${shown.sheetName} (the cells the sheet uses)`)));
 		const names = sheetNames(document);
 		let sheet = names.find((s) => s.name === this.attrs.sheet)?.name || names[0]?.name || '';
 		if (names.length > 1) {
@@ -315,9 +328,7 @@ class SheetBlock {
 		input.placeholder = this.t('range.placeholder', undefined, 'A1:E6 (empty: the cells the sheet uses)');
 		const apply = el('button', 'wt wt-primary wt-slim', this.t('range.apply', undefined, 'Apply'));
 		apply.type = 'button';
-		const cancel = el('button', 'wt wt-slim', this.t('range.cancel', undefined, 'Cancel'));
-		cancel.type = 'button';
-		row.append(input, apply, cancel);
+		row.append(input, apply);
 		form.appendChild(row);
 		const error = el('div', 'wt-sheet-block-error');
 		error.style.display = 'none';
@@ -337,31 +348,30 @@ class SheetBlock {
 				sheet: sheet === names[0]?.name ? '' : sheet,
 				range: range ? formatSheetRange(range) : '',
 			};
-			this.editingRange = false;
 			if (next.sheet === this.attrs.sheet && next.range === this.attrs.range) this.draw();
 			else this.block.setAttrs({ ...next });
 		};
 		apply.addEventListener('click', submit);
-		cancel.addEventListener('click', () => {
-			this.editingRange = false;
-			this.draw();
-		});
 		input.addEventListener('keydown', (event) => {
+			if (event.isComposing) return;
 			if (event.key === 'Enter') { event.preventDefault(); submit(); }
-			if (event.key === 'Escape') { event.preventDefault(); cancel.click(); }
 		});
-		setTimeout(() => input.focus(), 0);
 		return form;
 	}
 
-	/** A block without a file: make a sheet next to the memo, or take one that is dropped. */
+	/**
+	 * A block without a file. While it is edited: make a sheet next to the
+	 * memo, or take one that is dropped. Otherwise a note says so; a sheet
+	 * dropped on it is taken all the same.
+	 */
 	private drawSetup(): void {
-		const box = el('div', 'wt-sheet-block-setup');
-		if (this.block.readOnly) {
-			box.appendChild(el('div', 'wt-sheet-block-hint', this.t('setup.none', undefined, 'No sheet is chosen.')));
-			this.container.replaceChildren(box);
+		if (this.block.readOnly || !this.editing) {
+			this.message('bi-table', this.block.readOnly
+				? this.t('setup.none', undefined, 'No sheet is chosen.')
+				: this.t('setup.unset', undefined, 'No sheet yet. Create one with "Edit block", or drop a sheet here from the Content Browser.'));
 			return;
 		}
+		const box = el('div', 'wt-sheet-block-setup');
 		const memoPath = this.block.memo.path;
 		const row = el('div', 'wt-sheet-block-row');
 		const error = el('div', 'wt-sheet-block-error');
@@ -428,6 +438,7 @@ export default function (ctx: any) {
 			return {
 				update: (next: unknown) => view.update(next),
 				destroy: () => view.destroy(),
+				edit: (editing: boolean) => view.edit(editing),
 				menu: () => view.menu(),
 				run: (id: string) => view.run(id),
 				drop: (items: unknown[]) => view.drop(items),

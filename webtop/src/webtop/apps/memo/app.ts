@@ -40,21 +40,27 @@ import {
 // Dataset block: a folder of memos shown as an editable table; see
 // dataset-view.ts.
 import {
-	createDatasetViewExtension, refreshDatasetViews, DATASET_VIEW_NODE, DATASET_DROP_HANDLER, COLUMN_TYPES, suggestKey, typeIcon,
+	createDatasetViewExtension, refreshDatasetViews, relocalizeDatasetViews, DATASET_VIEW_NODE, DATASET_DROP_HANDLER, COLUMN_TYPES, suggestKey, typeIcon,
 	type DatasetPane, type ChoiceDraft, type ColumnDraft, type TemplateDraft, type TemplateScope,
 } from "./dataset-view.js";
 // Conversation block: a conversation shown inside the memo; see chat-view.ts.
-import { createChatViewExtension, refreshChatViews, CHAT_VIEW_NODE, type ChatThreadApi } from "./chat-view.js";
+import { createChatViewExtension, refreshChatViews, relocalizeChatViews, CHAT_VIEW_NODE, type ChatThreadApi } from "./chat-view.js";
 import { ChatServiceGraphQL } from "../../services/chat-service-graphql.js";
 // Extension block: a block another app draws; see extension-block.ts.
 import {
-	createExtensionBlockExtension, refreshExtensionBlocks, insertExtensionBlock, declaredBlocks, EXTENSION_DROP_HANDLER,
+	createExtensionBlockExtension, refreshExtensionBlocks, relocalizeExtensionBlocks, insertExtensionBlock, declaredBlocks, EXTENSION_DROP_HANDLER,
 	type ExtensionBlockHost,
 } from "./extension-block.js";
 // Side-effect import: registers the <wt-chat-thread> the conversation block shows.
 import { loadChatThreadTemplate } from "../../components/wt-chat-thread.js";
 // Block drag handle (the grip in the left gutter); see drag-handle.ts.
 import { createDragHandleExtension } from "./drag-handle.js";
+import { openDropdownMenu } from "./dropdown-menu.js";
+import { DROPDOWN_NODE, MAX_DROPDOWN_CHOICES, readDropdownChoices, type DropdownChoice, type DropdownTarget } from "./memo-dropdown.js";
+import { createDropdownEditing, editDropdown, relocalizeDropdowns, type ChoiceDraft as DropdownChoiceDraft } from "./dropdown-editing.js";
+import { CHOICES_EXTENSION, CHOICES_MIME, SharedChoices, choicesFileText } from "./shared-choices.js";
+// Starting and ending the editing of a working block; see block-editing.ts.
+import { checkEditingSelection, finishEditingOutside, insertEdited, watchEditingClicks } from "./block-editing.js";
 
 // ----------------------------------------------------------------------------
 // Native memo document format
@@ -172,6 +178,12 @@ let chatThreadApi: ChatThreadApi | null = null;
 // a node view. Replaced by the next open; left behind when the grid is
 // dismissed, since the shell reports nothing then.
 let datasetColorApply: ((key: string) => void) | null = null;
+// What to do with the choice of the dropdown choice dialog (dropdown-editing.ts).
+let dropdownChoiceApply: null | ((labels: string[], color: string) => Promise<void>) = null;
+// The lists memos share, read once for all the dropdowns of this window.
+let sharedChoices: SharedChoices | null = null;
+// The list being put into a file, and the document it is in.
+let dropdownShare: null | { editor: Editor; choices: DropdownChoice[] } = null;
 
 function unwatchActiveNode(): void {
 	if (activeNodeWatchUnsubscribe) {
@@ -376,6 +388,21 @@ export const App = {
 				isLoading: false,
 				apply: null as null | ((draft: TemplateDraft) => Promise<void>),
 			},
+			// One choice of a dropdown, from the dropdown's pane: a new one
+			// (`isNew`, one per line) or one that is there. `others` are the
+			// labels of the other choices, `room` how many more the list takes.
+			dropdownChoiceDialog: {
+				visible: false,
+				isNew: false,
+				label: '',
+				color: '',
+				others: [] as string[],
+				room: 0,
+				isSaving: false,
+				errorMessage: '',
+			},
+			// "Share the choices": the list becomes a file where its chip is dropped.
+			dropdownShareDialog: { visible: false, fileName: '' },
 			// Editor width: false keeps the memo's text column (max-width 48rem),
 			// true lets the document use the whole pane. Persisted per user.
 			editorWide: false,
@@ -424,6 +451,14 @@ export const App = {
 				{ id: 'text', label: saveAsFormatLabel(t, 'text'), extension: 'txt', mimeType: 'text/plain',
 					produce: () => { const ed = vm.activeEditor(); return ed ? ed.getText() : ''; } },
 			];
+		},
+		// A shared list of choices is a file of the repository, named by its id.
+		dropdownShareFormats(): SaveAsFormat[] {
+			return [{
+				id: 'choices', label: this.t('app.memo.dropdown.title', undefined, 'Choices of the dropdown'),
+				extension: CHOICES_EXTENSION, mimeType: CHOICES_MIME, targets: ['repository'],
+				produce: () => choicesFileText(dropdownShare?.choices || []),
+			}];
 		},
 		// Items for the wt-file-tabs strip.
 		fileTabItems(): { key: string; label: string; modified: boolean; title: string }[] {
@@ -481,6 +516,22 @@ export const App = {
 		},
 	},
 	methods: {
+		// The language changed, or its messages did: what the editors draw
+		// themselves, outside the app's bindings, says its words again. A
+		// block being edited stays edited.
+		relocalizeDocuments() {
+			const vm = this;
+			relocalizeDatasetViews();
+			relocalizeExtensionBlocks();
+			relocalizeChatViews();
+			relocalizeDropdowns();
+			const pageBreak = vm.t('app.memo.pageBreak', undefined, 'Page break');
+			document.querySelectorAll('.memo-page-break-label').forEach((label) => { label.textContent = pageBreak; });
+			// The placeholder of an empty memo is drawn as the editor updates.
+			for (const ed of editors.values()) {
+				if (!ed.isDestroyed) ed.view.dispatch(ed.state.tr.setMeta('addToHistory', false));
+			}
+		},
 		// Reactive i18n lookup. Reads the localization snapshot so every binding
 		// repaints when the user switches language or a bundle hot-reloads.
 		t(messageId: string, params?: Record<string, any>, fallback?: string): string {
@@ -501,7 +552,10 @@ export const App = {
 					document.documentElement.dataset.theme = payload.theme;
 					return;
 				}
-				if (handleLocalizationMessage(type, vm.localization, vm.instance)) return;
+				if (handleLocalizationMessage(type, vm.localization, vm.instance)) {
+					vm.relocalizeDocuments();
+					return;
+				}
 			};
 			window.addEventListener('message', vm.messageListener);
 
@@ -896,6 +950,110 @@ export const App = {
 		onDatasetColumnKeyInput(e: Event) {
 			this.datasetColumnDialog.keyTouched = (e.target as HTMLInputElement).value !== '';
 		},
+		// ---- Dropdown choices ----
+		// The dropdowns of a document whose own list is `list`, with their positions.
+		dropdownsWith(editor: Editor, list: string): { pos: number; value: string }[] {
+			const out: { pos: number; value: string }[] = [];
+			editor.state.doc.descendants((node, pos) => {
+				if (node.type.name !== DROPDOWN_NODE || node.attrs.source) return;
+				if (JSON.stringify(readDropdownChoices(node.attrs.choices)) === list) out.push({ pos, value: String(node.attrs.value || '') });
+			});
+			return out;
+		},
+		// The dialog for one choice (dropdown-editing.ts asks for it).
+		promptDropdownChoice(draft: DropdownChoiceDraft, apply: (labels: string[], color: string) => Promise<void>) {
+			const vm = this;
+			const dialog = vm.dropdownChoiceDialog;
+			dialog.isNew = draft.isNew;
+			dialog.label = draft.label;
+			dialog.color = draft.color;
+			dialog.others = draft.others.slice();
+			dialog.room = draft.room;
+			dialog.isSaving = false;
+			dialog.errorMessage = '';
+			dropdownChoiceApply = apply;
+			dialog.visible = true;
+			vm.$nextTick(() => {
+				const input = document.querySelector('.memo-dropdown-choice-input') as HTMLInputElement | HTMLTextAreaElement | null;
+				input?.focus();
+				input?.select();
+			});
+		},
+		closeDropdownChoiceDialog() {
+			if (this.dropdownChoiceDialog.isSaving) return;
+			this.dropdownChoiceDialog.visible = false;
+			dropdownChoiceApply = null;
+		},
+		// The labels typed: one, or one per line for new choices.
+		dropdownChoiceLabels(): string[] {
+			const dialog = this.dropdownChoiceDialog;
+			const lines = dialog.isNew ? dialog.label.split(/\r\n?|\n/) : [dialog.label];
+			return lines.map((line: string) => line.trim()).filter(Boolean);
+		},
+		// What is wrong with the labels as they are typed; '' when they can be kept.
+		dropdownChoiceProblem(): string {
+			const vm = this;
+			const dialog = vm.dropdownChoiceDialog;
+			const labels: string[] = vm.dropdownChoiceLabels();
+			const long = labels.find((label) => label.length > 100);
+			if (long) return vm.t('app.memo.dropdown.tooLong', undefined, 'A choice is up to 100 characters.');
+			const twice = labels.find((label, i) => labels.indexOf(label) !== i || dialog.others.includes(label));
+			if (twice) return vm.t('app.memo.dropdown.twice', { label: twice }, '"{label}" is there twice.');
+			if (dialog.isNew && labels.length > dialog.room) return vm.t('app.memo.dropdown.tooMany', { count: MAX_DROPDOWN_CHOICES }, 'Up to {count} choices.');
+			return '';
+		},
+		canSaveDropdownChoice(): boolean {
+			return !this.dropdownChoiceDialog.isSaving && !this.dropdownChoiceProblem() && this.dropdownChoiceLabels().length > 0;
+		},
+		async submitDropdownChoice() {
+			const vm = this;
+			const dialog = vm.dropdownChoiceDialog;
+			if (!vm.canSaveDropdownChoice() || !dropdownChoiceApply) return;
+			dialog.isSaving = true;
+			dialog.errorMessage = '';
+			try {
+				await dropdownChoiceApply(vm.dropdownChoiceLabels(), dialog.color);
+				dialog.visible = false;
+				dropdownChoiceApply = null;
+			} catch (e: any) {
+				dialog.errorMessage = e?.message || String(e);
+			} finally {
+				dialog.isSaving = false;
+			}
+		},
+		// Enter saves; in the lines of new choices it starts a line, and Ctrl+Enter saves.
+		onDropdownChoiceKeydown(event: KeyboardEvent) {
+			if (event.isComposing || event.key !== 'Enter') return;
+			if (this.dropdownChoiceDialog.isNew && !(event.ctrlKey || event.metaKey)) return;
+			event.preventDefault();
+			void this.submitDropdownChoice();
+		},
+		pickDropdownChoiceColor(event: MouseEvent) {
+			const dialog = this.dropdownChoiceDialog;
+			this.pickDatasetColor(event.currentTarget as HTMLElement, dialog.color, (key: string) => { dialog.color = key; });
+		},
+		// ---- Shared lists of choices (shared-choices.ts) ----
+		sharedLists(): SharedChoices {
+			return sharedChoices || (sharedChoices = new SharedChoices(() => this.instance?.api));
+		},
+		shareDropdown(target: DropdownTarget) {
+			dropdownShare = { editor: target.editor, choices: target.attrs.choices };
+			this.dropdownShareDialog.fileName = `${this.t('app.memo.dropdown.fileName', undefined, 'choices')}.${CHOICES_EXTENSION}`;
+			this.dropdownShareDialog.visible = true;
+		},
+		// The file is written: every dropdown of the memo with that list uses it.
+		async onDropdownShared(detail: SaveAsSaved) {
+			const vm = this;
+			const share = dropdownShare;
+			dropdownShare = null;
+			if (!share || share.editor.isDestroyed) return;
+			const node = await vm.instance?.api?.content?.getNode(detail.path);
+			if (!node?.id) return;
+			const { editor, choices } = share;
+			const tr = editor.state.tr;
+			for (const { pos, value } of vm.dropdownsWith(editor, JSON.stringify(choices))) tr.setNodeMarkup(pos, undefined, { value, choices, source: node.id });
+			if (tr.docChanged) editor.view.dispatch(tr);
+		},
 		// ---- Dataset save as template ----
 		promptDatasetTemplate(draft: TemplateDraft, apply: (draft: TemplateDraft) => Promise<void>) {
 			const vm = this;
@@ -1097,15 +1255,13 @@ export const App = {
 			this.refreshActiveFileMetadata(path);
 		},
 		// ---- Dataset pane (a dataset block's face in the Inspector) ----
-		// A block that gains the cursor hands its pane here; the one that had
-		// it is told to let go. Only the reactive mirror goes into data().
+		// A block whose editing starts hands its pane here; the one that had it
+		// is told to let go. Only the reactive mirror goes into data().
 		activateDatasetPane(pane: DatasetPane) {
 			const vm = this;
 			const previous = activeDatasetPane;
 			if (previous === pane) return;
-			// A click on a row link opens another tab before the click reaches
-			// the block; a block whose tab is no longer shown cannot hold the
-			// cursor.
+			// A block whose tab is no longer shown cannot be edited.
 			if (!pane.blockEl.closest('.memo-editor-mount.is-active')) {
 				pane.deactivate();
 				return;
@@ -1148,37 +1304,15 @@ export const App = {
 			}
 			if (pane.el.parentElement !== host) host.replaceChildren(pane.el);
 		},
-		// A mousedown in the editor outside the active block moves the cursor
-		// elsewhere in the document. Clicks in the Inspector, the toolbars and
-		// the shell's popups are not in the editor host and leave it alone.
+		// A click in the document outside an edited block ends its editing.
 		attachEditorHostPointerHandler(): void {
-			const vm = this as any;
-			const editorHost = vm.$refs.editorHost as HTMLElement | undefined;
-			if (!editorHost) return;
-			editorHost.addEventListener('mousedown', (e: MouseEvent) => {
-				const pane = activeDatasetPane;
-				if (!pane) return;
-				if (pane.blockEl.contains(e.target as globalThis.Node | null)) return;
-				pane.deactivate();
-			}, true);
-		},
-		// The editor's selection moved (arrow keys, a click the pointer handler
-		// let through): unless it landed on the active block itself, or focus
-		// is in one of the block's inputs, the cursor has left the block.
-		checkDatasetSelection(ed: Editor) {
-			const pane = activeDatasetPane;
-			if (!pane) return;
-			const view = ed.view;
-			if (!view.hasFocus()) return;
-			if (pane.blockEl.contains(document.activeElement)) return;
-			const selection: any = ed.state.selection;
-			if (selection?.node?.type?.name === DATASET_VIEW_NODE && view.nodeDOM(selection.from) === pane.blockEl) return;
-			pane.deactivate();
+			const editorHost = (this as any).$refs.editorHost as HTMLElement | undefined;
+			if (editorHost) watchEditingClicks(editorHost);
 		},
 		// ---- Editor lifecycle ----
 		buildExtensions(tabId?: string) {
 			const vm = this;
-			const placeholder = vm.t('app.memo.hint.slash', undefined, "Type '/' for commands, or just start writing…");
+			const placeholder = () => vm.t('app.memo.hint.slash', undefined, "Type '/' for commands, or just start writing…");
 			return [
 				// The document (memo-document.ts), the same in every editor of
 				// a memo. Images are placed by dragging a Content Browser image onto
@@ -1188,6 +1322,29 @@ export const App = {
 				...memoDocumentExtensions({
 					placeholder,
 					pageBreakLabel: () => vm.t('app.memo.pageBreak', undefined, 'Page break'),
+					dropdown: {
+						placeholder: () => vm.t('app.memo.dropdown.empty', undefined, 'Choose'),
+						shared: vm.sharedLists(),
+						open: (target) => void openDropdownMenu({
+							popup: () => vm.instance?.popup,
+							t: (key: string, params?: Record<string, any>, fallback?: string) => vm.t(key, params, fallback),
+							editChoices: (t) => editDropdown(t.anchor),
+							readShared: (source) => vm.sharedLists().read(source),
+						}, target),
+						// The list is edited in the dropdown and the Inspector, like a dataset's columns.
+						edit: (view) => createDropdownEditing({
+							t: (key: string, params?: Record<string, any>, fallback?: string) => vm.t(key, params, fallback),
+							popup: () => vm.instance?.popup,
+							shared: () => vm.sharedLists(),
+							memoPath: () => (vm.files as MemoFile[]).find((f: MemoFile) => f.id === tabId)?.path || '',
+							activatePane: (pane: DatasetPane) => vm.activateDatasetPane(pane),
+							deactivatePane: (pane: DatasetPane) => vm.deactivateDatasetPane(pane),
+							revealPane: () => vm.revealDatasetPane(),
+							confirmDelete: (title: string, message: string) => vm.confirmDatasetDelete(title, message),
+							editChoice: (draft, apply) => vm.promptDropdownChoice(draft, apply),
+							share: (t) => vm.shareDropdown(t),
+						}, view),
+					},
 				}),
 				// What only this app does with the document:
 				vm.buildSlashExtension(),
@@ -1307,7 +1464,7 @@ export const App = {
 				onSelectionUpdate: () => {
 					if (file.id !== vm.activeId()) return;
 					vm.refreshActiveState();
-					vm.checkDatasetSelection(ed!);
+					checkEditingSelection(ed!);
 				},
 			});
 			editors.set(file.id, ed);
@@ -1565,7 +1722,8 @@ export const App = {
 				{ key: 'quote', icon: 'bi-quote', title: vm.t('app.memo.slash.quote', undefined, 'Quote'), desc: vm.t('app.memo.slash.quoteDesc', undefined, 'Block quotation'), run: (e: Editor, r: Range) => e.chain().focus().deleteRange(r).toggleBlockquote().run() },
 				{ key: 'code', icon: 'bi-code-square', title: vm.t('app.memo.slash.code', undefined, 'Code block'), desc: vm.t('app.memo.slash.codeDesc', undefined, 'Preformatted code'), run: (e: Editor, r: Range) => e.chain().focus().deleteRange(r).toggleCodeBlock().run() },
 				{ key: 'table', icon: 'bi-table', title: vm.t('app.memo.slash.table', undefined, 'Table'), desc: vm.t('app.memo.slash.tableDesc', undefined, '3×3 table with header'), run: (e: Editor, r: Range) => e.chain().focus().deleteRange(r).insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
-				{ key: 'dataset', icon: 'bi-database', title: vm.t('app.memo.slash.dataset', undefined, 'Dataset'), desc: vm.t('app.memo.slash.datasetDesc', undefined, 'Folder of memos as an editable table'), run: (e: Editor, r: Range) => e.chain().focus().deleteRange(r).insertContent({ type: DATASET_VIEW_NODE, attrs: { path: '' } }).run() },
+				{ key: 'dropdown', icon: 'bi-menu-button', title: vm.t('app.memo.slash.dropdown', undefined, 'Dropdown'), desc: vm.t('app.memo.slash.dropdownDesc', undefined, 'A value chosen from a list, in the text'), run: (e: Editor, r: Range) => insertEdited(() => e.chain().focus().deleteRange(r).insertContent({ type: DROPDOWN_NODE, attrs: { value: '', choices: [] } }).run()) },
+				{ key: 'dataset', icon: 'bi-database', title: vm.t('app.memo.slash.dataset', undefined, 'Dataset'), desc: vm.t('app.memo.slash.datasetDesc', undefined, 'Folder of memos as an editable table'), run: (e: Editor, r: Range) => insertEdited(() => e.chain().focus().deleteRange(r).insertContent({ type: DATASET_VIEW_NODE, attrs: { path: '' } }).run()) },
 				{ key: 'chat', icon: 'bi-chat-dots', title: vm.t('app.memo.slash.chat', undefined, 'Conversation'), desc: vm.t('app.memo.slash.chatDesc', undefined, 'The conversation of this memo, live in the page'), run: (e: Editor, r: Range) => e.chain().focus().deleteRange(r).insertContent({ type: CHAT_VIEW_NODE }).run() },
 				// The blocks the installed apps add (see extension-block.ts). The
 				// typed "/query" goes first; the block comes once its app answered.
@@ -1725,7 +1883,9 @@ export const App = {
 			const vm = this;
 			const file = vm.files[index];
 			if (!file) return;
-			// The cursor leaves the previous tab's document, dataset block included.
+			// The cursor leaves the previous tab's document, and the block edited
+			// there with it.
+			finishEditingOutside(null);
 			vm.deactivateDatasetPane();
 			vm.currentFile.kind = file.kind;
 			vm.currentFile.readOnly = file.readOnly;
@@ -2224,8 +2384,10 @@ export const App = {
 			const vm = this;
 			const ed = vm.activeEditor();
 			if (!ed) return;
-			// The dataset block header and the selection ring only show while
-			// the block is active; drop them so the page shows the rows alone.
+			// The bar of an edited block is left off the page, but its form would
+			// be printed: end the editing, so the page shows the blocks as they
+			// stand.
+			finishEditingOutside(null);
 			vm.deactivateDatasetPane();
 			try { ed.commands.blur(); } catch { /* ignore */ }
 			vm.preparePrint();
