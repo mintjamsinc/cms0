@@ -1105,7 +1105,7 @@ public class QueryExecutor {
 	 * {@code apps(path: "/usr/share/webtop/apps", first: 100, after: "cursor") {
 	 *   edges { node { identifier name title icon path relPath modified editor
 	 *     contentTypes enableStartMenu singleton customWindowControls fileHandles
-	 *     minimumWidth minimumHeight actions { identifier label icon }
+	 *     minimumWidth minimumHeight hasWindow actions { identifier label icon }
 	 *     widgets { identifier title entry width height layer } } cursor }
 	 *   pageInfo { hasNextPage hasPreviousPage startCursor endCursor } totalCount } }
 	 */
@@ -1299,6 +1299,9 @@ public class QueryExecutor {
 			modified = contentLastModified(appYmlNode);
 		}
 		app.put("modified", modified);
+		// hasWindow: the window is the app's index.html; an app of widgets,
+		// extensions or Dashboard cards alone has none
+		app.put("hasWindow", appDir.hasNode("index.html"));
 
 		// actions: map keyed by action id -> list with the id folded in as identifier
 		List<Map<String, Object>> actions = new ArrayList<>();

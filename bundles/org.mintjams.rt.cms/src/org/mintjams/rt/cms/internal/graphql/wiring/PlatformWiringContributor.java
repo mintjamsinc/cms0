@@ -1046,6 +1046,7 @@ public final class PlatformWiringContributor implements WiringContributor {
 			modified = contentLastModified(appYmlNode);
 		}
 		app.put("modified", modified);
+		app.put("hasWindow", appDir.hasNode("index.html"));
 
 		List<Map<String, Object>> actions = new ArrayList<>();
 		Object actionsObj = data.get("actions");

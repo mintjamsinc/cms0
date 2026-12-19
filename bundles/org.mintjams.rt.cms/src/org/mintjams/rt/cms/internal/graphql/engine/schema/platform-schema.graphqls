@@ -1396,6 +1396,8 @@ type App {
   fileHandles: Boolean
   minimumWidth: Int
   minimumHeight: Int
+  """Whether the app has a window: an index.html beside its app.yml. An app without one (only widgets, extensions or Dashboard cards) is never opened in a window."""
+  hasWindow: Boolean!
   actions: [AppAction!]!
   """Whether a silent installation placed the app (the packages bundled with the platform): the Webtop does not tell its users when the app arrives, changes or goes."""
   silent: Boolean!

@@ -41,6 +41,7 @@ export const WEBTOP_QUERIES = {
             fileHandles
             minimumWidth
             minimumHeight
+            hasWindow
             silent
             actions {
               identifier

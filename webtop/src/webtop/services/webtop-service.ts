@@ -107,6 +107,9 @@ export class Application {
 	// a file served at a URL (a mail attachment) are handed to it as `file` in its
 	// launch options, besides a repository path.
 	get fileHandles(): boolean { return !!this.#data.fileHandles; }
+	// False when the app has no index.html: it offers only widgets, extensions
+	// or Dashboard cards, and the shell never opens a window for it.
+	get hasWindow(): boolean { return this.#data.hasWindow !== false; }
 	// When true, a silent installation placed the app (the packages bundled
 	// with the platform): the shell does not announce that it arrived,
 	// changed or went.
@@ -653,7 +656,7 @@ export class WidgetInstance {
 		document.dispatchEvent(new CustomEvent('widget-launched', { detail: { id: this.#id } }));
 	}
 
-	/** Open the app's window (a singleton app's running window is brought to the front). */
+	/** Open the app's window (a singleton app's running window is brought to the front). Does nothing when the app has no window (no index.html). */
 	openApp(options?: Record<string, unknown>): void {
 		window.postMessage({ type: 'open-app', appId: this.#app.id, options }, window.location.origin);
 	}

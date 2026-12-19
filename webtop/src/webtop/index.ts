@@ -1199,6 +1199,7 @@ const WtDesktop = {
 			// window.open(url, '_blank');
 			const vm = this;
 			vm.isMenuOpen = false;
+			if (!app.hasWindow) return;
 			if (app.singleton) {
 				const existing = vm.appInstances.find((i: ApplicationInstance) => i.app.id === app.id);
 				if (existing) {
@@ -1392,7 +1393,7 @@ const WtDesktop = {
 				const windows = [...data.windows].sort((a, b) => (a.zIndex ?? 0) - (b.zIndex ?? 0));
 				for (const win of windows) {
 					const app = window.Webtop.apps.find((a: Application) => a.id === win.appId);
-					if (!app) continue;
+					if (!app || !app.hasWindow) continue;
 					const scaled = window.Webtop.api.session.scaleWindowState(win, data.environment);
 					const instance = new ApplicationInstance(app, window.Webtop);
 					(instance as any)._initialWindowState = {
@@ -1691,13 +1692,19 @@ const WtDesktop = {
 		},
 		// Opens the app's window with the launch options (or, for a singleton
 		// already running, brings it to the front and re-targets it). False
-		// when there is no such app. Every way of opening ends here: the
-		// open-app and open-file-with-app messages, instance.open, the desktop.
+		// when there is no such app, or it has no window (no index.html: an app
+		// of widgets, extensions or Dashboard cards alone). Every way of opening
+		// ends here: the open-app and open-file-with-app messages, instance.open,
+		// the desktop.
 		async openAppWithOptions(payload: { appId: string; options?: Record<string, any> }): Promise<boolean> {
 			const vm = this;
 			const app = window.Webtop.apps.find((a: Application) => a.id === payload.appId);
 			if (!app) {
 				console.warn(`[Webtop] App not found: ${payload.appId}`);
+				return false;
+			}
+			if (!app.hasWindow) {
+				console.warn(`[Webtop] App has no window: ${app.relPath}`);
 				return false;
 			}
 			// Singleton apps must not spawn a second window when re-launched with
@@ -3662,11 +3669,13 @@ const WtDesktop = {
 			const placement = vm.widgetPlacements.find((p: WidgetPlacement) => p.id === id);
 			if (!placement) return;
 			const pinned = placement.layer === 'pinned';
+			// An app of widgets alone (no index.html) has no window to open.
+			const app = (window.Webtop.apps || []).find((a: Application) => a.id === placement.appId);
 			const items: any[] = [
 				pinned
 					? { id: 'unpin', label: vm.t('webtop.widget.unpin', undefined, 'Put on Desktop'), icon: 'bi-pin' }
 					: { id: 'pin', label: vm.t('webtop.widget.pin', undefined, 'Keep on Top'), icon: 'bi-pin-angle' },
-				{ id: 'open-app', label: vm.t('webtop.widget.openApp', undefined, 'Open App'), icon: 'bi-box-arrow-up-right' },
+				...(app?.hasWindow ? [{ id: 'open-app', label: vm.t('webtop.widget.openApp', undefined, 'Open App'), icon: 'bi-box-arrow-up-right' }] : []),
 				{ type: 'separator', id: '', label: '' },
 				{ id: 'remove', label: vm.t('webtop.widget.remove', undefined, 'Remove from Desktop'), icon: 'bi-x-lg', danger: true },
 			];
@@ -3879,11 +3888,12 @@ export class Webtop implements WebtopContext {
 		console.log('[Webtop] I18n bundles cache initialized');
 	}
 
-	// Enabled start-menu apps (start-menu opt-out honored). The apps whose
-	// app.yml names roles the user does not hold never reach listApps(): the
-	// server leaves them out.
+	// Enabled start-menu apps (start-menu opt-out honored; an app with no
+	// window has nothing to open there). The apps whose app.yml names roles
+	// the user does not hold never reach listApps(): the server leaves them out.
 	#startMenuApps(): Application[] {
 		return (window.Webtop?.apps || []).filter(app => {
+			if (!app.hasWindow) return false;
 			return app.enableStartMenu === undefined || app.enableStartMenu;
 		});
 	}

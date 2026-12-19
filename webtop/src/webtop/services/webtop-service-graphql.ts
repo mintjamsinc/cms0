@@ -249,6 +249,7 @@ interface AppNode {
   fileHandles?: boolean | null;
   minimumWidth?: number | null;
   minimumHeight?: number | null;
+  hasWindow?: boolean | null;
   silent?: boolean | null;
   actions?: AppActionNode[] | null;
   widgets?: AppWidget[] | null;
@@ -508,6 +509,7 @@ export class WebtopServiceGraphQL {
       customWindowControls: node.customWindowControls ?? undefined,
       fileHandles: node.fileHandles ?? undefined,
       singleton: node.singleton ?? undefined,
+      hasWindow: node.hasWindow ?? true,
       silent: node.silent ?? false,
       widgets: node.widgets ?? [],
       extensions: node.extensions ?? [],

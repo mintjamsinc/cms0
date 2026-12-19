@@ -4,8 +4,8 @@
 <head>
 	<meta charset="utf-8">
 	<meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0, user-scalable=no">
-	<link rel="icon" href=".assets/icons/favicon.ico">
-	<link rel="apple-touch-icon" href="webclip.png">
+	<link rel="icon" href="./assets/icons/favicon.ico">
+	<link rel="apple-touch-icon" href="./assets/icons/webclip.png">
 	<title>Webtop</title>
 
 	<!-- Bootstrap Icons (bundled locally; see rollup.config.js) -->
@@ -33,16 +33,15 @@
 				<div class="mx-4 d-flex justify-content-center align-items-center">
 					<span class="user-avatar" :style="{backgroundImage: avatarURL}"><!-- avatar --></span><span class="text ms-2">{{username}}</span>
 				</div>
-				<!-- Notices: the bell counts what has not been looked at; the bell
-				     and the clock open the notification center. -->
+				<!-- Notices: the bell counts what has not been looked at and is the
+				     only way to open the notification center. -->
 				<div class="notification-bell px-2 d-flex justify-content-center align-items-center c-pointer menu-on-hover"
 					:class="{ open: notificationCenterOpen }"
 					:title="t('webtop.notifications.title')" @click="toggleNotificationCenter">
 					<i class="bi" :class="unreadNotificationCount > 0 ? 'bi-bell-fill' : 'bi-bell'"></i>
 					<span class="notification-badge" v-if="unreadNotificationCount > 0">{{ unreadNotificationCount > 9 ? '9+' : unreadNotificationCount }}</span>
 				</div>
-				<div class="me-3 px-2 d-flex justify-content-center align-items-center c-pointer menu-on-hover"
-					:class="{ open: notificationCenterOpen }" @click="toggleNotificationCenter">
+				<div class="me-3 px-2 d-flex justify-content-center align-items-center">
 					<span class="text">{{displayTime}}</span><span class="text ms-3">{{displayDate}}</span>
 				</div>
 			</header>
