@@ -30,14 +30,14 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import org.camunda.bpm.engine.impl.cfg.TransactionListener;
-import org.camunda.bpm.engine.impl.cfg.TransactionState;
-import org.camunda.bpm.engine.impl.context.Context;
-import org.camunda.bpm.engine.impl.interceptor.CommandContext;
+import org.operaton.bpm.engine.impl.cfg.TransactionListener;
+import org.operaton.bpm.engine.impl.cfg.TransactionState;
+import org.operaton.bpm.engine.impl.context.Context;
+import org.operaton.bpm.engine.impl.interceptor.CommandContext;
 import org.mintjams.rt.cms.internal.CmsService;
 
 /**
- * Central translation point between the Camunda process engine and the OSGi
+ * Central translation point between the process engine and the OSGi
  * EventAdmin service for a single workspace.
  *
  * <p>The engine hooks (BPMN parse listener, execution/task listeners and the
@@ -53,12 +53,12 @@ import org.mintjams.rt.cms.internal.CmsService;
  * <p>EventAdmin delivery itself is asynchronous ({@code postEvent}), so it never
  * blocks the engine and never participates in the engine transaction.
  *
- * <p>Topic names follow the convention already established for CMS events:
- * the fully-qualified name of a stable Camunda public-API type with dots
- * replaced by slashes, suffixed with an upper-case action (for example
- * {@code org/camunda/bpm/engine/runtime/ProcessInstance/STARTED}). Every event
- * carries at least the {@code workspace} property so consumers can tell which
- * workspace engine emitted it.
+ * <p>Topics are {@code org/mintjams/bpm/<Type>/<ACTION>} (for example
+ * {@code org/mintjams/bpm/ProcessInstance/STARTED}). The types are this
+ * product's names, the {@code TYPE_} constants, not names derived from engine
+ * classes, so that the topics stay the same whichever engine runs the
+ * processes. Every event carries at least the {@code workspace} property so
+ * consumers can tell which workspace engine emitted it.
  *
  * <p>Those events are posted on the node that committed the transaction only,
  * so whatever acts on them (a route sending a notice, a script) acts once per
@@ -85,12 +85,29 @@ public class BpmEventDispatcher {
 	public static final String ACTION_DELETED = "DELETED";
 	public static final String ACTION_RESOLVED = "RESOLVED";
 	public static final String ACTION_MIGRATED = "MIGRATED";
+	public static final String ACTION_DEPLOYED = "DEPLOYED";
+	public static final String ACTION_UNDEPLOYED = "UNDEPLOYED";
+
+	public static final String TYPE_PROCESS_INSTANCE = "ProcessInstance";
+	public static final String TYPE_ACTIVITY_INSTANCE = "ActivityInstance";
+	public static final String TYPE_SEQUENCE_FLOW = "SequenceFlow";
+	public static final String TYPE_TASK = "Task";
+	public static final String TYPE_VARIABLE_INSTANCE = "VariableInstance";
+	public static final String TYPE_INCIDENT = "Incident";
+	public static final String TYPE_DEPLOYMENT = "Deployment";
+
+	/**
+	 * The root of the topics posted on the node that committed:
+	 * {@code org/mintjams/bpm/<Type>/<ACTION>}.
+	 */
+	public static final String TOPIC_PREFIX = "org/mintjams/bpm/";
 
 	/**
 	 * The root of the topics announced on every node of the cluster:
-	 * {@code org/mintjams/rt/cms/bpm/<Type>/<ACTION>}, where the type is the
-	 * simple name of the engine type ({@code Task}, {@code ProcessInstance},
-	 * {@code Incident}).
+	 * {@code org/mintjams/rt/cms/bpm/<Type>/<ACTION>}, with the same types
+	 * ({@code Task}, {@code ProcessInstance}, {@code Incident}). It is kept
+	 * apart from {@link #TOPIC_PREFIX} so that a subscription to
+	 * {@code org/mintjams/bpm/*} never receives the per-node copies.
 	 */
 	public static final String VIEW_TOPIC_PREFIX = "org/mintjams/rt/cms/bpm/";
 
@@ -108,12 +125,11 @@ public class BpmEventDispatcher {
 	}
 
 	/**
-	 * Builds the EventAdmin topic for the given type and action, mirroring the
-	 * {@code Class.getName().replace(".", "/") + "/" + action} convention used by
-	 * the existing CMS deployment events.
+	 * Builds the EventAdmin topic for the given type (a {@code TYPE_} constant)
+	 * and action.
 	 */
-	public String topic(Class<?> type, String action) {
-		return type.getName().replace(".", "/") + "/" + action;
+	public static String topic(String type, String action) {
+		return TOPIC_PREFIX + type + "/" + action;
 	}
 
 	/**
@@ -165,8 +181,8 @@ public class BpmEventDispatcher {
 	 * Builds the topic under which an event of the given type and action is
 	 * announced on every node.
 	 */
-	public static String viewTopic(Class<?> type, String action) {
-		return VIEW_TOPIC_PREFIX + type.getSimpleName() + "/" + action;
+	public static String viewTopic(String type, String action) {
+		return VIEW_TOPIC_PREFIX + type + "/" + action;
 	}
 
 	/**
@@ -174,7 +190,7 @@ public class BpmEventDispatcher {
 	 * commits, on this node under the engine topic and on every node under the
 	 * view topic.
 	 */
-	public void dispatchOnCommit(Class<?> type, String action, Map<String, Object> properties) {
+	public void dispatchOnCommit(String type, String action, Map<String, Object> properties) {
 		dispatchOnCommit(topic(type, action), properties);
 
 		final String viewTopic = viewTopic(type, action);

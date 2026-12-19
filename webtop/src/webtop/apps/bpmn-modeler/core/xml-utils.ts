@@ -8,6 +8,23 @@
 import type { Bounds, Point } from './bpmn-model-types.js';
 
 /**
+ * Namespace of the process engine's BPMN extensions (prefix `operaton:`).
+ * The modeler writes every extension attribute and element in it.
+ */
+export const EXTENSION_NS = 'http://operaton.org/schema/1.0/bpmn';
+
+/**
+ * The earlier namespace for the same extensions. The engine still accepts
+ * it, so the modeler reads it as well and saves it as `operaton:`.
+ */
+export const LEGACY_EXTENSION_NS = 'http://camunda.org/schema/1.0/bpmn';
+
+/** True for either extension namespace. */
+export function isExtensionNamespace(ns: string | null): boolean {
+	return ns === EXTENSION_NS || ns === LEGACY_EXTENSION_NS;
+}
+
+/**
  * Escape characters that have special meaning in XML text / attribute
  * values. Suitable for element text and most attribute uses.
  */
@@ -43,19 +60,28 @@ export function escapeXmlAttr(str: string): string {
  * extension elements the editor does not model: they are captured verbatim on
  * parse and re-emitted on save instead of being dropped.
  *
+ * Elements and attributes in either extension namespace are written with the
+ * `operaton:` prefix the saved document declares, whatever prefix the source
+ * used; declarations of the extension namespaces are dropped for the same
+ * reason.
+ *
  * Lines are produced with 2-space indentation starting at `indent` (base column
  * 0 by default); callers prepend their own base indent when splicing the block
  * into a larger document.
  *
  * Text content is XML-escaped. Mixed content (significant text alongside child
- * elements) does not occur in Camunda extension subtrees and is not preserved;
+ * elements) does not occur in extension subtrees and is not preserved;
  * whitespace-only text between child elements is normalised away.
  */
 export function serializeElementToLines(el: Element, indent: string = ''): string[] {
-	const tag = el.tagName; // qualified name, e.g. "camunda:taskListener"
+	const tag = isExtensionNamespace(el.namespaceURI) ? `operaton:${el.localName}` : el.tagName;
 	let attrs = '';
 	for (const attr of Array.from(el.attributes)) {
-		attrs += ` ${attr.name}="${escapeXmlAttr(attr.value)}"`;
+		if (attr.namespaceURI === 'http://www.w3.org/2000/xmlns/' && isExtensionNamespace(attr.value)) {
+			continue;
+		}
+		const name = isExtensionNamespace(attr.namespaceURI) ? `operaton:${attr.localName}` : attr.name;
+		attrs += ` ${name}="${escapeXmlAttr(attr.value)}"`;
 	}
 
 	const childElements = Array.from(el.children);

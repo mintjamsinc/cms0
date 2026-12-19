@@ -34,13 +34,13 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-import org.eclipse.jetty.server.session.AbstractSessionDataStore;
-import org.eclipse.jetty.server.session.NullSessionCacheFactory;
-import org.eclipse.jetty.server.session.SessionCacheFactory;
-import org.eclipse.jetty.server.session.SessionData;
-import org.eclipse.jetty.server.session.SessionDataStore;
-import org.eclipse.jetty.server.session.SessionDataStoreFactory;
-import org.eclipse.jetty.server.session.SessionHandler;
+import org.eclipse.jetty.session.AbstractSessionDataStore;
+import org.eclipse.jetty.session.NullSessionCacheFactory;
+import org.eclipse.jetty.session.SessionCacheFactory;
+import org.eclipse.jetty.session.SessionData;
+import org.eclipse.jetty.session.SessionDataStore;
+import org.eclipse.jetty.session.SessionDataStoreFactory;
+import org.eclipse.jetty.session.SessionManager;
 import org.mintjams.jcr.cluster.ClusterTransport;
 import org.mintjams.rt.cms.internal.CmsService;
 import org.osgi.framework.BundleContext;
@@ -105,7 +105,7 @@ public final class ClusterSessionStore {
 		}
 
 		@Override
-		public SessionDataStore getSessionDataStore(SessionHandler handler) throws Exception {
+		public SessionDataStore getSessionDataStore(SessionManager manager) throws Exception {
 			Store store = new Store(fTable, fCodec);
 			store.setSavePeriodSec(SAVE_PERIOD_SEC);
 			return store;

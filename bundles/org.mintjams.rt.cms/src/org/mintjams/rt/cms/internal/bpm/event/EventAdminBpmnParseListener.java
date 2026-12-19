@@ -27,28 +27,24 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
-import org.camunda.bpm.engine.delegate.DelegateExecution;
-import org.camunda.bpm.engine.delegate.DelegateTask;
-import org.camunda.bpm.engine.delegate.ExecutionListener;
-import org.camunda.bpm.engine.delegate.TaskListener;
-import org.camunda.bpm.engine.impl.bpmn.behavior.UserTaskActivityBehavior;
-import org.camunda.bpm.engine.impl.bpmn.parser.AbstractBpmnParseListener;
-import org.camunda.bpm.engine.impl.context.Context;
-import org.camunda.bpm.engine.impl.interceptor.CommandContext;
-import org.camunda.bpm.engine.impl.persistence.entity.ProcessDefinitionEntity;
-import org.camunda.bpm.engine.impl.persistence.entity.PropertyChange;
-import org.camunda.bpm.engine.impl.persistence.entity.TaskEntity;
-import org.camunda.bpm.engine.impl.pvm.process.ActivityImpl;
-import org.camunda.bpm.engine.impl.pvm.process.ScopeImpl;
-import org.camunda.bpm.engine.impl.pvm.process.TransitionImpl;
-import org.camunda.bpm.engine.impl.task.TaskDefinition;
-import org.camunda.bpm.engine.impl.util.xml.Element;
-import org.camunda.bpm.engine.runtime.ActivityInstance;
-import org.camunda.bpm.engine.runtime.ProcessInstance;
-import org.camunda.bpm.engine.task.IdentityLink;
-import org.camunda.bpm.engine.task.IdentityLinkType;
-import org.camunda.bpm.engine.task.Task;
-import org.camunda.bpm.model.bpmn.instance.SequenceFlow;
+import org.operaton.bpm.engine.delegate.DelegateExecution;
+import org.operaton.bpm.engine.delegate.DelegateTask;
+import org.operaton.bpm.engine.delegate.ExecutionListener;
+import org.operaton.bpm.engine.delegate.TaskListener;
+import org.operaton.bpm.engine.impl.bpmn.behavior.UserTaskActivityBehavior;
+import org.operaton.bpm.engine.impl.bpmn.parser.AbstractBpmnParseListener;
+import org.operaton.bpm.engine.impl.context.Context;
+import org.operaton.bpm.engine.impl.interceptor.CommandContext;
+import org.operaton.bpm.engine.impl.persistence.entity.ProcessDefinitionEntity;
+import org.operaton.bpm.engine.impl.persistence.entity.PropertyChange;
+import org.operaton.bpm.engine.impl.persistence.entity.TaskEntity;
+import org.operaton.bpm.engine.impl.pvm.process.ActivityImpl;
+import org.operaton.bpm.engine.impl.pvm.process.ScopeImpl;
+import org.operaton.bpm.engine.impl.pvm.process.TransitionImpl;
+import org.operaton.bpm.engine.impl.task.TaskDefinition;
+import org.operaton.bpm.engine.impl.util.xml.Element;
+import org.operaton.bpm.engine.task.IdentityLink;
+import org.operaton.bpm.engine.task.IdentityLinkType;
 
 /**
  * Injects EventAdmin-bridging listeners into <em>every</em> deployed process at
@@ -241,7 +237,7 @@ public class EventAdminBpmnParseListener extends AbstractBpmnParseListener {
 			BpmEventDispatcher.put(properties, "executionId", execution.getId());
 			BpmEventDispatcher.put(properties, "businessKey", execution.getBusinessKey());
 			BpmEventDispatcher.put(properties, "tenantId", execution.getTenantId());
-			fDispatcher.dispatchOnCommit(ProcessInstance.class, fAction, properties);
+			fDispatcher.dispatchOnCommit(BpmEventDispatcher.TYPE_PROCESS_INSTANCE, fAction, properties);
 		}
 	}
 
@@ -265,7 +261,7 @@ public class EventAdminBpmnParseListener extends AbstractBpmnParseListener {
 			BpmEventDispatcher.put(properties, "activityName", execution.getCurrentActivityName());
 			BpmEventDispatcher.put(properties, "businessKey", execution.getBusinessKey());
 			BpmEventDispatcher.put(properties, "tenantId", execution.getTenantId());
-			fDispatcher.dispatchOnCommit(fDispatcher.topic(ActivityInstance.class, fAction), properties);
+			fDispatcher.dispatchOnCommit(BpmEventDispatcher.topic(BpmEventDispatcher.TYPE_ACTIVITY_INSTANCE, fAction), properties);
 		}
 	}
 
@@ -286,7 +282,7 @@ public class EventAdminBpmnParseListener extends AbstractBpmnParseListener {
 			BpmEventDispatcher.put(properties, "activityId", execution.getCurrentActivityId());
 			BpmEventDispatcher.put(properties, "businessKey", execution.getBusinessKey());
 			BpmEventDispatcher.put(properties, "tenantId", execution.getTenantId());
-			fDispatcher.dispatchOnCommit(fDispatcher.topic(SequenceFlow.class, BpmEventDispatcher.ACTION_TAKEN), properties);
+			fDispatcher.dispatchOnCommit(BpmEventDispatcher.topic(BpmEventDispatcher.TYPE_SEQUENCE_FLOW, BpmEventDispatcher.ACTION_TAKEN), properties);
 		}
 	}
 
@@ -318,7 +314,7 @@ public class EventAdminBpmnParseListener extends AbstractBpmnParseListener {
 			BpmEventDispatcher.put(properties, "actor", actor());
 			BpmEventDispatcher.put(properties, "previousAssignee", previousAssignee(task));
 			putCandidates(properties, task);
-			fDispatcher.dispatchOnCommit(Task.class, fAction, properties);
+			fDispatcher.dispatchOnCommit(BpmEventDispatcher.TYPE_TASK, fAction, properties);
 		}
 
 		/** The user on whose behalf the engine is running the command, if any. */

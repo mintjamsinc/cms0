@@ -22,7 +22,7 @@
 
 package org.mintjams.rt.cms.internal.web;
 
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpServletResponse;
 
 import org.mintjams.rt.cms.internal.dataset.Datasets;
 import org.mintjams.tools.util.Action;

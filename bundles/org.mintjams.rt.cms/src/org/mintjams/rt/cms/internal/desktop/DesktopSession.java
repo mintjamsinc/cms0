@@ -25,8 +25,8 @@ package org.mintjams.rt.cms.internal.desktop;
 import java.util.Collections;
 import java.util.Map;
 
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 
 import org.mintjams.script.resource.Resource;
 import org.mintjams.script.resource.Session;

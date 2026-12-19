@@ -32,6 +32,8 @@ import javax.jcr.RepositoryException;
 import org.apache.tika.Tika;
 import org.apache.tika.exception.EncryptedDocumentException;
 import org.apache.tika.exception.WriteLimitReachedException;
+import org.apache.tika.io.TikaInputStream;
+import org.apache.tika.metadata.HttpHeaders;
 import org.apache.tika.metadata.Metadata;
 import org.apache.tika.metadata.TikaCoreProperties;
 import org.apache.tika.parser.ParseContext;
@@ -94,7 +96,7 @@ public final class DocumentTexts {
 			fPage = page;
 			fEmpty = empty;
 			fTimedOut = timedOut;
-			fDetectedType = metadata.get(Metadata.CONTENT_TYPE);
+			fDetectedType = metadata.get(HttpHeaders.CONTENT_TYPE);
 			fTitle = metadata.get(TikaCoreProperties.TITLE);
 			fAuthor = metadata.get(TikaCoreProperties.CREATOR);
 			fPages = pagesOf(metadata);
@@ -188,7 +190,7 @@ public final class DocumentTexts {
 		WriteOutContentHandler out = new WriteOutContentHandler(max);
 		boolean timedOut = false;
 		ClassLoader loader = Thread.currentThread().getContextClassLoader();
-		try (InputStream in = JCRs.getContentAsStream(file)) {
+		try (InputStream content = JCRs.getContentAsStream(file); TikaInputStream in = TikaInputStream.get(content)) {
 			// Tika finds its parsers through the context class loader; on a
 			// request thread that is the web container's, which sees none.
 			Thread.currentThread().setContextClassLoader(Tika.class.getClassLoader());

@@ -36,11 +36,12 @@ import javax.jcr.Property;
 import javax.jcr.RepositoryException;
 import javax.jcr.Session;
 
-import org.camunda.bpm.engine.ProcessEngine;
-import org.camunda.bpm.engine.RepositoryService;
-import org.camunda.bpm.engine.repository.Deployment;
+import org.operaton.bpm.engine.ProcessEngine;
+import org.operaton.bpm.engine.RepositoryService;
+import org.operaton.bpm.engine.repository.Deployment;
 import org.mintjams.jcr.nodetype.NodeType;
 import org.mintjams.rt.cms.internal.CmsService;
+import org.mintjams.rt.cms.internal.bpm.event.BpmEventDispatcher;
 import org.mintjams.rt.cms.internal.security.CmsServiceCredentials;
 import org.mintjams.tools.collections.AdaptableMap;
 import org.mintjams.tools.io.Closer;
@@ -127,7 +128,7 @@ public class WorkspaceProcessEngineProvider implements Closeable {
 			// Whether a file is deployed again is decided by its content, not by
 			// jcr:lastModified: copying or re-saving a file moves the date without
 			// changing the process, and each deployment adds a definition version.
-			// Camunda compares the bytes with the latest deployment of the same name
+			// The engine compares the bytes with the latest deployment of the same name
 			// and, when they are equal, returns that deployment instead of a new one.
 			List<Deployment> existing = repositoryService.createDeploymentQuery()
 					.deploymentName(itemPath)
@@ -146,7 +147,7 @@ public class WorkspaceProcessEngineProvider implements Closeable {
 				return;
 			}
 
-			CmsService.postEvent(Deployment.class.getName().replace(".", "/") + "/DEPLOYED", AdaptableMap.<String, Object>newBuilder()
+			CmsService.postEvent(BpmEventDispatcher.topic(BpmEventDispatcher.TYPE_DEPLOYMENT, BpmEventDispatcher.ACTION_DEPLOYED), AdaptableMap.<String, Object>newBuilder()
 					.put("path", itemPath)
 					.put("type", item.getPrimaryNodeType().getName())
 					.put("workspace", getWorkspaceName())
@@ -179,7 +180,7 @@ public class WorkspaceProcessEngineProvider implements Closeable {
 			for (Deployment deployment : repositoryService.createDeploymentQuery().deploymentName(itemPath).list()) {
 				repositoryService.deleteDeployment(deployment.getId());
 
-				CmsService.postEvent(Deployment.class.getName().replace(".", "/") + "/UNDEPLOYED", AdaptableMap.<String, Object>newBuilder()
+				CmsService.postEvent(BpmEventDispatcher.topic(BpmEventDispatcher.TYPE_DEPLOYMENT, BpmEventDispatcher.ACTION_UNDEPLOYED), AdaptableMap.<String, Object>newBuilder()
 						.put("path", itemPath)
 						.put("type", nodeType)
 						.put("workspace", getWorkspaceName())
@@ -193,7 +194,7 @@ public class WorkspaceProcessEngineProvider implements Closeable {
 			for (Deployment deployment : repositoryService.createDeploymentQuery().deploymentNameLike(itemPath + "/%").list()) {
 				repositoryService.deleteDeployment(deployment.getId());
 
-				CmsService.postEvent(Deployment.class.getName().replace(".", "/") + "/UNDEPLOYED", AdaptableMap.<String, Object>newBuilder()
+				CmsService.postEvent(BpmEventDispatcher.topic(BpmEventDispatcher.TYPE_DEPLOYMENT, BpmEventDispatcher.ACTION_UNDEPLOYED), AdaptableMap.<String, Object>newBuilder()
 						.put("path", deployment.getName())
 						.put("type", NodeType.NT_FILE_NAME)
 						.put("workspace", getWorkspaceName())

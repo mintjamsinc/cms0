@@ -26,18 +26,18 @@ import java.util.Collections;
 import java.util.List;
 import java.util.stream.Collectors;
 
-import org.camunda.bpm.engine.identity.Group;
-import org.camunda.bpm.engine.identity.GroupQuery;
-import org.camunda.bpm.engine.identity.NativeUserQuery;
-import org.camunda.bpm.engine.identity.Tenant;
-import org.camunda.bpm.engine.identity.TenantQuery;
-import org.camunda.bpm.engine.identity.User;
-import org.camunda.bpm.engine.identity.UserQuery;
-import org.camunda.bpm.engine.impl.GroupQueryImpl;
-import org.camunda.bpm.engine.impl.Page;
-import org.camunda.bpm.engine.impl.UserQueryImpl;
-import org.camunda.bpm.engine.impl.identity.ReadOnlyIdentityProvider;
-import org.camunda.bpm.engine.impl.interceptor.CommandContext;
+import org.operaton.bpm.engine.identity.Group;
+import org.operaton.bpm.engine.identity.GroupQuery;
+import org.operaton.bpm.engine.identity.NativeUserQuery;
+import org.operaton.bpm.engine.identity.Tenant;
+import org.operaton.bpm.engine.identity.TenantQuery;
+import org.operaton.bpm.engine.identity.User;
+import org.operaton.bpm.engine.identity.UserQuery;
+import org.operaton.bpm.engine.impl.GroupQueryImpl;
+import org.operaton.bpm.engine.impl.Page;
+import org.operaton.bpm.engine.impl.UserQueryImpl;
+import org.operaton.bpm.engine.impl.identity.ReadOnlyIdentityProvider;
+import org.operaton.bpm.engine.impl.interceptor.CommandContext;
 import org.mintjams.rt.cms.internal.CmsService;
 
 public class CmsIdentityProvider implements ReadOnlyIdentityProvider {
@@ -257,7 +257,7 @@ public class CmsIdentityProvider implements ReadOnlyIdentityProvider {
 		public List<Group> executeList(CommandContext commandContext, Page page) {
 			if (this.getUserId() != null) {
 				try {
-					// Camunda knows no roles: a user's roles are reported beside the
+					// The engine knows no roles: a user's roles are reported beside the
 					// groups so a task's candidateGroups may name either.
 					String userId = this.getUserId();
 					return java.util.stream.Stream.concat(

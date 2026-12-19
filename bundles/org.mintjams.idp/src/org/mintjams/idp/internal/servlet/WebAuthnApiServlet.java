@@ -31,10 +31,10 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 import javax.jcr.Session;
-import javax.servlet.http.HttpServlet;
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
-import javax.servlet.http.HttpSession;
+import jakarta.servlet.http.HttpServlet;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
 
 import org.mintjams.idp.internal.Activator;
 import org.mintjams.idp.internal.IdpConfiguration;

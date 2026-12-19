@@ -6,7 +6,7 @@
         when the task is no longer theirs.
 
         The process engine posts its task lifecycle on EventAdmin
-        (org/camunda/bpm/engine/task/Task/<ACTION>, bpm-eventadmin.md), after
+        (org/mintjams/bpm/Task/<ACTION>, bpm-eventadmin.md), after
         the transaction committed, on the node that committed it only, so a
         cluster runs this once per event. An assignment leaves the assignee a
         notice in the notification center, opening the Tasks app at the task,
@@ -21,7 +21,7 @@
     -->
     <route id="webtop-notices-task">
         <routeProperty key="mi:history" value="failure"/>
-        <from id="webtop-notices-task-events" uri="eventadmin:org/camunda/bpm/engine/task/Task/*?maxQueueSize=1000&amp;rejectedPolicy=Discard"/>
+        <from id="webtop-notices-task-events" uri="eventadmin:org/mintjams/bpm/Task/*?maxQueueSize=1000&amp;rejectedPolicy=Discard"/>
 
         <doTry id="webtop-notices-task-try">
             <script id="webtop-notices-task-run">

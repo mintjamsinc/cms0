@@ -61,6 +61,7 @@ import org.apache.lucene.search.Sort;
 import org.apache.lucene.search.SortField;
 import org.apache.lucene.search.SortedNumericSortField;
 import org.apache.lucene.search.TopFieldCollector;
+import org.apache.lucene.search.TopFieldCollectorManager;
 import org.mintjams.rt.searchindex.internal.Activator;
 import org.mintjams.rt.searchindex.internal.SearchIndexImpl;
 import org.mintjams.searchindex.SearchIndex;
@@ -294,12 +295,7 @@ public class JcrXPathQuery extends SearchIndexQuery {
 							numHits = numForwards;
 						}
 
-						TopFieldCollector collector;
-						if (after == null) {
-							collector = TopFieldCollector.create(luceneSort, numHits, 2000);
-						} else {
-							collector = TopFieldCollector.create(luceneSort, numHits, after, 2000);
-						}
+						TopFieldCollector collector = new TopFieldCollectorManager(luceneSort, numHits, after, 2000).newCollector();
 
 						documentSearcher.search(luceneQuery, collector);
 						ScoreDoc[] scoreDocs = collector.topDocs().scoreDocs;
@@ -315,12 +311,7 @@ public class JcrXPathQuery extends SearchIndexQuery {
 				if (numHits > getLimit()) {
 					numHits = getLimit();
 				}
-				TopFieldCollector collector;
-				if (after == null) {
-					collector = TopFieldCollector.create(luceneSort, numHits, 2000);
-				} else {
-					collector = TopFieldCollector.create(luceneSort, numHits, after, 2000);
-				}
+				TopFieldCollector collector = new TopFieldCollectorManager(luceneSort, numHits, after, 2000).newCollector();
 				documentSearcher.search(luceneQuery, collector);
 				result.with(collector.topDocs());
 			}
@@ -401,7 +392,7 @@ public class JcrXPathQuery extends SearchIndexQuery {
 						suggestions.size() < autoComplete.getLimit();
 						autoComplete = getAutoComplete(suggestions)) {
 					Sort luceneSort = autoComplete.getSort();
-					TopFieldCollector collector = TopFieldCollector.create(luceneSort, numHits, numHits);
+					TopFieldCollector collector = new TopFieldCollectorManager(luceneSort, numHits, null, numHits).newCollector();
 
 					suggestionSearcher.search(autoComplete.getQuery(), collector);
 					ScoreDoc[] scoreDocs = collector.topDocs().scoreDocs;
@@ -410,7 +401,7 @@ public class JcrXPathQuery extends SearchIndexQuery {
 					}
 
 					for (ScoreDoc socreDoc : scoreDocs) {
-						Document doc = suggestionSearcher.doc(socreDoc.doc);
+						Document doc = suggestionSearcher.storedFields().document(socreDoc.doc);
 						String suggestion = doc.get("_suggestion");
 						result.addSuggestion(suggestion);
 						suggestions.add(suggestion);

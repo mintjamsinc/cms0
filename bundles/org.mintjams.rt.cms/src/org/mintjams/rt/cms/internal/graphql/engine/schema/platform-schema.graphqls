@@ -46,7 +46,7 @@
 #     typed Task/ProcessInstance (partial projections from the event).
 #     Dashboard: dashboardCards/dashboardCardDetail — what the cards show, made
 #     on the server and pushed (webtop-dashboard.md).
-#     EIP: routeStateChanged — bridged from the Camel Route EventAdmin topics
+#     EIP: routeStateChanged — bridged from the org/mintjams/eip/Route topics
 #     (declared in eip-schema.graphqls / wired in PlatformEipWiringContributor).
 #   (Removed: queryChanged and systemNotification — dead declarations with no
 #    event source and no live client consumer; to be redesigned if a concrete
@@ -369,19 +369,19 @@ type Subscription {
   """Cluster-wide signal that a workspace list may show something new: a workspace's settings, its desired state, or a node's reported state changed. Re-read the list."""
   workspaceChanged: WorkspaceChangedEvent!
 
-  """A task was assigned (Camunda Task/ASSIGNED). Filter by `assignee`. `candidateGroup` is accepted for wire-compat but not yet filterable from the event (claimable-group live updates need BPM-domain candidate-group resolution)."""
+  """A task was assigned (event `Task/ASSIGNED`). Filter by `assignee`. `candidateGroup` is accepted for wire-compat but not yet filterable from the event (claimable-group live updates need BPM-domain candidate-group resolution)."""
   taskAssigned(assignee: String, candidateGroup: String): TaskEvent!
 
-  """A task was completed (Camunda Task/COMPLETED), optionally scoped to a process instance."""
+  """A task was completed (event `Task/COMPLETED`), optionally scoped to a process instance."""
   taskCompleted(processInstanceId: String): TaskEvent!
 
-  """Any lifecycle change of a task (Camunda Task/*): of the task `taskId` names, or of every task of the workspace when it is left out (the Tasks app reloads its list on these)."""
+  """Any lifecycle change of a task (events `Task/*`): of the task `taskId` names, or of every task of the workspace when it is left out (the Tasks app reloads its list on these)."""
   taskUpdated(taskId: String): TaskEvent!
 
-  """A process instance started (Camunda ProcessInstance/STARTED). `definitionKey` is derived from the process definition id."""
+  """A process instance started (event `ProcessInstance/STARTED`). `definitionKey` is derived from the process definition id."""
   processStarted(definitionKey: String): ProcessEvent!
 
-  """A process instance ended (Camunda ProcessInstance/ENDED)."""
+  """A process instance ended (event `ProcessInstance/ENDED`)."""
   processEnded(definitionKey: String): ProcessEvent!
 
   """
@@ -427,7 +427,7 @@ type TopicMessage {
 
 """A BPM task lifecycle event. `task` is the typed Task (a partial projection — id/name/assignee/taskDefinitionKey/processInstanceId/processDefinitionId, plus processInstance { id definitionId definitionKey businessKey } — built from the engine event; clients re-query for the rest)."""
 type TaskEvent {
-  """CREATED / ASSIGNED / COMPLETED / UPDATED / DELETED (the Camunda event action)."""
+  """CREATED / ASSIGNED / COMPLETED / UPDATED / DELETED (the event's action)."""
   eventType: String
   task: Task
   timestamp: DateTime
@@ -435,7 +435,7 @@ type TaskEvent {
 
 """A BPM process-instance lifecycle event. `processInstance` is the typed ProcessInstance (a partial projection — id/definitionId/definitionKey/businessKey — built from the engine event)."""
 type ProcessEvent {
-  """STARTED / ENDED (the Camunda event action)."""
+  """STARTED / ENDED (the event's action)."""
   eventType: String
   processInstance: ProcessInstance
   timestamp: DateTime

@@ -25,13 +25,11 @@ package org.mintjams.rt.cms.internal.bpm.event;
 import java.util.List;
 import java.util.Map;
 
-import org.camunda.bpm.engine.impl.history.event.HistoricIncidentEventEntity;
-import org.camunda.bpm.engine.impl.history.event.HistoricVariableUpdateEventEntity;
-import org.camunda.bpm.engine.impl.history.event.HistoryEvent;
-import org.camunda.bpm.engine.impl.history.event.HistoryEventTypes;
-import org.camunda.bpm.engine.impl.history.handler.HistoryEventHandler;
-import org.camunda.bpm.engine.runtime.Incident;
-import org.camunda.bpm.engine.runtime.VariableInstance;
+import org.operaton.bpm.engine.impl.history.event.HistoricIncidentEventEntity;
+import org.operaton.bpm.engine.impl.history.event.HistoricVariableUpdateEventEntity;
+import org.operaton.bpm.engine.impl.history.event.HistoryEvent;
+import org.operaton.bpm.engine.impl.history.event.HistoryEventTypes;
+import org.operaton.bpm.engine.impl.history.handler.HistoryEventHandler;
 
 /**
  * Bridges the engine's history stream to EventAdmin for the two domains that
@@ -99,7 +97,7 @@ public class EventAdminHistoryEventHandler implements HistoryEventHandler {
 		BpmEventDispatcher.put(properties, "processInstanceId", event.getProcessInstanceId());
 		BpmEventDispatcher.put(properties, "processDefinitionId", event.getProcessDefinitionId());
 		BpmEventDispatcher.put(properties, "executionId", event.getExecutionId());
-		fDispatcher.dispatchOnCommit(fDispatcher.topic(VariableInstance.class, action), properties);
+		fDispatcher.dispatchOnCommit(BpmEventDispatcher.topic(BpmEventDispatcher.TYPE_VARIABLE_INSTANCE, action), properties);
 	}
 
 	private void handleIncidentEvent(HistoricIncidentEventEntity event) {
@@ -118,7 +116,7 @@ public class EventAdminHistoryEventHandler implements HistoryEventHandler {
 		BpmEventDispatcher.put(properties, "processDefinitionId", event.getProcessDefinitionId());
 		BpmEventDispatcher.put(properties, "executionId", event.getExecutionId());
 		BpmEventDispatcher.put(properties, "tenantId", event.getTenantId());
-		fDispatcher.dispatchOnCommit(Incident.class, action, properties);
+		fDispatcher.dispatchOnCommit(BpmEventDispatcher.TYPE_INCIDENT, action, properties);
 	}
 
 	/**

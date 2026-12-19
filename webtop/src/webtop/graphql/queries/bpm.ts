@@ -1,5 +1,5 @@
 /**
- * Business Process Management (Camunda BPM) GraphQL Queries and Mutations
+ * Business Process Management (BPM) GraphQL Queries and Mutations
  */
 
 // =============================================================================
@@ -880,10 +880,10 @@ export const BPM_MUTATIONS = {
 
   /**
    * Migrate process instances. The server queues a CMS JobManager job that
-   * seeds a Camunda batch from its worker thread and republishes progress
+   * seeds an engine batch from its worker thread and republishes progress
    * through `jobProgress(jobId)`. The mutation returns the CMS job id (not
-   * the Camunda batch id) plus an `abortable` flag the client uses to show
-   * or hide the Abort button (always false for Camunda 7).
+   * the engine's batch id) plus an `abortable` flag the client uses to show
+   * or hide the Abort button (always false for migrations).
    */
   MIGRATE_PROCESS_INSTANCE: `
     mutation MigrateProcessInstance($input: MigrateProcessInstanceInput!) {

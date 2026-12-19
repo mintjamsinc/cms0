@@ -1608,7 +1608,7 @@
 	<!-- ===== Migration Progress Overlay =====
 		 Shown after Migrate is submitted. Driven by the
 		 `jobProgress(jobId: <batchId>)` GraphQL subscription published by the
-		 server as the engine drains the Camunda batch. Stays visible until
+		 server as the engine drains its batch. Stays visible until
 		 completion / failure; auto-closes 1.5s after success. -->
 	<div v-if="migrationMonitor" class="migration-overlay flex-column text-center">
 		<i v-if="migrationMonitor.status === 'failed'"
@@ -1652,8 +1652,8 @@
 			{{ t('app.bpm-console.migration.jobIdLabel', { id: migrationMonitor.jobId }, 'Job ID: {id}') }}
 		</div>
 
-		<!-- Abort button is gated on the server's `abortable` flag. Camunda 7
-		     migrations report `abortable: false` because the underlying batch
+		<!-- Abort button is gated on the server's `abortable` flag.
+		     Migrations report `abortable: false` because the underlying batch
 		     cannot be safely cancelled mid-flight, so the button stays hidden
 		     for migrations; the rendering hook is here so other JobManager
 		     job types that opt in to abort can reuse this overlay. -->

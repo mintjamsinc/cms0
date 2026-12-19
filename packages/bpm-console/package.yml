@@ -9,7 +9,7 @@
 format: cms-package
 formatVersion: 1
 id: jp.mintjams.bpm-console
-version: 1.0.0
+version: 1.0.1
 title: BPM Console
 description: 'The administrators'' app for running a workspace''s process engine: deploying BPMN process definitions, working with running instances and user tasks, and handling incidents.'
 vendor:

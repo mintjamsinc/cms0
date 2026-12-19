@@ -139,19 +139,44 @@ A script reads the parameters of a request with `WebAPI.getParameter(name)`:
 `getString()` for a field or a query parameter, `getFile()` for an uploaded
 file. The body of a `multipart/form-data` request is read when the script first
 asks for a parameter, not before. A script that never asks leaves the body
-unread, so it can refuse multipart (or read `request.inputStream` itself)
-without the whole upload being taken first.
+unparsed, so it can refuse multipart (or read `request.inputStream` itself)
+without the upload being parsed or stored.
+
+The servlet API's `request.getParameter(name)` also returns the text fields of a
+multipart form (files are not parameters), and reads the body to do so, within
+the same limits; a body over them fails with an `IllegalStateException` there.
+A script that wants to leave the body unread uses neither. `getString()` of a
+file without a character set reads it as UTF-8.
+
+When a request has been answered, the server reads and discards what is left
+of its body, up to 32 MB, before it completes the response; otherwise a
+browser that is still sending sees a broken connection instead of the answer.
+This holds for every request, a refusal (`401`, `413`, `503`) included. A
+larger remainder is not read, and the connection is closed.
 
 Reading a multipart body stops at **10 MB** (files and fields together) and at
 **100 parts**, with `org.mintjams.script.web.WebRequestTooLargeException`. Every
 later `getParameter` call throws the same exception. A script may catch it and
 answer as it likes. If it is not caught, the request is answered `413` and the
-log gets one warning line with the path, not an error. The parts are kept in the
-servlet container's temporary folder and removed when the script ends.
+log gets one warning line with the path, not an error. A part of up to 10 KB is
+kept in memory; a larger one is written to the node's temporary directory (see
+[clustering.md](clustering.md), *Architecture*). All are removed when the script
+ends.
 
 The limits are not settings. Larger files are sent in chunks, each a request of
 its own, with the upload mutations ([uploads.md](uploads.md)) or an endpoint of
 the script's own.
+
+## The servlet API in scripts
+
+Scripts see the request, the response, the session and the servlet context
+(`request`, `response`, `session`, `application`) as Jakarta Servlet 6.1
+objects. A script that names their types imports them from `jakarta.servlet`
+(`import jakarta.servlet.http.HttpServletRequest`); a script that uses them
+without naming a type needs nothing. The request attributes the container sets
+have `jakarta.servlet` names as well: a script included with
+`WebAPI.include` finds the path it was included under in
+`jakarta.servlet.include.request_uri`.
 
 ## Implementation
 
@@ -162,5 +187,10 @@ the script's own.
 - `CheckProtectedAction` — keeps `.web.yml` private while leaving `.well-known`
   served.
 - `NodeMapper` — exposes the `webRender` descriptor on file nodes.
-- `WebAPI` — reads a multipart body on demand, within the limits above;
+- `WebAPI` — reads a multipart body on demand (`request.getParts()`), within the
+  limits above;
   `HandleErrorAction` answers an uncaught `WebRequestTooLargeException` with `413`.
+- `UnreadBodyDrain` — reads what is left of a request body once it has been
+  answered (an HTTP whiteboard preprocessor, so every servlet is covered).
+- `CmsService` — registers the servlet of `/bin/cms.cgi` with the multipart
+  settings (memory threshold, temporary directory, size and part limits).

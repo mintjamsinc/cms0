@@ -4,7 +4,7 @@
    <property name="osgi.http.whiteboard.context.select" value="(osgi.http.whiteboard.context.name=org.osgi.service.http)"/>
    <property name="osgi.http.whiteboard.servlet.asyncSupported" value="true"/>
    <service>
-      <provide interface="javax.servlet.Servlet"/>
+      <provide interface="jakarta.servlet.Servlet"/>
    </service>
    <implementation class="org.mintjams.rt.cms.internal.web.ArchiveDownloadServlet"/>
 </scr:component>

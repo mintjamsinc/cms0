@@ -37,7 +37,7 @@ export function serializeStoreToXml(store: BpmnModelStore): string {
 	lines.push('                  xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"');
 	lines.push('                  xmlns:di="http://www.omg.org/spec/DD/20100524/DI"');
 	lines.push('                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"');
-	lines.push('                  xmlns:camunda="http://camunda.org/schema/1.0/bpmn"');
+	lines.push('                  xmlns:operaton="http://operaton.org/schema/1.0/bpmn"');
 	lines.push(`                  id="Definitions_1" targetNamespace="http://bpmn.io/schema/bpmn">`);
 
 	const allSemantics = store.getAllSemantics();
@@ -150,22 +150,22 @@ export function serializeStoreToXml(store: BpmnModelStore): string {
 			if (semantic.cancelActivity === false) attrs += ` cancelActivity="false"`;
 		}
 
-		// User Task Camunda attributes
+		// User Task extension attributes
 		if (semantic.type === 'userTask') {
-			if (semantic.assignee) attrs += ` camunda:assignee="${escapeXml(semantic.assignee)}"`;
-			if (semantic.candidateUsers) attrs += ` camunda:candidateUsers="${escapeXml(semantic.candidateUsers)}"`;
-			if (semantic.candidateGroups) attrs += ` camunda:candidateGroups="${escapeXml(semantic.candidateGroups)}"`;
-			if (semantic.formKey) attrs += ` camunda:formKey="${escapeXml(semantic.formKey)}"`;
+			if (semantic.assignee) attrs += ` operaton:assignee="${escapeXml(semantic.assignee)}"`;
+			if (semantic.candidateUsers) attrs += ` operaton:candidateUsers="${escapeXml(semantic.candidateUsers)}"`;
+			if (semantic.candidateGroups) attrs += ` operaton:candidateGroups="${escapeXml(semantic.candidateGroups)}"`;
+			if (semantic.formKey) attrs += ` operaton:formKey="${escapeXml(semantic.formKey)}"`;
 		}
 
-		// Service Task Camunda attributes
+		// Service Task extension attributes
 		if (semantic.type === 'serviceTask') {
 			if (semantic.implementation === 'class' && semantic.javaClass) {
-				attrs += ` camunda:class="${escapeXml(semantic.javaClass)}"`;
+				attrs += ` operaton:class="${escapeXml(semantic.javaClass)}"`;
 			} else if (semantic.implementation === 'expression' && semantic.expression) {
-				attrs += ` camunda:expression="${escapeXml(semantic.expression)}"`;
+				attrs += ` operaton:expression="${escapeXml(semantic.expression)}"`;
 			} else if (semantic.implementation === 'delegateExpression' && semantic.delegateExpression) {
-				attrs += ` camunda:delegateExpression="${escapeXml(semantic.delegateExpression)}"`;
+				attrs += ` operaton:delegateExpression="${escapeXml(semantic.delegateExpression)}"`;
 			}
 		}
 
@@ -177,14 +177,14 @@ export function serializeStoreToXml(store: BpmnModelStore): string {
 		// Send Task attributes
 		if (semantic.type === 'sendTask') {
 			if (semantic.implementationType === 'class' && semantic.javaClass) {
-				attrs += ` camunda:class="${escapeXml(semantic.javaClass)}"`;
+				attrs += ` operaton:class="${escapeXml(semantic.javaClass)}"`;
 			} else if (semantic.implementationType === 'expression' && semantic.expression) {
-				attrs += ` camunda:expression="${escapeXml(semantic.expression)}"`;
-				if (semantic.resultVariable) attrs += ` camunda:resultVariable="${escapeXml(semantic.resultVariable)}"`;
+				attrs += ` operaton:expression="${escapeXml(semantic.expression)}"`;
+				if (semantic.resultVariable) attrs += ` operaton:resultVariable="${escapeXml(semantic.resultVariable)}"`;
 			} else if (semantic.implementationType === 'external' && semantic.topic) {
-				attrs += ` camunda:type="external"`;
-				attrs += ` camunda:topic="${escapeXml(semantic.topic)}"`;
-				if (semantic.priority) attrs += ` camunda:taskPriority="${escapeXml(semantic.priority)}"`;
+				attrs += ` operaton:type="external"`;
+				attrs += ` operaton:topic="${escapeXml(semantic.topic)}"`;
+				if (semantic.priority) attrs += ` operaton:taskPriority="${escapeXml(semantic.priority)}"`;
 			}
 		}
 
@@ -196,26 +196,26 @@ export function serializeStoreToXml(store: BpmnModelStore): string {
 		// Business Rule Task attributes
 		if (semantic.type === 'businessRuleTask') {
 			if (semantic.implementationType === 'class' && semantic.javaClass) {
-				attrs += ` camunda:class="${escapeXml(semantic.javaClass)}"`;
+				attrs += ` operaton:class="${escapeXml(semantic.javaClass)}"`;
 			} else if (semantic.implementationType === 'expression' && semantic.expression) {
-				attrs += ` camunda:expression="${escapeXml(semantic.expression)}"`;
-				if (semantic.resultVariable) attrs += ` camunda:resultVariable="${escapeXml(semantic.resultVariable)}"`;
+				attrs += ` operaton:expression="${escapeXml(semantic.expression)}"`;
+				if (semantic.resultVariable) attrs += ` operaton:resultVariable="${escapeXml(semantic.resultVariable)}"`;
 			} else if (semantic.implementationType === 'external' && semantic.topic) {
-				attrs += ` camunda:type="external"`;
-				attrs += ` camunda:topic="${escapeXml(semantic.topic)}"`;
-				if (semantic.priority) attrs += ` camunda:taskPriority="${escapeXml(semantic.priority)}"`;
+				attrs += ` operaton:type="external"`;
+				attrs += ` operaton:topic="${escapeXml(semantic.topic)}"`;
+				if (semantic.priority) attrs += ` operaton:taskPriority="${escapeXml(semantic.priority)}"`;
 			} else if (semantic.implementationType === 'dmn' || !semantic.implementationType) {
-				if (semantic.decisionRef) attrs += ` camunda:decisionRef="${escapeXml(semantic.decisionRef)}"`;
+				if (semantic.decisionRef) attrs += ` operaton:decisionRef="${escapeXml(semantic.decisionRef)}"`;
 				if (semantic.decisionRefBinding && semantic.decisionRefBinding !== 'latest') {
-					attrs += ` camunda:decisionRefBinding="${escapeXml(semantic.decisionRefBinding)}"`;
+					attrs += ` operaton:decisionRefBinding="${escapeXml(semantic.decisionRefBinding)}"`;
 				}
-				if (semantic.decisionRefVersion) attrs += ` camunda:decisionRefVersion="${escapeXml(semantic.decisionRefVersion)}"`;
-				if (semantic.decisionRefVersionTag) attrs += ` camunda:decisionRefVersionTag="${escapeXml(semantic.decisionRefVersionTag)}"`;
-				if (semantic.decisionRefTenantId) attrs += ` camunda:decisionRefTenantId="${escapeXml(semantic.decisionRefTenantId)}"`;
+				if (semantic.decisionRefVersion) attrs += ` operaton:decisionRefVersion="${escapeXml(semantic.decisionRefVersion)}"`;
+				if (semantic.decisionRefVersionTag) attrs += ` operaton:decisionRefVersionTag="${escapeXml(semantic.decisionRefVersionTag)}"`;
+				if (semantic.decisionRefTenantId) attrs += ` operaton:decisionRefTenantId="${escapeXml(semantic.decisionRefTenantId)}"`;
 				if (semantic.mapDecisionResult && semantic.mapDecisionResult !== 'singleEntry') {
-					attrs += ` camunda:mapDecisionResult="${escapeXml(semantic.mapDecisionResult)}"`;
+					attrs += ` operaton:mapDecisionResult="${escapeXml(semantic.mapDecisionResult)}"`;
 				}
-				if (semantic.resultVariable) attrs += ` camunda:resultVariable="${escapeXml(semantic.resultVariable)}"`;
+				if (semantic.resultVariable) attrs += ` operaton:resultVariable="${escapeXml(semantic.resultVariable)}"`;
 			}
 		}
 
@@ -223,12 +223,12 @@ export function serializeStoreToXml(store: BpmnModelStore): string {
 		if (semantic.type === 'callActivity') {
 			if (semantic.calledElement) attrs += ` calledElement="${escapeXml(semantic.calledElement)}"`;
 			if (semantic.calledElementBinding && semantic.calledElementBinding !== 'latest') {
-				attrs += ` camunda:calledElementBinding="${escapeXml(semantic.calledElementBinding)}"`;
+				attrs += ` operaton:calledElementBinding="${escapeXml(semantic.calledElementBinding)}"`;
 			}
-			if (semantic.calledElementVersion) attrs += ` camunda:calledElementVersion="${escapeXml(semantic.calledElementVersion)}"`;
-			if (semantic.calledElementVersionTag) attrs += ` camunda:calledElementVersionTag="${escapeXml(semantic.calledElementVersionTag)}"`;
-			if (semantic.calledElementTenantId) attrs += ` camunda:calledElementTenantId="${escapeXml(semantic.calledElementTenantId)}"`;
-			if (semantic.businessKey) attrs += ` camunda:businessKey="${escapeXml(semantic.businessKey)}"`;
+			if (semantic.calledElementVersion) attrs += ` operaton:calledElementVersion="${escapeXml(semantic.calledElementVersion)}"`;
+			if (semantic.calledElementVersionTag) attrs += ` operaton:calledElementVersionTag="${escapeXml(semantic.calledElementVersionTag)}"`;
+			if (semantic.calledElementTenantId) attrs += ` operaton:calledElementTenantId="${escapeXml(semantic.calledElementTenantId)}"`;
+			if (semantic.businessKey) attrs += ` operaton:businessKey="${escapeXml(semantic.businessKey)}"`;
 		}
 
 		// Event-based Gateway attributes
@@ -257,12 +257,12 @@ export function serializeStoreToXml(store: BpmnModelStore): string {
 
 		// Async attributes for events
 		if (semantic.type === 'startEvent' || semantic.type === 'endEvent') {
-			if (semantic.asyncBefore) attrs += ` camunda:asyncBefore="true"`;
-			if (semantic.asyncAfter) attrs += ` camunda:asyncAfter="true"`;
+			if (semantic.asyncBefore) attrs += ` operaton:asyncBefore="true"`;
+			if (semantic.asyncAfter) attrs += ` operaton:asyncAfter="true"`;
 			if ((semantic.asyncBefore || semantic.asyncAfter) && semantic.exclusive === false) {
-				attrs += ` camunda:exclusive="false"`;
+				attrs += ` operaton:exclusive="false"`;
 			}
-			if (semantic.jobPriority) attrs += ` camunda:jobPriority="${escapeXml(semantic.jobPriority)}"`;
+			if (semantic.jobPriority) attrs += ` operaton:jobPriority="${escapeXml(semantic.jobPriority)}"`;
 		}
 
 		// Build child content
@@ -337,8 +337,8 @@ export function serializeStoreToXml(store: BpmnModelStore): string {
 			} else if (semantic.loopType === 'multiInstanceSequential' || semantic.loopType === 'multiInstanceParallel') {
 				const isSeq = semantic.loopType === 'multiInstanceSequential';
 				let miAttrs = isSeq ? ' isSequential="true"' : '';
-				if (semantic.collection) miAttrs += ` camunda:collection="${escapeXml(semantic.collection)}"`;
-				if (semantic.elementVariable) miAttrs += ` camunda:elementVariable="${escapeXml(semantic.elementVariable)}"`;
+				if (semantic.collection) miAttrs += ` operaton:collection="${escapeXml(semantic.collection)}"`;
+				if (semantic.elementVariable) miAttrs += ` operaton:elementVariable="${escapeXml(semantic.elementVariable)}"`;
 				childLines.push(`${indent}  <bpmn:multiInstanceLoopCharacteristics${miAttrs}/>`);
 			}
 		}
@@ -401,11 +401,11 @@ export function serializeStoreToXml(store: BpmnModelStore): string {
 			let msgAttrs = `id="${semantic.id}_med"`;
 			if (semantic.messageRef) msgAttrs += ` messageRef="${escapeXml(semantic.messageRef)}"`;
 			if (semantic.messageImplementationType === 'class' && semantic.messageJavaClass) {
-				msgAttrs += ` camunda:class="${escapeXml(semantic.messageJavaClass)}"`;
+				msgAttrs += ` operaton:class="${escapeXml(semantic.messageJavaClass)}"`;
 			}
 			if (semantic.messageImplementationType === 'expression' && semantic.messageExpression) {
-				msgAttrs += ` camunda:expression="${escapeXml(semantic.messageExpression)}"`;
-				if (semantic.messageResultVariable) msgAttrs += ` camunda:resultVariable="${escapeXml(semantic.messageResultVariable)}"`;
+				msgAttrs += ` operaton:expression="${escapeXml(semantic.messageExpression)}"`;
+				if (semantic.messageResultVariable) msgAttrs += ` operaton:resultVariable="${escapeXml(semantic.messageResultVariable)}"`;
 			}
 			defLines.push(`${indent}<bpmn:messageEventDefinition ${msgAttrs}/>`);
 		} else if (subType === 'timer') {
@@ -420,8 +420,8 @@ export function serializeStoreToXml(store: BpmnModelStore): string {
 			defLines.push(`${indent}</bpmn:timerEventDefinition>`);
 		} else if (subType === 'conditional') {
 			let cedAttrs = `id="${semantic.id}_ced"`;
-			if (semantic.conditionVariableName) cedAttrs += ` camunda:variableName="${escapeXml(semantic.conditionVariableName)}"`;
-			if (semantic.conditionVariableEvents) cedAttrs += ` camunda:variableEvents="${escapeXml(semantic.conditionVariableEvents)}"`;
+			if (semantic.conditionVariableName) cedAttrs += ` operaton:variableName="${escapeXml(semantic.conditionVariableName)}"`;
+			if (semantic.conditionVariableEvents) cedAttrs += ` operaton:variableEvents="${escapeXml(semantic.conditionVariableEvents)}"`;
 			defLines.push(`${indent}<bpmn:conditionalEventDefinition ${cedAttrs}>`);
 			if (semantic.conditionType === 'script' && semantic.conditionScript) {
 				defLines.push(`${indent}  <bpmn:condition xsi:type="bpmn:tFormalExpression" language="${escapeXml(semantic.conditionScriptFormat || 'javascript')}"><![CDATA[${semantic.conditionScript}]]></bpmn:condition>`);
@@ -464,13 +464,13 @@ export function serializeStoreToXml(store: BpmnModelStore): string {
 		// Field injections (serviceTask with Java Class)
 		if (semantic.fieldInjections && semantic.fieldInjections.length > 0) {
 			semantic.fieldInjections.forEach(field => {
-				extLines.push(`${indent}<camunda:field name="${escapeXml(field.name)}">`);
+				extLines.push(`${indent}<operaton:field name="${escapeXml(field.name)}">`);
 				if (field.type === 'expression') {
-					extLines.push(`${indent}  <camunda:expression>${escapeXml(field.value)}</camunda:expression>`);
+					extLines.push(`${indent}  <operaton:expression>${escapeXml(field.value)}</operaton:expression>`);
 				} else {
-					extLines.push(`${indent}  <camunda:string>${escapeXml(field.value)}</camunda:string>`);
+					extLines.push(`${indent}  <operaton:string>${escapeXml(field.value)}</operaton:string>`);
 				}
-				extLines.push(`${indent}</camunda:field>`);
+				extLines.push(`${indent}</operaton:field>`);
 			});
 		}
 
@@ -479,38 +479,38 @@ export function serializeStoreToXml(store: BpmnModelStore): string {
 		// accepted as a fallback for models populated by other code paths.
 		const retryCycle = semantic.retryTimeCycle || semantic.failedJobRetryTimeCycle;
 		if (retryCycle) {
-			extLines.push(`${indent}<camunda:failedJobRetryTimeCycle>${escapeXml(retryCycle)}</camunda:failedJobRetryTimeCycle>`);
+			extLines.push(`${indent}<operaton:failedJobRetryTimeCycle>${escapeXml(retryCycle)}</operaton:failedJobRetryTimeCycle>`);
 		}
 
 		// Execution listeners
 		if (semantic.executionListeners && semantic.executionListeners.length > 0) {
 			semantic.executionListeners.forEach(listener => {
 				if (listener.listenerType === 'script') {
-					extLines.push(`${indent}<camunda:executionListener event="${listener.event}">`);
+					extLines.push(`${indent}<operaton:executionListener event="${listener.event}">`);
 					if (listener.scriptType === 'external' && listener.resource) {
-						extLines.push(`${indent}  <camunda:script scriptFormat="${escapeXml(listener.scriptFormat || 'groovy')}" resource="${escapeXml(listener.resource)}"/>`);
+						extLines.push(`${indent}  <operaton:script scriptFormat="${escapeXml(listener.scriptFormat || 'groovy')}" resource="${escapeXml(listener.resource)}"/>`);
 					} else if (listener.script) {
-						extLines.push(`${indent}  <camunda:script scriptFormat="${escapeXml(listener.scriptFormat || 'groovy')}"><![CDATA[${listener.script}]]></camunda:script>`);
+						extLines.push(`${indent}  <operaton:script scriptFormat="${escapeXml(listener.scriptFormat || 'groovy')}"><![CDATA[${listener.script}]]></operaton:script>`);
 					}
-					extLines.push(`${indent}</camunda:executionListener>`);
+					extLines.push(`${indent}</operaton:executionListener>`);
 				} else if (listener.listenerType === 'class' && listener.javaClass) {
 					if (listener.fields && listener.fields.length > 0) {
-						extLines.push(`${indent}<camunda:executionListener event="${listener.event}" class="${escapeXml(listener.javaClass)}">`);
+						extLines.push(`${indent}<operaton:executionListener event="${listener.event}" class="${escapeXml(listener.javaClass)}">`);
 						listener.fields.forEach(field => {
-							extLines.push(`${indent}  <camunda:field name="${escapeXml(field.name)}">`);
+							extLines.push(`${indent}  <operaton:field name="${escapeXml(field.name)}">`);
 							if (field.type === 'expression') {
-								extLines.push(`${indent}    <camunda:expression>${escapeXml(field.value)}</camunda:expression>`);
+								extLines.push(`${indent}    <operaton:expression>${escapeXml(field.value)}</operaton:expression>`);
 							} else {
-								extLines.push(`${indent}    <camunda:string>${escapeXml(field.value)}</camunda:string>`);
+								extLines.push(`${indent}    <operaton:string>${escapeXml(field.value)}</operaton:string>`);
 							}
-							extLines.push(`${indent}  </camunda:field>`);
+							extLines.push(`${indent}  </operaton:field>`);
 						});
-						extLines.push(`${indent}</camunda:executionListener>`);
+						extLines.push(`${indent}</operaton:executionListener>`);
 					} else {
-						extLines.push(`${indent}<camunda:executionListener event="${listener.event}" class="${escapeXml(listener.javaClass)}"/>`);
+						extLines.push(`${indent}<operaton:executionListener event="${listener.event}" class="${escapeXml(listener.javaClass)}"/>`);
 					}
 				} else if (listener.listenerType === 'expression' && listener.expression) {
-					extLines.push(`${indent}<camunda:executionListener event="${listener.event}" expression="${escapeXml(listener.expression)}"/>`);
+					extLines.push(`${indent}<operaton:executionListener event="${listener.event}" expression="${escapeXml(listener.expression)}"/>`);
 				}
 			});
 		}
@@ -520,33 +520,33 @@ export function serializeStoreToXml(store: BpmnModelStore): string {
 		if (semantic.taskListeners && semantic.taskListeners.length > 0) {
 			semantic.taskListeners.forEach(listener => {
 				if (listener.listenerType === 'script') {
-					extLines.push(`${indent}<camunda:taskListener event="${listener.event}">`);
+					extLines.push(`${indent}<operaton:taskListener event="${listener.event}">`);
 					if (listener.scriptType === 'external' && listener.resource) {
-						extLines.push(`${indent}  <camunda:script scriptFormat="${escapeXml(listener.scriptFormat || 'groovy')}" resource="${escapeXml(listener.resource)}"/>`);
+						extLines.push(`${indent}  <operaton:script scriptFormat="${escapeXml(listener.scriptFormat || 'groovy')}" resource="${escapeXml(listener.resource)}"/>`);
 					} else if (listener.script) {
-						extLines.push(`${indent}  <camunda:script scriptFormat="${escapeXml(listener.scriptFormat || 'groovy')}"><![CDATA[${listener.script}]]></camunda:script>`);
+						extLines.push(`${indent}  <operaton:script scriptFormat="${escapeXml(listener.scriptFormat || 'groovy')}"><![CDATA[${listener.script}]]></operaton:script>`);
 					}
-					extLines.push(`${indent}</camunda:taskListener>`);
+					extLines.push(`${indent}</operaton:taskListener>`);
 				} else if (listener.listenerType === 'class' && listener.javaClass) {
 					if (listener.fields && listener.fields.length > 0) {
-						extLines.push(`${indent}<camunda:taskListener event="${listener.event}" class="${escapeXml(listener.javaClass)}">`);
+						extLines.push(`${indent}<operaton:taskListener event="${listener.event}" class="${escapeXml(listener.javaClass)}">`);
 						listener.fields.forEach(field => {
-							extLines.push(`${indent}  <camunda:field name="${escapeXml(field.name)}">`);
+							extLines.push(`${indent}  <operaton:field name="${escapeXml(field.name)}">`);
 							if (field.type === 'expression') {
-								extLines.push(`${indent}    <camunda:expression>${escapeXml(field.value)}</camunda:expression>`);
+								extLines.push(`${indent}    <operaton:expression>${escapeXml(field.value)}</operaton:expression>`);
 							} else {
-								extLines.push(`${indent}    <camunda:string>${escapeXml(field.value)}</camunda:string>`);
+								extLines.push(`${indent}    <operaton:string>${escapeXml(field.value)}</operaton:string>`);
 							}
-							extLines.push(`${indent}  </camunda:field>`);
+							extLines.push(`${indent}  </operaton:field>`);
 						});
-						extLines.push(`${indent}</camunda:taskListener>`);
+						extLines.push(`${indent}</operaton:taskListener>`);
 					} else {
-						extLines.push(`${indent}<camunda:taskListener event="${listener.event}" class="${escapeXml(listener.javaClass)}"/>`);
+						extLines.push(`${indent}<operaton:taskListener event="${listener.event}" class="${escapeXml(listener.javaClass)}"/>`);
 					}
 				} else if (listener.listenerType === 'expression' && listener.expression) {
-					extLines.push(`${indent}<camunda:taskListener event="${listener.event}" expression="${escapeXml(listener.expression)}"/>`);
+					extLines.push(`${indent}<operaton:taskListener event="${listener.event}" expression="${escapeXml(listener.expression)}"/>`);
 				} else if (listener.listenerType === 'delegateExpression' && listener.delegateExpression) {
-					extLines.push(`${indent}<camunda:taskListener event="${listener.event}" delegateExpression="${escapeXml(listener.delegateExpression)}"/>`);
+					extLines.push(`${indent}<operaton:taskListener event="${listener.event}" delegateExpression="${escapeXml(listener.delegateExpression)}"/>`);
 				}
 			});
 		}
@@ -554,81 +554,81 @@ export function serializeStoreToXml(store: BpmnModelStore): string {
 		// Input/Output parameters
 		if ((semantic.inputParameters && semantic.inputParameters.length > 0) ||
 			(semantic.outputParameters && semantic.outputParameters.length > 0)) {
-			extLines.push(`${indent}<camunda:inputOutput>`);
+			extLines.push(`${indent}<operaton:inputOutput>`);
 			if (semantic.inputParameters) {
 				semantic.inputParameters.forEach(param => {
 					if (param.type === 'text') {
-						extLines.push(`${indent}  <camunda:inputParameter name="${escapeXml(param.name)}">${escapeXml(param.value || '')}</camunda:inputParameter>`);
+						extLines.push(`${indent}  <operaton:inputParameter name="${escapeXml(param.name)}">${escapeXml(param.value || '')}</operaton:inputParameter>`);
 					} else if (param.type === 'script' && param.script) {
-						extLines.push(`${indent}  <camunda:inputParameter name="${escapeXml(param.name)}">`);
-						extLines.push(`${indent}    <camunda:script scriptFormat="${escapeXml(param.scriptFormat || 'groovy')}"><![CDATA[${param.script}]]></camunda:script>`);
-						extLines.push(`${indent}  </camunda:inputParameter>`);
+						extLines.push(`${indent}  <operaton:inputParameter name="${escapeXml(param.name)}">`);
+						extLines.push(`${indent}    <operaton:script scriptFormat="${escapeXml(param.scriptFormat || 'groovy')}"><![CDATA[${param.script}]]></operaton:script>`);
+						extLines.push(`${indent}  </operaton:inputParameter>`);
 					} else if (param.type === 'list' && param.listValues) {
-						extLines.push(`${indent}  <camunda:inputParameter name="${escapeXml(param.name)}">`);
-						extLines.push(`${indent}    <camunda:list>`);
-						param.listValues.forEach(v => extLines.push(`${indent}      <camunda:value>${escapeXml(v)}</camunda:value>`));
-						extLines.push(`${indent}    </camunda:list>`);
-						extLines.push(`${indent}  </camunda:inputParameter>`);
+						extLines.push(`${indent}  <operaton:inputParameter name="${escapeXml(param.name)}">`);
+						extLines.push(`${indent}    <operaton:list>`);
+						param.listValues.forEach(v => extLines.push(`${indent}      <operaton:value>${escapeXml(v)}</operaton:value>`));
+						extLines.push(`${indent}    </operaton:list>`);
+						extLines.push(`${indent}  </operaton:inputParameter>`);
 					} else if (param.type === 'map' && param.mapEntries) {
-						extLines.push(`${indent}  <camunda:inputParameter name="${escapeXml(param.name)}">`);
-						extLines.push(`${indent}    <camunda:map>`);
-						param.mapEntries.forEach(e => extLines.push(`${indent}      <camunda:entry key="${escapeXml(e.key)}">${escapeXml(e.value)}</camunda:entry>`));
-						extLines.push(`${indent}    </camunda:map>`);
-						extLines.push(`${indent}  </camunda:inputParameter>`);
+						extLines.push(`${indent}  <operaton:inputParameter name="${escapeXml(param.name)}">`);
+						extLines.push(`${indent}    <operaton:map>`);
+						param.mapEntries.forEach(e => extLines.push(`${indent}      <operaton:entry key="${escapeXml(e.key)}">${escapeXml(e.value)}</operaton:entry>`));
+						extLines.push(`${indent}    </operaton:map>`);
+						extLines.push(`${indent}  </operaton:inputParameter>`);
 					}
 				});
 			}
 			if (semantic.outputParameters) {
 				semantic.outputParameters.forEach(param => {
 					if (param.type === 'text') {
-						extLines.push(`${indent}  <camunda:outputParameter name="${escapeXml(param.name)}">${escapeXml(param.value || '')}</camunda:outputParameter>`);
+						extLines.push(`${indent}  <operaton:outputParameter name="${escapeXml(param.name)}">${escapeXml(param.value || '')}</operaton:outputParameter>`);
 					} else if (param.type === 'script' && param.script) {
-						extLines.push(`${indent}  <camunda:outputParameter name="${escapeXml(param.name)}">`);
-						extLines.push(`${indent}    <camunda:script scriptFormat="${escapeXml(param.scriptFormat || 'groovy')}"><![CDATA[${param.script}]]></camunda:script>`);
-						extLines.push(`${indent}  </camunda:outputParameter>`);
+						extLines.push(`${indent}  <operaton:outputParameter name="${escapeXml(param.name)}">`);
+						extLines.push(`${indent}    <operaton:script scriptFormat="${escapeXml(param.scriptFormat || 'groovy')}"><![CDATA[${param.script}]]></operaton:script>`);
+						extLines.push(`${indent}  </operaton:outputParameter>`);
 					} else if (param.type === 'list' && param.listValues) {
-						extLines.push(`${indent}  <camunda:outputParameter name="${escapeXml(param.name)}">`);
-						extLines.push(`${indent}    <camunda:list>`);
-						param.listValues.forEach(v => extLines.push(`${indent}      <camunda:value>${escapeXml(v)}</camunda:value>`));
-						extLines.push(`${indent}    </camunda:list>`);
-						extLines.push(`${indent}  </camunda:outputParameter>`);
+						extLines.push(`${indent}  <operaton:outputParameter name="${escapeXml(param.name)}">`);
+						extLines.push(`${indent}    <operaton:list>`);
+						param.listValues.forEach(v => extLines.push(`${indent}      <operaton:value>${escapeXml(v)}</operaton:value>`));
+						extLines.push(`${indent}    </operaton:list>`);
+						extLines.push(`${indent}  </operaton:outputParameter>`);
 					} else if (param.type === 'map' && param.mapEntries) {
-						extLines.push(`${indent}  <camunda:outputParameter name="${escapeXml(param.name)}">`);
-						extLines.push(`${indent}    <camunda:map>`);
-						param.mapEntries.forEach(e => extLines.push(`${indent}      <camunda:entry key="${escapeXml(e.key)}">${escapeXml(e.value)}</camunda:entry>`));
-						extLines.push(`${indent}    </camunda:map>`);
-						extLines.push(`${indent}  </camunda:outputParameter>`);
+						extLines.push(`${indent}  <operaton:outputParameter name="${escapeXml(param.name)}">`);
+						extLines.push(`${indent}    <operaton:map>`);
+						param.mapEntries.forEach(e => extLines.push(`${indent}      <operaton:entry key="${escapeXml(e.key)}">${escapeXml(e.value)}</operaton:entry>`));
+						extLines.push(`${indent}    </operaton:map>`);
+						extLines.push(`${indent}  </operaton:outputParameter>`);
 					}
 				});
 			}
-			extLines.push(`${indent}</camunda:inputOutput>`);
+			extLines.push(`${indent}</operaton:inputOutput>`);
 		}
 
 		// Extension properties
 		if (semantic.extensionProperties && semantic.extensionProperties.length > 0) {
-			extLines.push(`${indent}<camunda:properties>`);
+			extLines.push(`${indent}<operaton:properties>`);
 			semantic.extensionProperties.forEach(prop => {
-				extLines.push(`${indent}  <camunda:property name="${escapeXml(prop.name)}" value="${escapeXml(prop.value)}"/>`);
+				extLines.push(`${indent}  <operaton:property name="${escapeXml(prop.name)}" value="${escapeXml(prop.value)}"/>`);
 			});
-			extLines.push(`${indent}</camunda:properties>`);
+			extLines.push(`${indent}</operaton:properties>`);
 		}
 
 		// Call Activity in/out mappings
 		if (semantic.type === 'callActivity') {
 			if (semantic.inMappings && semantic.inMappings.length > 0) {
 				semantic.inMappings.forEach(m => {
-					extLines.push(`${indent}<camunda:in source="${escapeXml(m.source)}" target="${escapeXml(m.target)}"/>`);
+					extLines.push(`${indent}<operaton:in source="${escapeXml(m.source)}" target="${escapeXml(m.target)}"/>`);
 				});
 			}
 			if (semantic.outMappings && semantic.outMappings.length > 0) {
 				semantic.outMappings.forEach(m => {
-					extLines.push(`${indent}<camunda:out source="${escapeXml(m.source)}" target="${escapeXml(m.target)}"/>`);
+					extLines.push(`${indent}<operaton:out source="${escapeXml(m.source)}" target="${escapeXml(m.target)}"/>`);
 				});
 			}
 		}
 
 		// Unmodeled extension elements preserved verbatim on parse (e.g.
-		// camunda:taskListener). Re-indent each captured block to sit under the
+		// operaton:taskListener). Re-indent each captured block to sit under the
 		// current <bpmn:extensionElements>.
 		if (semantic.unknownExtensions && semantic.unknownExtensions.length > 0) {
 			semantic.unknownExtensions.forEach(block => {
@@ -738,10 +738,10 @@ export function serializeStoreToXml(store: BpmnModelStore): string {
 	processesToEmit.forEach((proc, idx) => {
 		let processAttrs = `id="${escapeXml(proc.id)}" name="${escapeXmlAttr(proc.name)}" isExecutable="${proc.isExecutable}"`;
 		if (proc.candidateStarterGroups) {
-			processAttrs += ` camunda:candidateStarterGroups="${escapeXmlAttr(proc.candidateStarterGroups)}"`;
+			processAttrs += ` operaton:candidateStarterGroups="${escapeXmlAttr(proc.candidateStarterGroups)}"`;
 		}
 		if (proc.candidateStarterUsers) {
-			processAttrs += ` camunda:candidateStarterUsers="${escapeXmlAttr(proc.candidateStarterUsers)}"`;
+			processAttrs += ` operaton:candidateStarterUsers="${escapeXmlAttr(proc.candidateStarterUsers)}"`;
 		}
 		lines.push(`  <bpmn:process ${processAttrs}>`);
 
@@ -834,7 +834,7 @@ export function serializeStoreToXml(store: BpmnModelStore): string {
 	const diagramId = diagram?.id || 'BPMNDiagram_1';
 	const planeId = diagram?.plane?.id || 'BPMNPlane_1';
 	// In a collaboration the BPMNPlane references the Collaboration, not any
-	// individual process; bpmn-js / Camunda rely on this to render multi-pool
+	// individual process; other BPMN tools rely on this to render multi-pool
 	// diagrams. Fall back to the process id only when there are no pools.
 	const planeBpmnElement = pools.length > 0
 		? 'Collaboration_1'

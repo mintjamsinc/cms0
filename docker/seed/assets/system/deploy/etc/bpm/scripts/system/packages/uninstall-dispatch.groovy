@@ -15,12 +15,12 @@
 // queues a new job.
 //
 // Inputs (process variables):
-//   initiator  - set by camunda:initiator on the start event
+//   initiator  - set by operaton:initiator on the start event
 //   packageIds - the selected package ids, comma-separated
 // Outputs:
 //   jobId      - the uninstallation job; jobProgress(jobId) follows it
 
-import org.camunda.bpm.engine.delegate.BpmnError
+import org.operaton.bpm.engine.delegate.BpmnError
 
 if (!initiator) {
 	throw new BpmnError('packages.install.unauthorized', 'The process has no initiator.')

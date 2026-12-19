@@ -50,7 +50,7 @@ to the default `repository` directory, where `felix-cache` and the logs
 are), in standalone and clustered deployments alike, so the repository
 directory holds only data worth backing up.
 
-The BPM engine (Camunda) already supports clustering natively through a
+The BPM engine already supports clustering natively through a
 shared database and competing job executors; point
 `etc/bpm/bpm.yml#jdbcURL` at the shared database on every node (see
 `documents/bpm-configuration.md`).
@@ -530,7 +530,7 @@ driverClassName: org.postgresql.Driver
 The same variables, `NAME_FILE` files and `ENC[...]` values as in
 `jcr.yml` apply here.
 
-Camunda handles distributed job execution and locking by itself once all
+The BPM engine handles distributed job execution and locking by itself once all
 nodes share the database (see `documents/bpm-configuration.md`).
 
 Changing the history level (`history`) needs the workspace stopped on every
@@ -839,7 +839,7 @@ code uses). It holds:
 
 - **HTTP sessions.** The CMS registers a Jetty session store backed by the
   table (through the patched Felix Jetty bundle,
-  `bundles/org.apache.felix.http.jetty`), so a session — the sign-in, an
+  `bundles/org.apache.felix.http.jetty12`), so a session — the sign-in, an
   in-flight TOTP verification, an application's attributes — is the same on
   every node. Jetty waits for the store before it starts when
   `org.apache.felix.http.session.store.require=true`; the container image
@@ -951,6 +951,13 @@ journal delivers them to every node as local node events: the write is
 both the durable state and the notification, and nothing depends on the
 ephemeral signals. Each node also runs a full pass every 30 seconds,
 which catches anything an event did not deliver.
+
+The operations and every node write these records, so each write is made
+under a session-scoped lock on `/var/lock/operations/workspaces`: the
+writer takes the lock, reads what it decides on, writes, saves and
+releases it. The lock is held for one write only, never while a workspace
+opens, starts or closes; a node that dies holding it keeps it for 60
+seconds at most.
 
 - **Convergence, not commands.** A node that was down converges when it
   boots, so the order in which operations were requested never matters.

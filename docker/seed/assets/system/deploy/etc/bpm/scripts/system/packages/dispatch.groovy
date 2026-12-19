@@ -14,14 +14,14 @@
 // The re-run path comes back here and queues a new job.
 //
 // Inputs (process variables):
-//   initiator       - set by camunda:initiator on the start event
+//   initiator       - set by operaton:initiator on the start event
 //   packagePath     - the staged package, under /var/lib/packages/incoming
 //   packageFileName - the name of the uploaded file, for messages
 //   packageSha256   - the sha256 of the inspected package (start form)
 // Outputs:
 //   jobId           - the installation job; jobProgress(jobId) follows it
 
-import org.camunda.bpm.engine.delegate.BpmnError
+import org.operaton.bpm.engine.delegate.BpmnError
 
 if (!initiator) {
 	throw new BpmnError('packages.install.unauthorized', 'The process has no initiator.')

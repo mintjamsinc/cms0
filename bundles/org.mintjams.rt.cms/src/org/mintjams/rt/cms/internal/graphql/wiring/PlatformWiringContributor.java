@@ -166,7 +166,7 @@ import org.mintjams.rt.cms.internal.graphql.type.PropertyValueTypeResolver;
  * {@code contentLengths} (computed from the search index on a bounded worker pool,
  * completing after its last folder), plus the BPM
  * subscriptions ({@code taskAssigned}/{@code taskCompleted}/{@code taskUpdated}/
- * {@code processStarted}/{@code processEnded}) bridged from the Camunda
+ * {@code processStarted}/{@code processEnded}) bridged from the BPM
  * EventAdmin topics via {@link OsgiEventPublisher}.
  * EIP {@code routeStateChanged} is bridged from the Camel Route EventAdmin
  * topics (declared in eip-schema.graphqls, wired in PlatformEipWiringContributor).
@@ -2737,8 +2737,8 @@ public final class PlatformWiringContributor implements WiringContributor {
 
 	// The view topics, which every node of the cluster posts, so a subscriber
 	// hears of a change whichever node committed it.
-	private static final String[] TASK_TOPICS = { BpmEventDispatcher.VIEW_TOPIC_PREFIX + "Task/*" };
-	private static final String[] PROCESS_TOPICS = { BpmEventDispatcher.VIEW_TOPIC_PREFIX + "ProcessInstance/*" };
+	private static final String[] TASK_TOPICS = { BpmEventDispatcher.viewTopic(BpmEventDispatcher.TYPE_TASK, "*") };
+	private static final String[] PROCESS_TOPICS = { BpmEventDispatcher.viewTopic(BpmEventDispatcher.TYPE_PROCESS_INSTANCE, "*") };
 
 	/** {@code Subscription.taskAssigned(assignee, candidateGroup)} — Task/ASSIGNED, filtered by assignee. */
 	private static Object taskAssigned(DataFetchingEnvironment environment) {
@@ -2803,13 +2803,13 @@ public final class PlatformWiringContributor implements WiringContributor {
 		return workspaceName != null && workspaceName.equals(event.getProperty("workspace"));
 	}
 
-	/** The trailing topic segment — the Camunda action (ASSIGNED/COMPLETED/STARTED/...). */
+	/** The trailing topic segment — the engine action (ASSIGNED/COMPLETED/STARTED/...). */
 	private static String topicAction(Event event) {
 		String topic = event.getTopic();
 		return (topic == null) ? null : topic.substring(topic.lastIndexOf('/') + 1);
 	}
 
-	/** Camunda processDefinitionId is "{key}:{version}:{id}"; the key is the first segment. */
+	/** The engine's processDefinitionId is "{key}:{version}:{id}"; the key is the first segment. */
 	private static String definitionKeyOf(Object processDefinitionId) {
 		if (processDefinitionId == null) {
 			return null;
@@ -2849,7 +2849,7 @@ public final class PlatformWiringContributor implements WiringContributor {
 	private static Map<String, Object> processInstanceOf(Event event) {
 		Map<String, Object> instance = new LinkedHashMap<>();
 		// Keys match the (now typed) ProcessInstance fields: the type exposes
-		// definitionId, not the Camunda-internal processDefinitionId.
+		// definitionId, not the engine-internal processDefinitionId.
 		instance.put("id", event.getProperty("processInstanceId"));
 		instance.put("definitionId", event.getProperty("processDefinitionId"));
 		instance.put("definitionKey", definitionKeyOf(event.getProperty("processDefinitionId")));

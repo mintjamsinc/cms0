@@ -25,15 +25,15 @@ package org.mintjams.rt.cms.internal.bpm.event;
 import java.util.ArrayList;
 import java.util.List;
 
-import org.camunda.bpm.engine.impl.bpmn.parser.BpmnParseListener;
-import org.camunda.bpm.engine.impl.cfg.AbstractProcessEnginePlugin;
-import org.camunda.bpm.engine.impl.cfg.ProcessEngineConfigurationImpl;
-import org.camunda.bpm.engine.impl.history.handler.CompositeDbHistoryEventHandler;
-import org.camunda.bpm.engine.impl.history.handler.CompositeHistoryEventHandler;
-import org.camunda.bpm.engine.impl.history.handler.HistoryEventHandler;
+import org.operaton.bpm.engine.impl.bpmn.parser.BpmnParseListener;
+import org.operaton.bpm.engine.impl.cfg.AbstractProcessEnginePlugin;
+import org.operaton.bpm.engine.impl.cfg.ProcessEngineConfigurationImpl;
+import org.operaton.bpm.engine.impl.history.handler.CompositeDbHistoryEventHandler;
+import org.operaton.bpm.engine.impl.history.handler.CompositeHistoryEventHandler;
+import org.operaton.bpm.engine.impl.history.handler.HistoryEventHandler;
 
 /**
- * Process engine plugin that bridges the Camunda lifecycle to the OSGi
+ * Process engine plugin that bridges the engine lifecycle to the OSGi
  * EventAdmin service for a workspace, without requiring any BPMN authoring.
  *
  * <p>It installs two complementary, level-aware hooks:

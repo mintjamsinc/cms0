@@ -28,15 +28,15 @@ import java.util.List;
 import javax.jcr.Node;
 import javax.jcr.Session;
 
-import org.camunda.bpm.engine.ProcessEngine;
-import org.camunda.bpm.engine.batch.Batch;
-import org.camunda.bpm.engine.batch.BatchStatistics;
-import org.camunda.bpm.engine.batch.history.HistoricBatch;
-import org.camunda.bpm.engine.migration.MigrationInstructionsBuilder;
-import org.camunda.bpm.engine.migration.MigrationPlan;
-import org.camunda.bpm.engine.migration.MigrationPlanBuilder;
-import org.camunda.bpm.engine.migration.MigrationPlanExecutionBuilder;
-import org.camunda.bpm.engine.runtime.ProcessInstanceQuery;
+import org.operaton.bpm.engine.ProcessEngine;
+import org.operaton.bpm.engine.batch.Batch;
+import org.operaton.bpm.engine.batch.BatchStatistics;
+import org.operaton.bpm.engine.batch.history.HistoricBatch;
+import org.operaton.bpm.engine.migration.MigrationInstructionsBuilder;
+import org.operaton.bpm.engine.migration.MigrationPlan;
+import org.operaton.bpm.engine.migration.MigrationPlanBuilder;
+import org.operaton.bpm.engine.migration.MigrationPlanExecutionBuilder;
+import org.operaton.bpm.engine.runtime.ProcessInstanceQuery;
 import org.mintjams.rt.cms.internal.CmsService;
 import org.mintjams.rt.cms.internal.job.Job;
 import org.mintjams.rt.cms.internal.job.JobContext;
@@ -45,11 +45,11 @@ import org.mintjams.rt.cms.internal.job.JobStatus;
 import org.mintjams.rt.cms.internal.security.CmsServiceCredentials;
 
 /**
- * Executes a Camunda 7 process-instance migration end-to-end:
+ * Executes a process-instance migration end-to-end:
  * <ol>
  *   <li>Builds the {@link MigrationPlan} from the supplied source/target
  *       definitions and option flags.</li>
- *   <li>Calls {@code executeAsync()} to seed a Camunda Batch — the engine's
+ *   <li>Calls {@code executeAsync()} to seed an engine Batch — the engine's
  *       batch job executor then drains the migration work in the background.</li>
  *   <li>Polls {@link BatchStatistics} every {@value #POLL_INTERVAL_MS} ms and
  *       writes {@code itemsTotal}/{@code itemsProcessed}/{@code status} to the
@@ -60,18 +60,18 @@ import org.mintjams.rt.cms.internal.security.CmsServiceCredentials;
  * <h2>Job id and storage</h2>
  * The job uses a CMS-generated id (see {@link JobNodes#newJobId()}) so its
  * record lives at the standard {@code /var/jobs/YYYY/MM/job-<id>} location,
- * indistinguishable from any other JobManager job.  The Camunda batch id is a
+ * indistinguishable from any other JobManager job.  The engine batch id is a
  * runtime detail recorded on the job node ({@link #PROP_BATCH_ID}) once the
  * migration is seeded.
  *
  * <h2>Abort behaviour</h2>
- * Camunda 7 batches cannot be safely aborted mid-flight via the public API
+ * Engine batches cannot be safely aborted mid-flight via the public API
  * (only suspended or hard-deleted, both with severe side-effects).  The
  * mutation response therefore advertises {@code abortable=false} so the
  * client hides the Abort button.  The monitor still honours
  * {@link JobContext#isAborted()} for clean shutdown on engine termination —
  * it stops polling and marks the JCR record {@link JobStatus#ABORTED}, but
- * does not touch the running Camunda batch.
+ * does not touch the running engine batch.
  *
  * <h2>Items counting</h2>
  * {@code itemsTotal}     ← {@code BatchStatistics.getTotalJobs()}<br>
@@ -85,15 +85,15 @@ public class MigrateInstancesJob implements Job {
 
 	public static final String TYPE = "migrate-instances";
 
-	/** JCR property holding the Camunda batch id once {@code executeAsync()} has been called. */
+	/** JCR property holding the engine batch id once {@code executeAsync()} has been called. */
 	public static final String PROP_BATCH_ID = "jobBatchId";
 
-	/** How often Camunda's batch statistics are sampled. */
+	/** How often the engine's batch statistics are sampled. */
 	private static final long POLL_INTERVAL_MS = 2000L;
 
 	/**
 	 * Soft cap on monitor lifetime.  Hand-tuned so a stuck/abandoned monitor
-	 * eventually releases its worker rather than running forever; Camunda
+	 * eventually releases its worker rather than running forever; engine
 	 * batches that legitimately need longer can be re-monitored on demand.
 	 */
 	private static final long MAX_MONITOR_DURATION_MS = 24L * 60L * 60L * 1000L;
@@ -183,7 +183,7 @@ public class MigrateInstancesJob implements Job {
 			return;
 		}
 
-		// Honour abort requests that arrive before we've seeded the Camunda
+		// Honour abort requests that arrive before we've seeded the engine
 		// batch — once executeAsync() has fired we lose the ability to cancel
 		// the work cleanly, but until then a queued abort is trivially safe.
 		if (context.isAborted()) {
@@ -205,7 +205,7 @@ public class MigrateInstancesJob implements Job {
 				engine.getIdentityService().clearAuthentication();
 			}
 		} catch (Throwable ex) {
-			context.getLogger().error("MigrateInstancesJob " + fJobId + " could not seed Camunda batch", ex);
+			context.getLogger().error("MigrateInstancesJob " + fJobId + " could not seed the engine batch", ex);
 			finaliseWithError(progressContent, progressSession, ex);
 			return;
 		}
@@ -386,7 +386,7 @@ public class MigrateInstancesJob implements Job {
 		content.setProperty(JobNodes.PROP_ITEMS_PROCESSED, itemsProcessed);
 		if (failedJobs > 0L) {
 			// Surface failure count to the UI even before the batch is
-			// terminal — incidents are visible through Camunda's task list
+			// terminal — incidents are visible through the engine's task list
 			// so it is worth telling the user something is wrong now.
 			String msg = failedJobs + " job(s) currently failing";
 			content.setProperty(JobNodes.PROP_ERROR_MESSAGE, msg);

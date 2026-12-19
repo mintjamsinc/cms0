@@ -212,9 +212,10 @@ of the Docker network's gateway, which is in the trusted default.
 A proxy that asks the browser for a client certificate can hand the
 certificate to the CMS in a header. The bundled SSL filter
 (`org.apache.felix.http.sslfilter`) then places it in the request attribute
-`javax.servlet.request.X509Certificate`, where a script finds it as it would
-on a direct TLS connection. Nothing in the CMS reads that attribute by itself;
-this is for your own scripts.
+`javax.servlet.request.X509Certificate`. A direct TLS connection gives the
+certificate under `jakarta.servlet.request.X509Certificate` instead, so a script
+that serves both reads both names. Nothing in the CMS reads that attribute by
+itself; this is for your own scripts.
 
 The filter does nothing until it is configured. In the OSGi Console, open the
 configuration with the PID `org.apache.felix.http.sslfilter.SslFilter` and set:
@@ -382,6 +383,47 @@ Passwords stored on profiles by earlier releases are not read any more, so
 nobody, `admin` included, can sign in to an upgraded repository. Install
 this release on new, empty volumes following the steps above.
 
+### Installations before 0.15.0
+
+0.15.0 replaces the process engine, and the new engine does not read the
+process databases of earlier releases. Install 0.15.0 on new, empty volumes
+following the steps above. A CMS Archive carries content, not the process
+database: running processes, open tasks, process history and task comments
+are not carried over. Complete or cancel the processes you need before you
+move.
+
+Started on a repository of an earlier release, each workspace opens without
+its process engine, and the log names the workspace: content can still be
+read and exported, while processes and tasks are unavailable.
+
+Scripts that use classes of the process engine (for example `BpmnError` in
+a script task) import them from `org.operaton.bpm` instead of
+`org.camunda.bpm`.
+
+BPMN files that use the `camunda:` extension attributes and elements of
+earlier releases keep running. The bundled processes and the BPMN Modeler use
+`operaton:` (`xmlns:operaton="http://operaton.org/schema/1.0/bpmn"`); the
+modeler opens files of either kind and saves them with `operaton:`.
+
+The EventAdmin topics of the two engines have the product's own names:
+`org/mintjams/bpm/<Type>/<ACTION>` and `org/mintjams/eip/<Type>/<ACTION>`
+(`documents/bpm-eventadmin.md`, `documents/eip-eventadmin.md`). The earlier
+topics, named after the engines' Java classes, are no longer posted, so a route
+or handler that subscribes to them names the new topics. The EIP event
+properties `camelContextName` and `camelContextManagementName` are now
+`engineName` and `engineManagementName`, and the GraphQL query `camelContext`
+is now `integrationSources` (types `IntegrationSource` and
+`IntegrationSourceRoute`). A package that relies on any of this states
+`requires.platform: ">=0.15.0"`.
+
+Scripts see the servlet API as Jakarta Servlet 6.1. A script that names a
+servlet type imports it from `jakarta.servlet` instead of `javax.servlet`, and
+request attributes set by the container have `jakarta.servlet` names (for
+example `jakarta.servlet.include.request_uri`): the old names return `null`.
+Methods that Servlet 6 removed, such as `session.getValue`, fail when called.
+In a `multipart/form-data` request, `request.getParameter` now also returns the
+text fields of the form, reading the body to do so.
+
 ### EIP routes that used `cms:` value operations
 
 The `cms:` route component no longer has the operations that read and wrote
@@ -517,7 +559,7 @@ The reference documents live in [`documents/`](documents/).
 ## Repository layout
 
 ```
-bundles/    Server-side OSGi bundles (JCR, CMS, SAML SP/IdP, Camel, Camunda, ...)
+bundles/    Server-side OSGi bundles (JCR, CMS, SAML SP/IdP, integration and process engines, ...)
 webtop/    Client-side virtual desktop and built-in apps (TypeScript + Rollup)
 packages/  Bundled packages: the apps that come with the CMS as packages of their own
            (manifest and server side per app; see documents/packages.md)

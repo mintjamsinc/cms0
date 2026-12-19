@@ -517,7 +517,7 @@ export interface PrincipalInfo {
 }
 
 // =============================================================================
-// Business Process Management (Camunda BPM)
+// Business Process Management (BPM)
 // =============================================================================
 
 export interface ProcessDefinition {
@@ -899,7 +899,7 @@ export interface MigrationPlan {
 /**
  * Handle to the CMS background job that drives a process-instance migration.
  * The mutation returns this immediately; live progress is delivered via
- * `jobProgress(jobId: id)`. `abortable` is `false` for Camunda 7 because the
+ * `jobProgress(jobId: id)`. `abortable` is `false` for migrations because the
  * underlying batch cannot be safely cancelled mid-flight — the client uses
  * it to hide the Abort button on the migration overlay.
  */

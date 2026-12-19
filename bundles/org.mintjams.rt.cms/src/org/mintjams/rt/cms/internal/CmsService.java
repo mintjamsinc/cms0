@@ -44,8 +44,10 @@ import javax.jcr.RepositoryException;
 import javax.jcr.Session;
 import javax.jcr.security.Privilege;
 
+import jakarta.servlet.Servlet;
+
 import org.apache.commons.io.IOUtils;
-import org.apache.felix.webconsole.WebConsoleSecurityProvider;
+import org.apache.felix.webconsole.spi.SecurityProvider;
 import org.mintjams.cms.mail.MailService;
 import org.mintjams.cms.security.Encryptor;
 import org.mintjams.cms.security.Encryptors;
@@ -89,11 +91,15 @@ import org.mintjams.rt.cms.internal.security.auth.saml2.Saml2Authenticator;
 import org.mintjams.rt.cms.internal.security.auth.saml2.Saml2PrincipalProvider;
 import org.mintjams.rt.cms.internal.security.auth.saml2.Saml2ServiceProvider;
 import org.mintjams.rt.cms.internal.upload.Uploads;
+import org.mintjams.rt.cms.internal.connections.cloud.CloudEntry;
+import org.mintjams.rt.cms.internal.connections.cloud.CloudServlet;
 import org.mintjams.rt.cms.internal.web.ClusterSessionStore;
 import org.mintjams.rt.cms.internal.web.GraphQLStreamHandler;
 import org.mintjams.rt.cms.internal.web.RepositoryServletsProvider;
+import org.mintjams.rt.cms.internal.web.WebServlet;
 import org.mintjams.rt.cms.internal.web.WorkspaceWebServletProvider;
 import org.mintjams.script.resource.ResourceException;
+import org.mintjams.script.web.WebAPI;
 import org.mintjams.tools.adapter.Adaptables;
 import org.mintjams.tools.io.Closer;
 import org.mintjams.tools.lang.Cause;
@@ -117,6 +123,7 @@ import org.osgi.service.event.Event;
 import org.osgi.service.event.EventAdmin;
 import org.osgi.service.log.Logger;
 import org.osgi.service.log.LoggerFactory;
+import org.osgi.service.servlet.whiteboard.HttpWhiteboardConstants;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
@@ -237,6 +244,7 @@ public class CmsService {
 			Encryptors.getSecretKeyProvider();
 
 			fProperties = Properties.create(config);
+			registerServlets();
 			open();
 			fOpened = true;
 		} catch (Throwable ex) {
@@ -414,7 +422,7 @@ public class CmsService {
 		}
 
 		// The web console security provider
-		fCloser.register(Registration.newBuilder(WebConsoleSecurityProvider.class)
+		fCloser.register(Registration.newBuilder(SecurityProvider.class)
 				.setService(new FelixWebConsoleSecurityProvider())
 				.setProperty(Constants.SERVICE_PID, FelixWebConsoleSecurityProvider.SERVICE_PID)
 				.setBundleContext(getBundleContext())
@@ -923,6 +931,57 @@ public class CmsService {
 		}
 		getLogger(getClass()).info("Content update is complete.");
 	}
+
+	/**
+	 * The servlets that read multipart bodies. They are registered here, not
+	 * declared as components, because their multipart configuration names
+	 * this node's temporary directory, which the repository decides. They
+	 * answer 503 until the CMS has started.
+	 */
+	private void registerServlets() throws IOException {
+		Path tmpPath = getTemporaryDirectoryPath().toAbsolutePath();
+		Files.createDirectories(tmpPath);
+		String location = tmpPath.toString();
+
+		fCloser.register(Registration.newBuilder(Servlet.class)
+				.setService(new WebServlet())
+				.setProperty(HttpWhiteboardConstants.HTTP_WHITEBOARD_SERVLET_PATTERN, CmsConfiguration.CMS_CGI_PATH + "/*")
+				.setProperty(HttpWhiteboardConstants.HTTP_WHITEBOARD_CONTEXT_SELECT,
+						"(" + HttpWhiteboardConstants.HTTP_WHITEBOARD_CONTEXT_NAME + "=org.osgi.service.http)")
+				.setProperty(HttpWhiteboardConstants.HTTP_WHITEBOARD_SERVLET_ASYNC_SUPPORTED, "true")
+				.setProperty(HttpWhiteboardConstants.HTTP_WHITEBOARD_SERVLET_MULTIPART_ENABLED, "true")
+				.setProperty(HttpWhiteboardConstants.HTTP_WHITEBOARD_SERVLET_MULTIPART_FILESIZETHRESHOLD, MULTIPART_MEMORY_BYTES)
+				.setProperty(HttpWhiteboardConstants.HTTP_WHITEBOARD_SERVLET_MULTIPART_LOCATION, location)
+				.setProperty(HttpWhiteboardConstants.HTTP_WHITEBOARD_SERVLET_MULTIPART_MAXREQUESTSIZE,
+						WebAPI.MULTIPART_MAX_BYTES)
+				.setProperty(MULTIPART_MAX_FILE_COUNT, (long) WebAPI.MULTIPART_MAX_PARTS)
+				.setBundleContext(fBundleContext)
+				.build());
+
+		// Uploads to a cloud drive: no size limit, the parts go to disk.
+		fCloser.register(Registration.newBuilder(Servlet.class)
+				.setService(new CloudServlet())
+				.setProperty(HttpWhiteboardConstants.HTTP_WHITEBOARD_SERVLET_PATTERN,
+						CloudEntry.CONTENT_PATH + "/*")
+				.setProperty(HttpWhiteboardConstants.HTTP_WHITEBOARD_CONTEXT_SELECT,
+						"(" + HttpWhiteboardConstants.HTTP_WHITEBOARD_CONTEXT_NAME + "=org.osgi.service.http)")
+				.setProperty(HttpWhiteboardConstants.HTTP_WHITEBOARD_SERVLET_ASYNC_SUPPORTED, "true")
+				.setProperty(HttpWhiteboardConstants.HTTP_WHITEBOARD_SERVLET_MULTIPART_ENABLED, "true")
+				.setProperty(HttpWhiteboardConstants.HTTP_WHITEBOARD_SERVLET_MULTIPART_FILESIZETHRESHOLD, MULTIPART_MEMORY_BYTES)
+				.setProperty(HttpWhiteboardConstants.HTTP_WHITEBOARD_SERVLET_MULTIPART_LOCATION, location)
+				.setProperty(MULTIPART_MAX_FILE_COUNT, CLOUD_MAX_FILE_COUNT)
+				.setBundleContext(fBundleContext)
+				.build());
+	}
+
+	/** Parts up to this size stay in memory; larger ones are written to the temporary directory. */
+	private static final int MULTIPART_MEMORY_BYTES = 10240;
+
+	/** The HTTP service's own limit on file parts (not in the specification; 50 when unset). */
+	private static final String MULTIPART_MAX_FILE_COUNT = "osgi.http.whiteboard.servlet.multipart.maxFileCount";
+
+	/** Files one cloud upload request may carry. */
+	private static final long CLOUD_MAX_FILE_COUNT = 1000L;
 
 	private synchronized void close() throws IOException {
 		try {

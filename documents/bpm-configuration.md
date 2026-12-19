@@ -1,7 +1,7 @@
-# BPM (Camunda) Workspace Configuration (`bpm.yml`)
+# BPM Workspace Configuration (`bpm.yml`)
 
 This document describes the per-workspace configuration of the embedded
-Camunda Platform 7 process engine, managed by
+process engine, managed by
 `org.mintjams.rt.cms.internal.bpm.WorkspaceProcessEngineProviderConfiguration`.
 
 ## Overview
@@ -30,8 +30,8 @@ lives under:
 | `jdbcURL`  | yes      | `jdbc:h2:retry:<workspace>/var/bpm/data`  | JDBC URL for the engine database. Supports `${...}` variable substitution: `${workspace.name}`, `${workspace.home}`, `${repository.home}`, environment variables (`${env.NAME}`), OSGi framework properties, and system properties. The default opens the embedded H2 database file through H2's `retry:` file system, so that a thread interrupted while reading or writing it does not stop the database for everyone else. A URL that opens an embedded H2 file without it (such as `jdbc:h2:${workspace.home}/var/bpm/data`) is opened the same way; the file and the value in `bpm.yml` stay as they are. |
 | `username` | no       | `sa` (the engine default, matching the embedded H2 database) | Database user. Supports `${...}` variable substitution. |
 | `password` | no       | empty (the engine default, matching the embedded H2 database) | Database password. Supports `${...}` variable substitution. |
-| `driverClassName` | no | resolved from the JDBC URL | JDBC driver class to load before the engine connects. Required for drivers that live in their own OSGi bundle (e.g. `org.postgresql.Driver`); the Camunda bundle declares a dynamic import for `org.postgresql.*`, so installing the PostgreSQL driver bundle is sufficient. A missing driver bundle fails fast at engine bootstrap with a clear message. |
-| `history`  | no       | `audit`                                   | Camunda history level. See below. |
+| `driverClassName` | no | resolved from the JDBC URL | JDBC driver class to load before the engine connects. Required for drivers that live in their own OSGi bundle (e.g. `org.postgresql.Driver`); the process engine bundle declares a dynamic import for `org.postgresql.*`, so installing the PostgreSQL driver bundle is sufficient. A missing driver bundle fails fast at engine bootstrap with a clear message. |
+| `history`  | no       | `audit`                                   | History level. See below. |
 | `historyTimeToLive` | no | none (history is kept forever) | Default time to live of finished process instances, as a number of days (`180`) or an ISO-8601 period (`P180D`). See "History cleanup". |
 | `historyCleanupBatchWindowStartTime` | no | none (cleanup never runs) | Start of the daily window in which the cleanup job runs, `HH:mm` (e.g. `01:00`). Must be set together with the end time. |
 | `historyCleanupBatchWindowEndTime` | no | none | End of that window, `HH:mm` (e.g. `05:00`). |
@@ -56,7 +56,7 @@ history: audit
 
 ## History level (`history`)
 
-The `history` property controls how much process execution data Camunda records
+The `history` property controls how much process execution data the engine records
 into the `ACT_HI_*` tables. Supported values, in increasing order of detail:
 
 | Value      | What is recorded |
@@ -104,21 +104,21 @@ back) so that a typo can never quietly disable history recording.
 
 This is the single most important operational caveat.
 
-On the **first** engine bootstrap, Camunda persists the resolved history level
+On the **first** engine bootstrap, the engine persists the resolved history level
 into the database:
 
 ```
 ACT_GE_PROPERTY (NAME_ = 'historyLevel')   -- 0=none, 1=activity, 2=audit, 3=full
 ```
 
-On **every subsequent** boot, Camunda compares the configured level against the
+On **every subsequent** boot, the engine compares the configured level against the
 stored one. If they differ it **fails fast** and the engine will not start:
 
 ```
 historyLevel mismatch: configuration says <X> and database says <Y>
 ```
 
-There is no flag to suppress this check — it is unconditional. Camunda forbids
+There is no flag to suppress this check — it is unconditional. The engine forbids
 the change because historical data already recorded at the old granularity would
 otherwise become inconsistent with newer data.
 
@@ -163,7 +163,7 @@ but it also means the level can only be raised by editing the database as above.
 ## History cleanup
 
 By default history is never removed, so the `ACT_HI_*` tables only grow — fast
-at `history: full`. Camunda's history cleanup removes the history of finished
+at `history: full`. The engine's history cleanup removes the history of finished
 process instances once their time to live has passed. It is off until both of
 the following are configured:
 
@@ -175,8 +175,9 @@ historyCleanupBatchWindowEndTime: "05:00"
 ```
 
 - `historyTimeToLive` is the default for process definitions that do not set
-  `camunda:historyTimeToLive` themselves in their BPMN; a value in the BPMN
-  wins. Without any time to live an instance is never due for removal.
+  a `historyTimeToLive` attribute on the process in their BPMN; a value in
+  the BPMN wins. Without any time to live an instance is never due for
+  removal. A process definition without one is still deployed.
 - The batch window is when the cleanup job runs, daily, in the server's time
   zone. Without it the job is never scheduled. Quote the times so that they are
   always read as strings.
@@ -191,7 +192,7 @@ historyCleanupBatchWindowEndTime: "05:00"
   definition, for example) has no removal time and is never removed. There
   are few of them: one entry for each such operation by a signed-in user.
 
-Caveats, as Camunda documents them — not verified against this build:
+Caveats, as the engine's documentation gives them — not verified against this build:
 
 - The engine-wide default is applied to a process definition when it is
   deployed. Definitions deployed earlier keep having no time to live until
@@ -199,9 +200,29 @@ Caveats, as Camunda documents them — not verified against this build:
 - An instance's removal time is fixed when it ends. Instances that finished
   before a time to live applied to them are not picked up by the cleanup.
 
+## A database from an older version
+
+The engine works only on a database created by the process engine of this
+version. When a workspace's engine database was created by an older one, the
+engine does not start, and the log names the workspace and the schema
+versions:
+
+```
+The process engine database of the workspace <name> was created by an older
+process engine (schema <found>, this version needs <required> or later). The
+process engine is not started. Install this version anew: see Upgrading in
+the README.
+```
+
+The workspace itself opens: content can be read, changed and exported, while
+processes and tasks are unavailable in it. Move to this version by installing
+it anew, as the README describes under "Upgrading".
+
 ## Related code
 
 - `org.mintjams.rt.cms.internal.bpm.WorkspaceProcessEngineProviderConfiguration`
   — loads `bpm.yml` and builds the engine.
 - `org.mintjams.rt.cms.internal.bpm.WorkspaceProcessEngineProvider`
   — manages the engine lifecycle for a workspace.
+- `org.mintjams.rt.cms.internal.bpm.WorkspaceSchemaCheckPlugin`
+  — refuses a database created by an older process engine.

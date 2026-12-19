@@ -40,38 +40,38 @@ import java.util.Set;
 
 import javax.jcr.Node;
 
-import org.camunda.bpm.engine.AuthorizationException;
-import org.camunda.bpm.engine.OptimisticLockingException;
-import org.camunda.bpm.engine.impl.cfg.ProcessEngineConfigurationImpl;
-import org.camunda.bpm.engine.impl.persistence.entity.TaskEntity;
+import org.operaton.bpm.engine.AuthorizationException;
+import org.operaton.bpm.engine.OptimisticLockingException;
+import org.operaton.bpm.engine.impl.cfg.ProcessEngineConfigurationImpl;
+import org.operaton.bpm.engine.impl.persistence.entity.TaskEntity;
 import org.mintjams.rt.cms.internal.graphql.ConflictException;
-import org.camunda.bpm.engine.EntityTypes;
-import org.camunda.bpm.engine.ProcessEngine;
-import org.camunda.bpm.engine.history.HistoricActivityInstance;
-import org.camunda.bpm.engine.history.HistoricProcessInstance;
-import org.camunda.bpm.engine.history.HistoricProcessInstanceQuery;
-import org.camunda.bpm.engine.history.HistoricTaskInstance;
-import org.camunda.bpm.engine.history.UserOperationLogEntry;
-import org.camunda.bpm.engine.impl.history.event.HistoryEventTypes;
-import org.camunda.bpm.engine.history.HistoricVariableInstance;
-import org.camunda.bpm.engine.migration.MigrationInstruction;
-import org.camunda.bpm.engine.migration.MigrationInstructionsBuilder;
-import org.camunda.bpm.engine.migration.MigrationPlan;
-import org.camunda.bpm.engine.migration.MigrationPlanBuilder;
-import org.camunda.bpm.engine.repository.Deployment;
-import org.camunda.bpm.engine.repository.DeploymentBuilder;
-import org.camunda.bpm.engine.repository.ProcessDefinition;
-import org.camunda.bpm.engine.repository.ProcessDefinitionQuery;
-import org.camunda.bpm.engine.runtime.Incident;
-import org.camunda.bpm.engine.runtime.IncidentQuery;
-import org.camunda.bpm.engine.runtime.Job;
-import org.camunda.bpm.engine.runtime.ProcessInstance;
-import org.camunda.bpm.engine.task.Comment;
-import org.camunda.bpm.engine.task.IdentityLink;
-import org.camunda.bpm.engine.task.IdentityLinkType;
-import org.camunda.bpm.engine.task.Task;
-import org.camunda.bpm.engine.task.TaskQuery;
-import org.camunda.bpm.engine.variable.Variables;
+import org.operaton.bpm.engine.EntityTypes;
+import org.operaton.bpm.engine.ProcessEngine;
+import org.operaton.bpm.engine.history.HistoricActivityInstance;
+import org.operaton.bpm.engine.history.HistoricProcessInstance;
+import org.operaton.bpm.engine.history.HistoricProcessInstanceQuery;
+import org.operaton.bpm.engine.history.HistoricTaskInstance;
+import org.operaton.bpm.engine.history.UserOperationLogEntry;
+import org.operaton.bpm.engine.impl.history.event.HistoryEventTypes;
+import org.operaton.bpm.engine.history.HistoricVariableInstance;
+import org.operaton.bpm.engine.migration.MigrationInstruction;
+import org.operaton.bpm.engine.migration.MigrationInstructionsBuilder;
+import org.operaton.bpm.engine.migration.MigrationPlan;
+import org.operaton.bpm.engine.migration.MigrationPlanBuilder;
+import org.operaton.bpm.engine.repository.Deployment;
+import org.operaton.bpm.engine.repository.DeploymentBuilder;
+import org.operaton.bpm.engine.repository.ProcessDefinition;
+import org.operaton.bpm.engine.repository.ProcessDefinitionQuery;
+import org.operaton.bpm.engine.runtime.Incident;
+import org.operaton.bpm.engine.runtime.IncidentQuery;
+import org.operaton.bpm.engine.runtime.Job;
+import org.operaton.bpm.engine.runtime.ProcessInstance;
+import org.operaton.bpm.engine.task.Comment;
+import org.operaton.bpm.engine.task.IdentityLink;
+import org.operaton.bpm.engine.task.IdentityLinkType;
+import org.operaton.bpm.engine.task.Task;
+import org.operaton.bpm.engine.task.TaskQuery;
+import org.operaton.bpm.engine.variable.Variables;
 import org.mintjams.rt.cms.internal.CmsService;
 import org.mintjams.rt.cms.internal.bpm.record.ProcessRecords;
 import org.mintjams.rt.cms.internal.job.JobNodes;
@@ -85,17 +85,17 @@ import graphql.schema.DataFetchingEnvironment;
 import org.mintjams.rt.cms.internal.graphql.GraphQLExecutionContext;
 
 /**
- * Contributes the platform's built-in BPM (Camunda 7) GraphQL schema — the
+ * Contributes the platform's built-in BPM GraphQL schema — the
  * graphql-java migration target of the handmade {@code BpmQueryExecutor} /
  * {@code BpmMutationExecutor} — to the unified per-workspace
  * {@link org.mintjams.rt.cms.internal.graphql.engine.WorkspaceGraphQLEngineProvider}.
  *
  * <p>It is a side-by-side reimplementation: its SDL ({@code bpm-schema.graphqls})
  * {@code extend}s the core Query/Mutation roots, and its {@link DataFetcher}s
- * obtain the per-workspace Camunda {@code ProcessEngine} exactly as the handmade
+ * obtain the per-workspace {@code ProcessEngine} exactly as the handmade
  * executors do ({@code CmsService.getWorkspaceProcessEngineProvider(ws)
  * .getProcessEngine()}), running under the request's workspace from
- * {@link GraphQLExecutionContext}. Camunda objects are projected into the same
+ * {@link GraphQLExecutionContext}. Engine objects are projected into the same
  * flat maps the handmade engine produced (graphql-java then serves whatever the
  * client selects).
  *
@@ -812,7 +812,7 @@ public final class PlatformBpmWiringContributor implements WiringContributor {
 
 		// "Due today" / "due this week" boundaries are calendar days resolved
 		// in the caller's time zone (atStartOfDay is DST-safe) and converted to
-		// absolute instants, because Camunda compares dueDate as an instant.
+		// absolute instants, because the engine compares dueDate as an instant.
 		// The window matches the original semantics: [start of today, +1 day)
 		// for "today" and [start of today, +7 days) for "this week".
 		ZonedDateTime startOfToday = ZonedDateTime.now(zone).toLocalDate().atStartOfDay(zone);
@@ -989,11 +989,11 @@ public final class PlatformBpmWiringContributor implements WiringContributor {
 	}
 
 	/**
-	 * Runs a BPM mutation with the caller's identity propagated to the Camunda
-	 * engine, so Camunda attributes the work to the caller — process initiator
+	 * Runs a BPM mutation with the caller's identity propagated to the
+	 * engine, so the engine attributes the work to the caller — process initiator
 	 * ({@code startUserId}), task history, and comment authors. The thread-local
 	 * authentication is always cleared afterward so it never leaks to the next
-	 * pooled request. (These engines run with Camunda authorization disabled, so
+	 * pooled request. (These engines run with authorization disabled, so
 	 * this affects attribution only, not permission checks.)
 	 */
 	private static Object asCaller(DataFetchingEnvironment environment, BpmMutation mutation) throws Exception {
@@ -1002,7 +1002,7 @@ public final class PlatformBpmWiringContributor implements WiringContributor {
 		try {
 			engine.getIdentityService().setAuthenticatedUserId(userId);
 			return mutation.run(engine);
-		} catch (org.camunda.bpm.engine.BadUserRequestException ex) {
+		} catch (org.operaton.bpm.engine.BadUserRequestException ex) {
 			// A bad request rejected by the engine (e.g. resolving a failedJob
 			// incident, which only accepts custom incidents) is a client error, not
 			// a server fault. Rethrow as IllegalArgumentException so the platform
@@ -1029,7 +1029,7 @@ public final class PlatformBpmWiringContributor implements WiringContributor {
 		return (historic != null) ? mapHistoricInstance(engine, historic) : null;
 	}
 
-	/** Camunda runtime ProcessInstance → map (definitionKey + startTime resolved). */
+	/** Runtime ProcessInstance → map (definitionKey + startTime resolved). */
 	private static Map<String, Object> mapProcessInstance(ProcessEngine engine, ProcessInstance instance) {
 		Map<String, Object> m = new HashMap<>();
 		m.put("id", instance.getId());
@@ -1060,7 +1060,7 @@ public final class PlatformBpmWiringContributor implements WiringContributor {
 		return m;
 	}
 
-	/** Camunda HistoricProcessInstance → map (post-mutation re-read). */
+	/** HistoricProcessInstance → map (post-mutation re-read). */
 	private static Map<String, Object> mapHistoricInstance(ProcessEngine engine, HistoricProcessInstance inst) {
 		Map<String, Object> m = new HashMap<>();
 		m.put("id", inst.getId());
@@ -1078,9 +1078,9 @@ public final class PlatformBpmWiringContributor implements WiringContributor {
 	}
 
 	/**
-	 * Builds a Camunda variable map from ProcessVariableInput list (typed values).
+	 * Builds an engine variable map from ProcessVariableInput list (typed values).
 	 * {@code valueInfo: {transient: true}} makes a transient variable, as in
-	 * Camunda's REST API: the process sees it until it next waits, and it is
+	 * the engine's REST API: the process sees it until it next waits, and it is
 	 * never stored nor kept in the history.
 	 */
 	private static Map<String, Object> toVariableMap(List<Map<String, Object>> variableInputs) {
@@ -1101,7 +1101,7 @@ public final class PlatformBpmWiringContributor implements WiringContributor {
 		return vars;
 	}
 
-	/** Coerces a value to a Camunda TypedValue per the declared type (mirrors convertVariableValue). */
+	/** Coerces a value to an engine TypedValue per the declared type (mirrors convertVariableValue). */
 	private static Object convertVariableValue(Object value, String type, boolean isTransient) {
 		String str = (value != null) ? value.toString() : null;
 		if (type == null) {
@@ -1582,10 +1582,10 @@ public final class PlatformBpmWiringContributor implements WiringContributor {
 
 	/**
 	 * Queues a process-instance migration as a CMS JobManager job (its worker
-	 * drives Camunda's batch and republishes progress via {@code jobProgress}).
+	 * drives the engine's batch and republishes progress via {@code jobProgress}).
 	 * Returns the CMS job id immediately; the plan is built once up-front so
 	 * obvious mis-configuration is reported synchronously. {@code abortable=false}
-	 * because Camunda 7 batches cannot be safely cancelled mid-flight.
+	 * because engine batches cannot be safely cancelled mid-flight.
 	 */
 	@SuppressWarnings("unchecked")
 	private static Object migrateProcessInstance(DataFetchingEnvironment environment) throws Exception {
@@ -2098,7 +2098,7 @@ public final class PlatformBpmWiringContributor implements WiringContributor {
 		m.put("formKey", task.getFormKey());
 
 		// Embed the parent process instance so `task { processInstance { businessKey } }`
-		// resolves (Camunda's Task does not expose businessKey directly).
+		// resolves (the engine's Task does not expose businessKey directly).
 		Map<String, Object> piMap = (instanceMap != null && task.getProcessInstanceId() != null)
 				? instanceMap.get(task.getProcessInstanceId())
 				: null;

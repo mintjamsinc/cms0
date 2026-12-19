@@ -22,8 +22,8 @@
 
 package org.mintjams.rt.cms.internal.bpm;
 
-import org.camunda.bpm.engine.impl.interceptor.Session;
-import org.camunda.bpm.engine.impl.interceptor.SessionFactory;
+import org.operaton.bpm.engine.impl.interceptor.Session;
+import org.operaton.bpm.engine.impl.interceptor.SessionFactory;
 
 public class CmsIdentityProviderFactory implements SessionFactory {
 

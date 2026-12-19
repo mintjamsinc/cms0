@@ -22,9 +22,9 @@
 
 package org.mintjams.rt.cms.internal.bpm;
 
-import org.camunda.bpm.engine.impl.history.HistoryLevelAudit;
-import org.camunda.bpm.engine.impl.history.event.HistoryEventType;
-import org.camunda.bpm.engine.impl.history.event.HistoryEventTypes;
+import org.operaton.bpm.engine.impl.history.HistoryLevelAudit;
+import org.operaton.bpm.engine.impl.history.event.HistoryEventType;
+import org.operaton.bpm.engine.impl.history.event.HistoryEventTypes;
 
 /**
  * The history level {@code audit} of a workspace: what the engine's own

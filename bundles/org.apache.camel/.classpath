@@ -2,60 +2,60 @@
 <classpath>
 	<classpathentry exported="true" kind="lib" path="lib/accessors-smart-2.6.0.jar"/>
 	<classpathentry exported="true" kind="lib" path="lib/asm-9.7.1.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/camel-api-4.18.1.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/camel-base-4.18.1.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/camel-base-engine-4.18.1.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/camel-bean-4.18.1.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/camel-browse-4.18.1.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/camel-cluster-4.18.1.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/camel-controlbus-4.18.1.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/camel-core-engine-4.18.1.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/camel-core-languages-4.18.1.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/camel-core-model-4.18.1.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/camel-core-processor-4.18.1.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/camel-core-reifier-4.18.1.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/camel-dataformat-4.18.1.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/camel-dataset-4.18.1.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/camel-direct-4.18.1.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/camel-dsl-support-4.18.1.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/camel-file-4.18.1.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/camel-health-4.18.1.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/camel-java-joor-dsl-4.18.1.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/camel-joor-4.18.1.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/camel-jsonpath-4.18.1.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/camel-language-4.18.1.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/camel-log-4.18.1.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/camel-management-4.18.1.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/camel-management-api-4.18.1.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/camel-mock-4.18.1.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/camel-ref-4.18.1.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/camel-rest-4.18.1.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/camel-saga-4.18.1.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/camel-scheduler-4.18.1.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/camel-seda-4.18.1.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/camel-stub-4.18.1.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/camel-support-4.18.1.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/camel-timer-4.18.1.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/camel-util-4.18.1.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/camel-util-json-4.18.1.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/camel-validator-4.18.1.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/camel-xml-io-4.18.1.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/camel-xml-io-dsl-4.18.1.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/camel-xml-io-util-4.18.1.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/camel-xml-jaxp-4.18.1.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/camel-xml-jaxp-util-4.18.1.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/camel-xpath-4.18.1.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/camel-xslt-4.18.1.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/camel-yaml-dsl-4.18.1.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/camel-yaml-dsl-common-4.18.1.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/camel-yaml-dsl-deserializers-4.18.1.jar"/>
+	<classpathentry exported="true" kind="lib" path="lib/camel-api-4.22.3.jar"/>
+	<classpathentry exported="true" kind="lib" path="lib/camel-base-4.22.3.jar"/>
+	<classpathentry exported="true" kind="lib" path="lib/camel-base-engine-4.22.3.jar"/>
+	<classpathentry exported="true" kind="lib" path="lib/camel-bean-4.22.3.jar"/>
+	<classpathentry exported="true" kind="lib" path="lib/camel-browse-4.22.3.jar"/>
+	<classpathentry exported="true" kind="lib" path="lib/camel-cluster-4.22.3.jar"/>
+	<classpathentry exported="true" kind="lib" path="lib/camel-controlbus-4.22.3.jar"/>
+	<classpathentry exported="true" kind="lib" path="lib/camel-core-engine-4.22.3.jar"/>
+	<classpathentry exported="true" kind="lib" path="lib/camel-core-languages-4.22.3.jar"/>
+	<classpathentry exported="true" kind="lib" path="lib/camel-core-model-4.22.3.jar"/>
+	<classpathentry exported="true" kind="lib" path="lib/camel-core-processor-4.22.3.jar"/>
+	<classpathentry exported="true" kind="lib" path="lib/camel-core-reifier-4.22.3.jar"/>
+	<classpathentry exported="true" kind="lib" path="lib/camel-dataformat-4.22.3.jar"/>
+	<classpathentry exported="true" kind="lib" path="lib/camel-dataset-4.22.3.jar"/>
+	<classpathentry exported="true" kind="lib" path="lib/camel-direct-4.22.3.jar"/>
+	<classpathentry exported="true" kind="lib" path="lib/camel-dsl-support-4.22.3.jar"/>
+	<classpathentry exported="true" kind="lib" path="lib/camel-file-4.22.3.jar"/>
+	<classpathentry exported="true" kind="lib" path="lib/camel-health-4.22.3.jar"/>
+	<classpathentry exported="true" kind="lib" path="lib/camel-java-joor-dsl-4.22.3.jar"/>
+	<classpathentry exported="true" kind="lib" path="lib/camel-joor-4.22.3.jar"/>
+	<classpathentry exported="true" kind="lib" path="lib/camel-jsonpath-4.22.3.jar"/>
+	<classpathentry exported="true" kind="lib" path="lib/camel-language-4.22.3.jar"/>
+	<classpathentry exported="true" kind="lib" path="lib/camel-log-4.22.3.jar"/>
+	<classpathentry exported="true" kind="lib" path="lib/camel-management-4.22.3.jar"/>
+	<classpathentry exported="true" kind="lib" path="lib/camel-management-api-4.22.3.jar"/>
+	<classpathentry exported="true" kind="lib" path="lib/camel-mock-4.22.3.jar"/>
+	<classpathentry exported="true" kind="lib" path="lib/camel-ref-4.22.3.jar"/>
+	<classpathentry exported="true" kind="lib" path="lib/camel-rest-4.22.3.jar"/>
+	<classpathentry exported="true" kind="lib" path="lib/camel-saga-4.22.3.jar"/>
+	<classpathentry exported="true" kind="lib" path="lib/camel-scheduler-4.22.3.jar"/>
+	<classpathentry exported="true" kind="lib" path="lib/camel-seda-4.22.3.jar"/>
+	<classpathentry exported="true" kind="lib" path="lib/camel-stub-4.22.3.jar"/>
+	<classpathentry exported="true" kind="lib" path="lib/camel-support-4.22.3.jar"/>
+	<classpathentry exported="true" kind="lib" path="lib/camel-timer-4.22.3.jar"/>
+	<classpathentry exported="true" kind="lib" path="lib/camel-util-4.22.3.jar"/>
+	<classpathentry exported="true" kind="lib" path="lib/camel-util-json-4.22.3.jar"/>
+	<classpathentry exported="true" kind="lib" path="lib/camel-validator-4.22.3.jar"/>
+	<classpathentry exported="true" kind="lib" path="lib/camel-xml-io-4.22.3.jar"/>
+	<classpathentry exported="true" kind="lib" path="lib/camel-xml-io-dsl-4.22.3.jar"/>
+	<classpathentry exported="true" kind="lib" path="lib/camel-xml-io-util-4.22.3.jar"/>
+	<classpathentry exported="true" kind="lib" path="lib/camel-xml-jaxp-4.22.3.jar"/>
+	<classpathentry exported="true" kind="lib" path="lib/camel-xml-jaxp-util-4.22.3.jar"/>
+	<classpathentry exported="true" kind="lib" path="lib/camel-xpath-4.22.3.jar"/>
+	<classpathentry exported="true" kind="lib" path="lib/camel-xslt-4.22.3.jar"/>
+	<classpathentry exported="true" kind="lib" path="lib/camel-yaml-dsl-4.22.3.jar"/>
+	<classpathentry exported="true" kind="lib" path="lib/camel-yaml-dsl-common-4.22.3.jar"/>
+	<classpathentry exported="true" kind="lib" path="lib/camel-yaml-dsl-deserializers-4.22.3.jar"/>
 	<classpathentry exported="true" kind="lib" path="lib/jackson-annotations-2.22.jar"/>
 	<classpathentry exported="true" kind="lib" path="lib/jackson-core-2.22.3.jar"/>
 	<classpathentry exported="true" kind="lib" path="lib/jackson-databind-2.22.3.jar"/>
 	<classpathentry exported="true" kind="lib" path="lib/jakarta.activation-api-2.1.4.jar"/>
 	<classpathentry exported="true" kind="lib" path="lib/jakarta.xml.bind-api-4.0.5.jar"/>
 	<classpathentry exported="true" kind="lib" path="lib/joor-0.9.15.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/json-path-2.10.0.jar"/>
+	<classpathentry exported="true" kind="lib" path="lib/json-path-3.0.0.jar"/>
 	<classpathentry exported="true" kind="lib" path="lib/json-smart-2.6.0.jar"/>
 	<classpathentry exported="true" kind="lib" path="lib/snakeyaml-engine-3.0.1.jar"/>
 	<classpathentry kind="con" path="org.eclipse.jdt.launching.JRE_CONTAINER/org.eclipse.jdt.internal.debug.ui.launcher.StandardVMType/JavaSE-17"/>

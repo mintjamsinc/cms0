@@ -125,7 +125,7 @@ is turned off for it.
 | Workspaces | the workspace list and its lifecycle mutations (`documents/workspaces.md`) |
 | IdP | users, groups, roles, `me`, profile and preferences |
 | Security | TOTP, backup codes, passkeys |
-| EIP | routes, contexts, exchange history (`documents/eip-*.md`) |
+| EIP | routes, the engine per deployed source file (`integrationSources`), exchange history (`documents/eip-*.md`) |
 | MCP | the caller's MCP connection, `mcpToolDeployments` (`documents/mcp-server.md`) |
 | GraphQL | `graphqlSchemaDeployment`: how the workspace's application schema last deployed (below) |
 | Files | `documentText`, `fileDiff`, `grepFiles`, `findFiles`, `editFile` |
@@ -134,6 +134,12 @@ is turned off for it.
 The core schema defines the root types `Query`, `Mutation` and
 `Subscription` and the scalars `Long`, `DateTime` (ISO-8601, UTC), `Base64`
 and `JSON`. The other areas `extend` them.
+
+No name of the platform schema names the engines behind it. In 0.15.0 the
+EIP query `camelContext` became `integrationSources`, and its types
+`CamelContextInfo` and `CamelContextRoute` became `IntegrationSource` and
+`IntegrationSourceRoute`; the fields are unchanged and the old names are
+gone.
 
 ### The application part
 

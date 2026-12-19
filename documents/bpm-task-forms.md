@@ -1,6 +1,6 @@
 # BPM Task Forms — the `TasksFormHost` bridge
 
-A task form (`camunda:formKey`) is user-authored HTML stored in the CMS. The
+A task form (`operaton:formKey`) is user-authored HTML stored in the CMS. The
 Tasks app loads it into a **same-origin, non-sandboxed** iframe and publishes a
 bridge object the form calls directly:
 
@@ -11,7 +11,7 @@ const host = window.parent.TasksFormHost;
 There is no postMessage RPC and no serialization boundary: the bridge hands the
 form the live GraphQL client and the BPM / CMS / IdP service facades the Tasks
 app already built, running as the signed-in user. Server-side authorization
-(Camunda + JCR ACLs) is the only thing gating what a form can do — the method
+(process engine + JCR ACLs) is the only thing gating what a form can do — the method
 list is convenience, not a security boundary. **Deploying a form is as
 privileged as deploying an app**; the JCR write ACL on the form node is the
 trust boundary.
@@ -71,7 +71,7 @@ The Tasks app shows both above the form, so a form need not repeat them.
 
 What a person writes at a task - the comment given with a decision, a note
 for whoever takes the task over - is kept as a **comment** of the task
-(Camunda `TaskService.createComment`), written by that person with the time,
+(the engine's `TaskService.createComment`), written by that person with the time,
 never as a process variable. The Tasks app's history shows each comment at
 the step and among the operations of the person who wrote it.
 

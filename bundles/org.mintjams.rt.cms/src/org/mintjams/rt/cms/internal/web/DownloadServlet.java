@@ -40,10 +40,10 @@ import javax.jcr.nodetype.NodeType;
 import org.apache.tika.Tika;
 import org.apache.tika.mime.MimeTypeException;
 import org.apache.tika.mime.MimeTypes;
-import javax.servlet.Servlet;
-import javax.servlet.ServletException;
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.Servlet;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 
 import org.apache.commons.lang3.StringUtils;
 import org.mintjams.jcr.util.JCRs;
@@ -52,7 +52,7 @@ import org.mintjams.rt.cms.internal.CmsService;
 import org.mintjams.tools.io.IOs;
 import org.mintjams.tools.lang.Strings;
 import org.osgi.service.component.annotations.Component;
-import org.osgi.service.http.whiteboard.HttpWhiteboardConstants;
+import org.osgi.service.servlet.whiteboard.HttpWhiteboardConstants;
 
 /**
  * Servlet for GraphQL API Endpoint: /bin/download.cgi/{workspace}

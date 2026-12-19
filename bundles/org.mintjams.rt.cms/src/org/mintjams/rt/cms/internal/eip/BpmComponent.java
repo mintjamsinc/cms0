@@ -48,43 +48,43 @@ import org.apache.camel.support.DefaultComponent;
 import org.apache.camel.support.DefaultEndpoint;
 import org.apache.camel.support.DefaultProducer;
 import org.apache.camel.support.ScheduledPollConsumer;
-import org.camunda.bpm.dmn.engine.DmnDecisionResult;
-import org.camunda.bpm.engine.DecisionService;
-import org.camunda.bpm.engine.ExternalTaskService;
-import org.camunda.bpm.engine.HistoryService;
-import org.camunda.bpm.engine.IdentityService;
-import org.camunda.bpm.engine.ManagementService;
-import org.camunda.bpm.engine.ProcessEngine;
-import org.camunda.bpm.engine.RepositoryService;
-import org.camunda.bpm.engine.RuntimeService;
-import org.camunda.bpm.engine.TaskService;
-import org.camunda.bpm.engine.dmn.DecisionsEvaluationBuilder;
-import org.camunda.bpm.engine.externaltask.ExternalTaskQueryBuilder;
-import org.camunda.bpm.engine.externaltask.ExternalTaskQueryTopicBuilder;
-import org.camunda.bpm.engine.externaltask.LockedExternalTask;
-import org.camunda.bpm.engine.history.HistoricProcessInstance;
-import org.camunda.bpm.engine.history.HistoricProcessInstanceQuery;
-import org.camunda.bpm.engine.history.HistoricVariableInstance;
-import org.camunda.bpm.engine.history.HistoricVariableInstanceQuery;
-import org.camunda.bpm.engine.impl.identity.Authentication;
-import org.camunda.bpm.engine.repository.Deployment;
-import org.camunda.bpm.engine.repository.DeploymentBuilder;
-import org.camunda.bpm.engine.repository.ProcessDefinition;
-import org.camunda.bpm.engine.repository.ProcessDefinitionQuery;
-import org.camunda.bpm.engine.runtime.Execution;
-import org.camunda.bpm.engine.runtime.ExecutionQuery;
-import org.camunda.bpm.engine.runtime.Incident;
-import org.camunda.bpm.engine.runtime.IncidentQuery;
-import org.camunda.bpm.engine.runtime.Job;
-import org.camunda.bpm.engine.runtime.JobQuery;
-import org.camunda.bpm.engine.runtime.ProcessInstance;
-import org.camunda.bpm.engine.runtime.ProcessInstanceModificationBuilder;
-import org.camunda.bpm.engine.runtime.ProcessInstanceModificationInstantiationBuilder;
-import org.camunda.bpm.engine.query.Query;
-import org.camunda.bpm.engine.runtime.ProcessInstanceQuery;
-import org.camunda.bpm.engine.runtime.SignalEventReceivedBuilder;
-import org.camunda.bpm.engine.task.Task;
-import org.camunda.bpm.engine.task.TaskQuery;
+import org.operaton.bpm.dmn.engine.DmnDecisionResult;
+import org.operaton.bpm.engine.DecisionService;
+import org.operaton.bpm.engine.ExternalTaskService;
+import org.operaton.bpm.engine.HistoryService;
+import org.operaton.bpm.engine.IdentityService;
+import org.operaton.bpm.engine.ManagementService;
+import org.operaton.bpm.engine.ProcessEngine;
+import org.operaton.bpm.engine.RepositoryService;
+import org.operaton.bpm.engine.RuntimeService;
+import org.operaton.bpm.engine.TaskService;
+import org.operaton.bpm.engine.dmn.DecisionsEvaluationBuilder;
+import org.operaton.bpm.engine.externaltask.ExternalTaskQueryBuilder;
+import org.operaton.bpm.engine.externaltask.ExternalTaskQueryTopicBuilder;
+import org.operaton.bpm.engine.externaltask.LockedExternalTask;
+import org.operaton.bpm.engine.history.HistoricProcessInstance;
+import org.operaton.bpm.engine.history.HistoricProcessInstanceQuery;
+import org.operaton.bpm.engine.history.HistoricVariableInstance;
+import org.operaton.bpm.engine.history.HistoricVariableInstanceQuery;
+import org.operaton.bpm.engine.impl.identity.Authentication;
+import org.operaton.bpm.engine.repository.Deployment;
+import org.operaton.bpm.engine.repository.DeploymentBuilder;
+import org.operaton.bpm.engine.repository.ProcessDefinition;
+import org.operaton.bpm.engine.repository.ProcessDefinitionQuery;
+import org.operaton.bpm.engine.runtime.Execution;
+import org.operaton.bpm.engine.runtime.ExecutionQuery;
+import org.operaton.bpm.engine.runtime.Incident;
+import org.operaton.bpm.engine.runtime.IncidentQuery;
+import org.operaton.bpm.engine.runtime.Job;
+import org.operaton.bpm.engine.runtime.JobQuery;
+import org.operaton.bpm.engine.runtime.ProcessInstance;
+import org.operaton.bpm.engine.runtime.ProcessInstanceModificationBuilder;
+import org.operaton.bpm.engine.runtime.ProcessInstanceModificationInstantiationBuilder;
+import org.operaton.bpm.engine.query.Query;
+import org.operaton.bpm.engine.runtime.ProcessInstanceQuery;
+import org.operaton.bpm.engine.runtime.SignalEventReceivedBuilder;
+import org.operaton.bpm.engine.task.Task;
+import org.operaton.bpm.engine.task.TaskQuery;
 import org.mintjams.rt.cms.internal.CmsService;
 import org.mintjams.tools.lang.Strings;
 
@@ -122,7 +122,7 @@ public class BpmComponent extends DefaultComponent {
 
 		@Override
 		public Consumer createConsumer(Processor processor) throws Exception {
-			// Only the external task topic subscription supports consuming (driving a route from Camunda).
+			// Only the external task topic subscription supports consuming (driving a route from the process engine).
 			if ("externalTask".equals(fOperation)) {
 				ExternalTaskConsumer consumer = new ExternalTaskConsumer(processor);
 				consumer.setDelay(longParameter("delay", 5000L));
@@ -202,7 +202,7 @@ public class BpmComponent extends DefaultComponent {
 		}
 
 		/**
-		 * Resolve the Camunda {@link ExternalTaskService} for this component's workspace.
+		 * Resolve the {@link ExternalTaskService} for this component's workspace.
 		 */
 		private ExternalTaskService externalTaskService() {
 			return CmsService.getWorkspaceProcessEngineProvider(fWorkspaceName).getProcessEngine().getExternalTaskService();
@@ -2021,7 +2021,7 @@ public class BpmComponent extends DefaultComponent {
 				}
 
 				String processInstanceId = (String) pc.getParameter("processInstanceId");
-				org.camunda.bpm.engine.task.Comment comment = taskService.createComment(taskId, processInstanceId, message);
+				org.operaton.bpm.engine.task.Comment comment = taskService.createComment(taskId, processInstanceId, message);
 				if (comment != null) {
 					pc.setHeader("commentId", comment.getId());
 				}
@@ -2076,7 +2076,7 @@ public class BpmComponent extends DefaultComponent {
 					throw new IllegalStateException("Only one of 'content' or 'url' may be provided for an attachment");
 				}
 
-				org.camunda.bpm.engine.task.Attachment attachment;
+				org.operaton.bpm.engine.task.Attachment attachment;
 				if (!Strings.isEmpty(content)) {
 					// Binary content: resolve the source reference and convert it to an InputStream.
 					Object source = pc.resolveSource(content);
@@ -2361,7 +2361,7 @@ public class BpmComponent extends DefaultComponent {
 
 		/**
 		 * Producer for querying incidents, for example to drive monitoring or notification routes (Group F, F3).
-		 * Incidents represent failures Camunda could not handle automatically (failed jobs/external tasks,
+		 * Incidents represent failures the engine could not handle automatically (failed jobs/external tasks,
 		 * etc.), so polling them on a timer is a natural way to raise alerts.
 		 *
 		 * Supported filter parameters (all optional; combined with AND semantics):
@@ -3270,7 +3270,7 @@ public class BpmComponent extends DefaultComponent {
 		}
 
 		/**
-		 * Resolve the Camunda {@link TaskService} for this component's workspace.
+		 * Resolve the {@link TaskService} for this component's workspace.
 		 */
 		private TaskService taskService() {
 			return CmsService.getWorkspaceProcessEngineProvider(fWorkspaceName).getProcessEngine().getTaskService();
@@ -3291,11 +3291,11 @@ public class BpmComponent extends DefaultComponent {
 		 * Exchange property set by the external-task producers (complete / fail / bpmnError) to mark that the
 		 * task has already been finalised, so the consumer's auto-complete does not act on it a second time.
 		 */
-		private static final String EXTERNAL_TASK_HANDLED = "CamundaExternalTaskHandled";
+		private static final String EXTERNAL_TASK_HANDLED = "BpmExternalTaskHandled";
 
 		/**
-		 * Consumer (from) that subscribes to one or more Camunda external-task topics and drives a Camel
-		 * route for each fetched-and-locked task. This makes BpmComponent a bidirectional bridge: a Camunda
+		 * Consumer (from) that subscribes to one or more external-task topics and drives a Camel
+		 * route for each fetched-and-locked task. This makes BpmComponent a bidirectional bridge: a BPMN
 		 * service task implemented as an external task hands control to a Camel route, which can call out to
 		 * external systems and then report the result back to the process.
 		 *

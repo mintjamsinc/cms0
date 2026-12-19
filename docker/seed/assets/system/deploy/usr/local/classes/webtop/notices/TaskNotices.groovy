@@ -4,7 +4,7 @@ package webtop.notices;
  * Tells a user, at the desktop, that a task was assigned to them: a notice
  * in the notification center (Notices), kept for as long as the task is
  * theirs. The process engine's task events arrive on EventAdmin
- * (org/camunda/bpm/engine/task/Task/<ACTION>, bpm-eventadmin.md), on the
+ * (org/mintjams/bpm/Task/<ACTION>, bpm-eventadmin.md), on the
  * node that committed the change only; the route
  * etc/eip/routes/webtop/notices.xml hands each to {@link #taskEvent}.
  *

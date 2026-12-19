@@ -11,9 +11,9 @@ license under which it is redistributed. Versions are pinned from the
 Bundle-Version / Implementation-Version manifest headers of the JARs
 themselves.
 
-Five bundles in this image — `graphql-java_22.3.0.jar`,
-`org.apache.camel_4.18.1.jar`, `org.apache.groovy_4.0.25.jar`,
-`org.apache.tika_3.3.3.jar`, and `org.camunda.bpm_7.17.0.jar` — are MintJams-repackaged OSGi wrappers
+Five bundles in this image — `graphql-java_26.2.0.jar`,
+`org.apache.camel_4.22.3.jar`, `org.apache.groovy_6.0.1.jar`,
+`org.apache.tika_4.3.0.jar`, and `org.operaton.bpm_2.2.3.jar` — are MintJams-repackaged OSGi wrappers
 that embed the upstream JARs as nested `lib/*.jar` entries. The full
 inventory of the JARs they embed is recorded in
 [`../bundles/THIRD_PARTY_LICENSES.md`](../bundles/THIRD_PARTY_LICENSES.md)
@@ -39,23 +39,21 @@ are also available from the upstream project links below.
 
 | JAR | Component | License |
 | --- | --- | --- |
-| `bin/felix.jar` | Apache Felix Framework 7.0.5 (`org.apache.felix.main`) | Apache License 2.0 |
+| `bin/felix.jar` | Apache Felix Framework 8.1.0 (`org.apache.felix.main`) | Apache License 2.0 |
 | `bundle/org.apache.felix.bundlerepository-2.0.10.jar` | Apache Felix Bundle Repository (OBR) | Apache License 2.0 |
-| `bundle/org.apache.felix.configadmin-1.9.26.jar` | Apache Felix Configuration Admin Service | Apache License 2.0 |
+| `bundle/org.apache.felix.configadmin-1.10.0.jar` | Apache Felix Configuration Admin Service | Apache License 2.0 |
 | `bundle/org.apache.felix.converter-1.0.12.jar` | Apache Felix Converter | Apache License 2.0 |
 | `bundle/org.apache.felix.coordinator-1.0.2.jar` | Apache Felix Coordinator Service | Apache License 2.0 |
 | `bundle/org.apache.felix.eventadmin-1.6.4.jar` | Apache Felix Event Admin Service | Apache License 2.0 |
-| `bundle/org.apache.felix.http.base-5.1.10.jar` | Apache Felix HTTP Service - Base | Apache License 2.0 |
-| `bundle/org.apache.felix.http.jetty_5.2.6.jar` | Apache Felix HTTP Service - Jetty (embeds [Eclipse Jetty](https://eclipse.dev/jetty/) 11.0.26; patched for session store injection, see `bundles/org.apache.felix.http.jetty/README.md`) | Apache License 2.0 (Felix); embedded Jetty under Apache License 2.0 / Eclipse Public License 2.0 |
-| `bundle/org.apache.felix.http.servlet-api-3.0.0.jar` | Apache Felix HTTP Servlet API | Apache License 2.0 |
+| `bundle/org.apache.felix.http.jetty12_2.0.12.jar` | Apache Felix HTTP Service - Jetty 12 (embeds [Eclipse Jetty](https://eclipse.dev/jetty/) 12.1.16 with its WebSocket support, used by the local-service proxy (`/bin/proxy.cgi`); patched for session store injection, see `bundles/org.apache.felix.http.jetty12/README.md`) | Apache License 2.0 (Felix); embedded Jetty under Apache License 2.0 / Eclipse Public License 2.0 |
+| `bundle/org.apache.felix.http.servlet-api-6.1.0.jar` | Apache Felix HTTP Servlet API | Apache License 2.0 |
 | `bundle/org.apache.felix.http.sslfilter-proto-1.2.6.jar` | Apache Felix HTTP SSL Filter (X-Forwarded-Proto) | Apache License 2.0 |
 | `bundle/org.apache.felix.http.webconsoleplugin-1.2.2.jar` | Apache Felix HTTP Web Console Plugin | Apache License 2.0 |
-| `bundle/org.apache.felix.http.whiteboard-4.0.0.jar` | Apache Felix HTTP Whiteboard | Apache License 2.0 |
 | `bundle/org.apache.felix.inventory-2.0.0.jar` | Apache Felix Inventory | Apache License 2.0 |
 | `bundle/org.apache.felix.metatype-1.2.4.jar` | Apache Felix Metatype Service | Apache License 2.0 |
-| `bundle/org.apache.felix.scr-2.2.0.jar` | Apache Felix Declarative Services (SCR) | Apache License 2.0 |
+| `bundle/org.apache.felix.scr-2.3.0.jar` | Apache Felix Declarative Services (SCR) | Apache License 2.0 |
 | `bundle/org.apache.felix.utils-1.11.0.jar` | Apache Felix Utils | Apache License 2.0 |
-| `bundle/org.apache.felix.webconsole_5.0.18.jar` | Apache Felix Web Console | Apache License 2.0 |
+| `bundle/org.apache.felix.webconsole_5.1.0.jar` | Apache Felix Web Console | Apache License 2.0 |
 | `bundle/org.apache.felix.webconsole.plugins.ds-2.3.0.jar` | Apache Felix Web Console - DS Plugin | Apache License 2.0 |
 | `bundle/org.apache.felix.webconsole.plugins.event-1.2.0.jar` | Apache Felix Web Console - Event Plugin | Apache License 2.0 |
 | `bundle/org.apache.felix.webconsole.plugins.memoryusage-1.1.0.jar` | Apache Felix Web Console - Memory Usage Plugin | Apache License 2.0 |
@@ -127,7 +125,6 @@ are also available from the upstream project links below.
 | `bundle/commons-cli-1.9.0.jar` | [Apache Commons CLI](https://commons.apache.org/proper/commons-cli/) 1.9.0 | Apache License 2.0 |
 | `bundle/commons-codec-1.18.0.jar` | [Apache Commons Codec](https://commons.apache.org/proper/commons-codec/) 1.18.0 | Apache License 2.0 |
 | `bundle/commons-compress-1.27.1.jar` | [Apache Commons Compress](https://commons.apache.org/proper/commons-compress/) 1.27.1 | Apache License 2.0 |
-| `bundle/commons-fileupload-1.6.0.jar` | [Apache Commons FileUpload](https://commons.apache.org/proper/commons-fileupload/) 1.6.0 | Apache License 2.0 |
 | `bundle/commons-io-2.19.0.jar` | [Apache Commons IO](https://commons.apache.org/proper/commons-io/) 2.19.0 | Apache License 2.0 |
 | `bundle/commons-jexl3-3.5.0.jar` | [Apache Commons JEXL](https://commons.apache.org/proper/commons-jexl/) 3.5.0 | Apache License 2.0 |
 | `bundle/commons-lang3-3.20.0.jar` | [Apache Commons Lang](https://commons.apache.org/proper/commons-lang/) 3.20.0 | Apache License 2.0 |
@@ -178,8 +175,6 @@ section below.
 | `bundle/javax.mail-1.6.2.jar` | [JavaMail](https://javaee.github.io/javamail/) 1.6.2 | CDDL-1.1 / GPL-2.0-with-Classpath-Exception (dual) |
 | `bundle/jline-3.30.17.jar` | [JLine 3](https://github.com/jline/jline3) 3.30.17 | BSD 3-Clause |
 | `bundle/snakeyaml-engine-2.3.jar` | [SnakeYAML Engine](https://bitbucket.org/snakeyaml/snakeyaml-engine) 2.3 | Apache License 2.0 |
-| `bundle/websocket-core-common-11.0.26.jar` | [Eclipse Jetty](https://eclipse.dev/jetty/) 11.0.26 WebSocket core (common) | Apache License 2.0 / Eclipse Public License 2.0 |
-| `bundle/websocket-core-server-11.0.26.jar` | [Eclipse Jetty](https://eclipse.dev/jetty/) 11.0.26 WebSocket core (server); used by the local-service proxy (`/bin/proxy.cgi`) | Apache License 2.0 / Eclipse Public License 2.0 |
 
 ---
 
@@ -193,11 +188,11 @@ only the wrapper artifact is shown here.
 
 | JAR | Upstream Project (Embedded) | Primary License |
 | --- | --- | --- |
-| `bundle/graphql-java_22.3.0.jar` | [graphql-java](https://www.graphql-java.com/) 22.3, with java-dataloader and Reactive Streams | MIT License |
-| `bundle/org.apache.camel_4.18.1.jar` | [Apache Camel](https://camel.apache.org/) 4.18.1 | Apache License 2.0 |
-| `bundle/org.apache.groovy_4.0.25.jar` | [Apache Groovy](https://groovy.apache.org/) 4.0.25 | Apache License 2.0 |
-| `bundle/org.apache.tika_3.3.3.jar` | [Apache Tika](https://tika.apache.org/) 3.3.3 | Apache License 2.0 |
-| `bundle/org.camunda.bpm_7.17.0.jar` | [Camunda Platform 7](https://camunda.com/products/camunda-platform-7/) 7.17.0 Community Edition | Apache License 2.0 |
+| `bundle/graphql-java_26.2.0.jar` | [graphql-java](https://www.graphql-java.com/) 26.2, with java-dataloader, JSpecify and Reactive Streams | MIT License |
+| `bundle/org.apache.camel_4.22.3.jar` | [Apache Camel](https://camel.apache.org/) 4.22.3 | Apache License 2.0 |
+| `bundle/org.apache.groovy_6.0.1.jar` | [Apache Groovy](https://groovy.apache.org/) 6.0.1 | Apache License 2.0 |
+| `bundle/org.apache.tika_4.3.0.jar` | [Apache Tika](https://tika.apache.org/) 4.3.0 | Apache License 2.0 |
+| `bundle/org.operaton.bpm_2.2.3.jar` | [Operaton](https://operaton.org/) 2.2.3, with the FEEL Scala engine, MyBatis, Jackson and the Scala library | Apache License 2.0 |
 
 ---
 

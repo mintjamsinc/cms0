@@ -14,13 +14,13 @@
 #
 # Coverage:
 #   Reads: routes (Relay cursor connection), route (single) — EIP-1a;
-#     camelContext (deployed contexts grouped per source file) — EIP-1b;
+#     integrationSources (the engine per deployed source file) — EIP-1b;
 #     historyExchanges + historyExchange (exchange history) — EIP-1c;
 #     routeStats (banded exchange-count time series) — EIP-1d.
 #   Mutations: startRoute / stopRoute / suspendRoute / resumeRoute — EIP-2.
 #   (cluster is served by the core platform contributor, not here.)
 #
-# camelContext reconciliation vs documents/GRAPHQL_SCHEMA.graphql + Webtop (both
+# integrationSources reconciliation vs documents/GRAPHQL_SCHEMA.graphql + Webtop (both
 # stale here):
 #   - The handmade camelContext returns a LIST, one entry per deployed
 #     integration source file (name/state/sourceFile + that file's routes),
@@ -55,8 +55,8 @@ extend type Query {
   """Deployed routes (Relay cursor connection) with status/group/search filters."""
   routes(first: Int, after: String, last: Int, before: String, status: RouteState, group: String, search: String): RouteConnection!
 
-  """Deployed Camel contexts grouped per integration source file (handmade parity: a list, one entry per deployed source file — NOT the doc's single rich CamelContext)."""
-  camelContext: [CamelContextInfo!]!
+  """The integration engine as seen through each deployed integration source file: a list, one entry per deployed source file, with the engine's name and state and the routes that file contributed."""
+  integrationSources: [IntegrationSource!]!
 
   """Exchange-history search (Relay cursor connection) over /var/eip/history for the request's workspace, with route/status/time/text/elapsed-band filters."""
   historyExchanges(first: Int, after: String, last: Int, before: String, routes: [String!], status: String, from: String, to: String, filter: String, elapsedBands: [String!]): HistoryExchangeConnection!
@@ -68,13 +68,13 @@ extend type Query {
   routeStats(routes: [String!], at: String, buckets: Int, from: String, to: String, status: String, interval: String, elapsedBoundaries: [Int!]): RouteStats!
 }
 
-"""A deployed Camel route and its live runtime state for the request's workspace."""
+"""A deployed route and its live runtime state for the request's workspace."""
 type Route {
   id: ID!
   routeId: String!
   description: String
   group: String
-  """Lifecycle state (Camel ServiceStatus name), or Unknown when the engine is unavailable."""
+  """Lifecycle state, or Unknown when the engine is unavailable."""
   status: RouteState!
   uptime: String
   uptimeMillis: Long
@@ -96,9 +96,9 @@ type Route {
   lastExchangeCompletedTime: DateTime
   firstExchangeFailureTime: DateTime
   lastExchangeFailureTime: DateTime
-  """Readiness from Camel Health Checks: UP / DOWN / UNKNOWN."""
+  """Readiness from the engine's health checks: UP / DOWN / UNKNOWN."""
   health: String
-  """The route's structured model (Camel XML/YAML DSL); only populated for the single-route read, null otherwise or if the engine cannot dump it."""
+  """The route's structured model (XML/YAML route DSL); only populated for the single-route read, null otherwise or if the engine cannot dump it."""
   definition: RouteDefinition
   """All endpoints the route talks to (consumers + producers), with lifecycle and health."""
   endpoints: [Endpoint!]!
@@ -133,7 +133,7 @@ type RouteNodeState {
   status: RouteState!
 }
 
-"""Lifecycle state of a route — Camel ServiceStatus names, plus Unknown."""
+"""Lifecycle state of a route, plus Unknown."""
 enum RouteState {
   Started
   Stopped
@@ -145,9 +145,10 @@ enum RouteState {
 }
 
 """
-A route's lifecycle state change, bridged from Camel Route lifecycle events on
-EventAdmin. `currentState` is the state the route entered; `previousState` is not
-carried by the Camel event and is therefore always null. `error` carries the
+A route's lifecycle state change, bridged from the route lifecycle events on
+EventAdmin (`org/mintjams/eip/Route/*`). `currentState` is the state the route
+entered; `previousState` is not carried by the event and is therefore always
+null. `error` carries the
 cause message when the transition was a failure.
 """
 type RouteStateEvent {
@@ -166,7 +167,7 @@ type RouteError {
   endpoint: String
 }
 
-"""An endpoint a route talks to. `state` is the raw Camel lifecycle name (or Unknown); `health` is UP/DOWN/UNKNOWN readiness."""
+"""An endpoint a route talks to. `state` is the endpoint's raw lifecycle name (or Unknown); `health` is UP/DOWN/UNKNOWN readiness."""
 type Endpoint {
   uri: String!
   component: String!
@@ -179,12 +180,12 @@ type Endpoint {
   exchangesFailed: Long
 }
 
-"""A route's structured model, dumped from the live engine (both Camel DSL formats)."""
+"""A route's structured model, dumped from the live engine (both route DSL formats)."""
 type RouteDefinition {
   id: String!
-  """Camel XML DSL (null if the engine could not produce an XML dump)."""
+  """XML route DSL (null if the engine could not produce an XML dump)."""
   xml: String
-  """Camel YAML DSL (null if the engine could not produce a YAML dump)."""
+  """YAML route DSL (null if the engine could not produce a YAML dump)."""
   yaml: String
 }
 
@@ -200,26 +201,26 @@ type RouteEdge {
 }
 
 """
-A deployed Camel context as seen through one integration source file. The
-handmade camelContext returns one of these per deployed source file, so the
-same underlying context (its `name`/`state`) is repeated across entries that
-differ only by `sourceFile` and the subset of `routes` that file contributed.
+The integration engine as seen through one deployed integration source file.
+`integrationSources` returns one of these per deployed source file, so the
+engine's `name` and `state` are repeated across entries that differ only by
+`sourceFile` and the subset of `routes` that file contributed.
 """
-type CamelContextInfo {
-  """The Camel context name (shared across all entries)."""
+type IntegrationSource {
+  """The integration engine's name (shared across all entries)."""
   name: String!
-  """The context lifecycle state (Camel ServiceStatus name), or Unknown if unavailable."""
+  """The engine's lifecycle state, or Unknown if unavailable."""
   state: RouteState!
   """The integration source file this entry's routes were deployed from."""
   sourceFile: String!
   """The routes this source file contributed, with status and total throughput."""
-  routes: [CamelContextRoute!]!
+  routes: [IntegrationSourceRoute!]!
 }
 
-"""A route's minimal summary within a camelContext entry (id + live status + throughput)."""
-type CamelContextRoute {
+"""A route's minimal summary within an integrationSources entry (id + live status + throughput)."""
+type IntegrationSourceRoute {
   id: ID!
-  """Route lifecycle state (Camel ServiceStatus name), or Unknown if unavailable."""
+  """Route lifecycle state, or Unknown if unavailable."""
   status: RouteState!
   """Total exchanges processed (0 when JMX/managed statistics are unavailable)."""
   exchangesTotal: Long!
@@ -368,8 +369,9 @@ extend type Mutation {
 extend type Subscription {
   """
   A route's lifecycle state changed (started / stopped / starting / stopping /
-  suspending / suspended). Bridged from Camel Route lifecycle events on
-  EventAdmin; `routeId` filters to a single route (omit for all routes).
+  suspending / suspended). Bridged from the route lifecycle events on
+  EventAdmin (`org/mintjams/eip/Route/*`); `routeId` filters to a single route
+  (omit for all routes).
   """
   routeStateChanged(routeId: String): RouteStateEvent!
 }

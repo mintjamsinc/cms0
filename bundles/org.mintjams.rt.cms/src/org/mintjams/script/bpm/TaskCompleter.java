@@ -25,9 +25,9 @@ package org.mintjams.script.bpm;
 import java.util.HashMap;
 import java.util.Map;
 
-import org.camunda.bpm.engine.TaskService;
-import org.camunda.bpm.engine.task.Task;
-import org.camunda.bpm.engine.variable.Variables;
+import org.operaton.bpm.engine.TaskService;
+import org.operaton.bpm.engine.task.Task;
+import org.operaton.bpm.engine.variable.Variables;
 import org.mintjams.tools.lang.Strings;
 
 /**

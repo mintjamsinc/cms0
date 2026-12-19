@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-                  xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+                  xmlns:operaton="http://operaton.org/schema/1.0/bpmn"
                   id="Definitions_provisioning_apply" targetNamespace="http://bpmn.io/schema/bpmn">
   <!-- Applies provisioning descriptors to this workspace from the Tasks app,
        without a restart: the descriptors of the workspace's folder on the
@@ -26,12 +26,12 @@
        same selection again (action=rerun). Applying only adds what is
        missing, so a rerun after a failure carries on from where it stopped.
 
-       The formKeys use {{lastModified}}, not ${...}: Camunda evaluates task
+       The formKeys use {{lastModified}}, not ${...}: the engine evaluates task
        formKeys as JUEL (which would swallow ${...}), while the tasks app
        substitutes {{...}} itself for cache busting.
 
        Progress is deliberately NOT kept in process variables - every
-       variable write emits Camunda history. The job writes progress and its
+       variable write emits engine history. The job writes progress and its
        result to its /var/jobs record only; the process carries just the
        start form's selection and the job id. -->
 
@@ -40,30 +40,30 @@
 
   <bpmn:process id="provisioning-apply" name="Apply Provisioning" isExecutable="true">
     <bpmn:startEvent id="StartEvent_apply" name="Application decided"
-                     camunda:formKey="cms:/etc/bpm/forms/system/provisioning/start.html?t={{lastModified}}"
-                     camunda:initiator="initiator">
+                     operaton:formKey="cms:/etc/bpm/forms/system/provisioning/start.html?t={{lastModified}}"
+                     operaton:initiator="initiator">
       <bpmn:outgoing>Flow_start_dispatch</bpmn:outgoing>
     </bpmn:startEvent>
 
     <bpmn:serviceTask id="ServiceTask_dispatch" name="Dispatch Application"
-                      camunda:class="org.mintjams.script.bpm.CmsDelegate">
+                      operaton:class="org.mintjams.script.bpm.CmsDelegate">
       <bpmn:extensionElements>
-        <camunda:field name="path">
-          <camunda:string>/etc/bpm/scripts/system/provisioning/dispatch.groovy</camunda:string>
-        </camunda:field>
-        <camunda:field name="inputs">
-          <camunda:string>initiator,provisioningSelection</camunda:string>
-        </camunda:field>
-        <camunda:field name="outputs">
-          <camunda:string>jobId</camunda:string>
-        </camunda:field>
+        <operaton:field name="path">
+          <operaton:string>/etc/bpm/scripts/system/provisioning/dispatch.groovy</operaton:string>
+        </operaton:field>
+        <operaton:field name="inputs">
+          <operaton:string>initiator,provisioningSelection</operaton:string>
+        </operaton:field>
+        <operaton:field name="outputs">
+          <operaton:string>jobId</operaton:string>
+        </operaton:field>
         <!-- Without runAs the script would be evaluated as guest, which cannot
              even read the script resource. The service account only needs
              jcr:read on the script folder (see provisioning/provisioning.yml);
              the authorization gate inside the script checks the initiator. -->
-        <camunda:field name="runAs">
-          <camunda:string>provisioning-service-user</camunda:string>
-        </camunda:field>
+        <operaton:field name="runAs">
+          <operaton:string>provisioning-service-user</operaton:string>
+        </operaton:field>
       </bpmn:extensionElements>
       <bpmn:incoming>Flow_start_dispatch</bpmn:incoming>
       <bpmn:incoming>Flow_rerun_dispatch</bpmn:incoming>
@@ -82,8 +82,8 @@
     </bpmn:boundaryEvent>
 
     <bpmn:userTask id="UserTask_progress" name="Provisioning Progress"
-                   camunda:formKey="cms:/etc/bpm/forms/system/provisioning/progress.html?t={{lastModified}}"
-                   camunda:assignee="${initiator}">
+                   operaton:formKey="cms:/etc/bpm/forms/system/provisioning/progress.html?t={{lastModified}}"
+                   operaton:assignee="${initiator}">
       <bpmn:incoming>Flow_dispatch_progress</bpmn:incoming>
       <bpmn:outgoing>Flow_progress_gateway</bpmn:outgoing>
     </bpmn:userTask>

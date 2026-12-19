@@ -2,7 +2,7 @@
 
 The repository is organised into workspaces. Each workspace is a fully
 isolated content store with its own database, blob storage, full-text
-search index, metadata schemas, process engine (Camunda) and integration
+search index, metadata schemas, process engine and integration
 engine (Apache Camel). Workspaces are the unit of deployment for
 applications built on the platform: a typical installation runs the
 mandatory `system` workspace plus one workspace per domain — for example

@@ -3,7 +3,7 @@
    <property name="osgi.http.whiteboard.servlet.pattern" value="/bin/proxy.cgi/*"/>
    <property name="osgi.http.whiteboard.context.select" value="(osgi.http.whiteboard.context.name=org.osgi.service.http)"/>
    <service>
-      <provide interface="javax.servlet.Servlet"/>
+      <provide interface="jakarta.servlet.Servlet"/>
    </service>
    <implementation class="org.mintjams.rt.cms.internal.localservice.LocalServiceProxyServlet"/>
 </scr:component>

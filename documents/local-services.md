@@ -406,17 +406,12 @@ browser's connection is upgraded. No extension (such as permessage-deflate)
 and no subprotocol is negotiated. A connection is closed after an hour
 without traffic.
 
-This needs two bundles in `felix-dist/bundle` (both Eclipse Jetty 11.0.26,
-matching the Jetty that Felix HTTP embeds):
-
-- `websocket-core-common-11.0.26.jar`
-- `websocket-core-server-11.0.26.jar`
-
-`org.mintjams.rt.cms` imports their packages optionally: without them the
-server starts as before, plain HTTP is relayed, and a WebSocket handshake is
-answered 501. Neither bundle requires the OSGi service loader extender
-(Aries SPI Fly); Jetty's higher-level WebSocket API bundles do, which is why
-they are not used.
+Jetty's WebSocket core comes with the HTTP server bundle
+(`org.apache.felix.http.jetty12`, the variant with Jetty's WebSocket support
+embedded), which exports its packages; no separate WebSocket bundle is
+needed. `org.mintjams.rt.cms` imports them optionally: with an HTTP server
+bundle that does not export them, the server starts as before, plain HTTP is
+relayed, and a WebSocket handshake is answered 501.
 
 ## Related code
 

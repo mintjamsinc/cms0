@@ -62,7 +62,7 @@ public class SearchIndexQueryResult implements SearchIndex.QueryResult, Adaptabl
 
 			try {
 				ScoreDoc socreDoc = fTopDocs.scoreDocs[fRow - 1];
-				Document doc = getIndexSearcher().doc(socreDoc.doc);
+				Document doc = getIndexSearcher().storedFields().document(socreDoc.doc);
 				RowImpl row = new RowImpl(doc.get("_identifier"), socreDoc.score, doc.getFields());
 				fRow++;
 				return row;
@@ -146,7 +146,7 @@ public class SearchIndexQueryResult implements SearchIndex.QueryResult, Adaptabl
 		try {
 			return Arrays.stream(fTopDocs.scoreDocs).map(scoreDoc -> {
 				try {
-					Document doc = getIndexSearcher().doc(scoreDoc.doc);
+					Document doc = getIndexSearcher().storedFields().document(scoreDoc.doc);
 					return new RowImpl(doc.get("_identifier"), scoreDoc.score, doc.getFields());
 				} catch (IOException ex) {
 					throw new UncheckedIOException(ex);

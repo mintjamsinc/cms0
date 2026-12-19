@@ -25,22 +25,26 @@ package org.mintjams.script.web;
 import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 
-import org.apache.commons.fileupload.FileItem;
+import jakarta.servlet.http.Part;
+
 import org.mintjams.tools.io.IOs;
+import org.mintjams.tools.lang.Strings;
 
 public class WebFile {
 
-	private final FileItem fFileItem;
+	private final Part fFileItem;
 	private final WebParameter fWebParameter;
 
-	protected WebFile(FileItem file, WebParameter webParameter) {
+	protected WebFile(Part file, WebParameter webParameter) {
 		fFileItem = file;
 		fWebParameter = webParameter;
 	}
 
 	public String getName() throws IOException {
-		return fFileItem.getName();
+		return fFileItem.getSubmittedFileName();
 	}
 
 	public String getContentType() throws IOException {
@@ -56,7 +60,7 @@ public class WebFile {
 	}
 
 	public String getString(String encoding) throws IOException {
-		return fFileItem.getString(encoding);
+		return WebParameter.toString(fFileItem, Charset.forName(Strings.defaultIfEmpty(encoding, StandardCharsets.UTF_8.name())));
 	}
 
 	public byte[] getByteArray() throws IOException {

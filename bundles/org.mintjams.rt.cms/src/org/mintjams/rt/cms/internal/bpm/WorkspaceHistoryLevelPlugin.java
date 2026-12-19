@@ -24,9 +24,9 @@ package org.mintjams.rt.cms.internal.bpm;
 
 import java.util.List;
 
-import org.camunda.bpm.engine.impl.cfg.AbstractProcessEnginePlugin;
-import org.camunda.bpm.engine.impl.cfg.ProcessEngineConfigurationImpl;
-import org.camunda.bpm.engine.impl.history.HistoryLevel;
+import org.operaton.bpm.engine.impl.cfg.AbstractProcessEnginePlugin;
+import org.operaton.bpm.engine.impl.cfg.ProcessEngineConfigurationImpl;
+import org.operaton.bpm.engine.impl.history.HistoryLevel;
 
 /**
  * Puts {@link WorkspaceAuditHistoryLevel} where the engine's own {@code audit}

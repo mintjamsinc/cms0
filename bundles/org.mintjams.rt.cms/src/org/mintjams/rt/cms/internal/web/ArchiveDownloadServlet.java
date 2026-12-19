@@ -28,10 +28,10 @@ import java.io.InputStream;
 import javax.jcr.Credentials;
 import javax.jcr.Node;
 import javax.jcr.Session;
-import javax.servlet.Servlet;
-import javax.servlet.ServletException;
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.Servlet;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 
 import org.mintjams.jcr.util.JCRs;
 import org.mintjams.rt.cms.internal.CmsConfiguration;
@@ -41,7 +41,7 @@ import org.mintjams.rt.cms.internal.job.JobStatus;
 import org.mintjams.rt.cms.internal.security.CmsServiceCredentials;
 import org.mintjams.tools.io.IOs;
 import org.osgi.service.component.annotations.Component;
-import org.osgi.service.http.whiteboard.HttpWhiteboardConstants;
+import org.osgi.service.servlet.whiteboard.HttpWhiteboardConstants;
 
 /**
  * Streams the ZIP produced by an {@code ArchiveJob} back to its owner.

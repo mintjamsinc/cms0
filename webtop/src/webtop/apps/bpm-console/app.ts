@@ -1,7 +1,7 @@
 /**
  * BPM Console Application
  *
- * Management UI for Camunda 7 BPM process definitions, instances, and tasks.
+ * Management UI for BPM process definitions, instances, and tasks.
  * Layout: left sidebar (process list), center (BPMN viewer), bottom (instances/tasks),
  * right panel (detail / variable editor).
  */
@@ -173,13 +173,13 @@ export const App = {
 
 			// Migration progress monitor — populated when Migrate is submitted.
 			// The dialog hands the user off to a full-app overlay so the migrate
-			// flow stays visible while the Camunda batch executor drains jobs.
+			// flow stays visible while the engine's batch executor drains jobs.
 			// Until the server's `jobProgress(jobId)` subscription produces an
 			// event the monitor shows the seeded counts from the mutation
 			// response; after `progressTimeoutMs` of silence it flips to
 			// "running in background" with a Close button.  `abortable` mirrors
-			// the server's flag — `false` for Camunda 7 migrations, so the
-			// Abort button stays hidden.
+			// the server's flag — `false` for migrations, so the Abort button
+			// stays hidden.
 			migrationMonitor: null as null | {
 				jobId: string;
 				abortable: boolean;
@@ -901,11 +901,11 @@ export const App = {
 		// Migration Progress Monitor
 		//
 		// migrateProcessInstance returns a CMS job id; the JobManager worker
-		// seeds the Camunda batch and republishes its statistics through the
+		// seeds the engine's batch and republishes its statistics through the
 		// `jobProgress(jobId)` GraphQL subscription, so the overlay drives off
-		// that subscription rather than the Camunda batch id directly.  The
-		// server also tells us whether the job is abortable — Camunda 7
-		// migrations are not, so the Abort button stays hidden in that case.
+		// that subscription rather than the engine's batch id directly.  The
+		// server also tells us whether the job is abortable — migrations are
+		// not, so the Abort button stays hidden in that case.
 		// =====================================================================
 
 		startMigrationMonitor(
@@ -1042,7 +1042,7 @@ export const App = {
 
 		// Placeholder for the Abort button on the migration overlay.  The
 		// button is only rendered when the server's `abortable` flag is
-		// `true`; Camunda 7 batches report `false` (their public API has no
+		// `true`; the engine's batches report `false` (its public API has no
 		// safe cancel path) so for current job types this method is
 		// effectively unreachable.  It exists so the overlay can be reused
 		// when a future job type opts in to abort — at that point this stub
@@ -2015,7 +2015,7 @@ export const App = {
 			this.closeDialog();
 			try {
 				this.errorMessage = '';
-				// Camunda's setJobRetries operates per incident/job, so we
+				// The engine's setJobRetries operates per incident/job, so we
 				// loop and let exceptions bubble — partial success is fine
 				// (the next refresh shows the still-failing ones).
 				await Promise.all(

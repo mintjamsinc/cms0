@@ -15,6 +15,8 @@ import javax.imageio.ImageWriteParam;
 import javax.imageio.ImageWriter;
 import javax.imageio.stream.ImageInputStream;
 import javax.imageio.stream.ImageOutputStream;
+import org.apache.tika.io.TikaInputStream;
+import org.apache.tika.metadata.HttpHeaders;
 import org.apache.tika.metadata.Metadata;
 import org.apache.tika.parser.AutoDetectParser;
 import org.apache.tika.parser.ParseContext;
@@ -70,10 +72,14 @@ class MediaMetadata {
 	/** An embedded picture, or a tag block that may hold one, larger than this is not read. */
 	static final int MAX_PICTURE_BYTES = 32 * 1024 * 1024;
 
-	/** The metadata keys the dimensions are read from, in order of preference. */
-	static final List<String> WIDTH_KEYS = ['tiff:ImageWidth', 'Image Width', 'width'];
-	static final List<String> HEIGHT_KEYS = ['tiff:ImageLength', 'Image Height', 'height'];
-	static final List<String> ORIENTATION_KEYS = ['tiff:Orientation', 'Orientation'];
+	/**
+	 * The metadata keys the dimensions are read from, in order of preference.
+	 * Tags the parser has no name of its own for come under {@code img:} in
+	 * newer parser versions and bare in older ones, so both are listed.
+	 */
+	static final List<String> WIDTH_KEYS = ['tiff:ImageWidth', 'Image Width', 'img:Image Width', 'width', 'img:width'];
+	static final List<String> HEIGHT_KEYS = ['tiff:ImageLength', 'Image Height', 'img:Image Height', 'height', 'img:height'];
+	static final List<String> ORIENTATION_KEYS = ['tiff:Orientation', 'Orientation', 'img:Orientation'];
 
 	/** ID3v2 picture type of the front cover, preferred over any other picture. */
 	static final int PICTURE_FRONT_COVER = 3;
@@ -266,9 +272,9 @@ class MediaMetadata {
 	 */
 	private Map readDimensions(file) {
 		Metadata metadata = new Metadata();
-		metadata.set(Metadata.CONTENT_TYPE, file.getContentType());
+		metadata.set(HttpHeaders.CONTENT_TYPE, file.getContentType());
 		try {
-			file.getContentAsStream().withCloseable { input ->
+			TikaInputStream.get(file.getContentAsStream()).withCloseable { input ->
 				new AutoDetectParser().parse(input, new DefaultHandler(), metadata, new ParseContext());
 			};
 		} catch (Throwable ex) {

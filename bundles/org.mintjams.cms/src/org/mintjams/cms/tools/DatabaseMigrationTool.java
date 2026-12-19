@@ -470,13 +470,13 @@ public final class DatabaseMigrationTool {
 
 	/** The PostgreSQL create scripts of the bundled process engine, by schema part. */
 	private Map<String, String> bpmCreateScripts() throws IOException {
-		Path jar = findBundle("org.camunda.bpm_", "process engine");
+		Path jar = findBundle("org.operaton.bpm_", "process engine");
 		Map<String, String> scripts = new LinkedHashMap<>();
-		Pattern engineJar = Pattern.compile("lib/camunda-engine-\\d[^/]*\\.jar");
-		Pattern script = Pattern.compile("org/camunda/bpm/engine/db/create/activiti\\.postgres\\.create\\.(.+)\\.sql");
+		Pattern engineJar = Pattern.compile("lib/operaton-engine-\\d[^/]*\\.jar");
+		Pattern script = Pattern.compile("org/operaton/bpm/engine/db/create/activiti\\.postgres\\.create\\.(.+)\\.sql");
 		try (ZipFile zip = new ZipFile(jar.toFile())) {
 			ZipEntry nested = zip.stream().filter(e -> engineJar.matcher(e.getName()).matches()).findFirst()
-					.orElseThrow(() -> new MigrationException(jar + " has no lib/camunda-engine-*.jar."));
+					.orElseThrow(() -> new MigrationException(jar + " has no lib/operaton-engine-*.jar."));
 			try (ZipInputStream in = new ZipInputStream(zip.getInputStream(nested))) {
 				for (ZipEntry e; (e = in.getNextEntry()) != null;) {
 					Matcher m = script.matcher(e.getName());
@@ -691,11 +691,16 @@ public final class DatabaseMigrationTool {
 					Map<String, String> scripts = bpmCreateScripts();
 					String engineVersion = engineSchemaVersion(scripts.get("engine"));
 					String dataVersion = sourceSchemaVersion(source, sourceTables);
-					if (compareVersions(engineVersion, dataVersion) != 0) {
+					if (compareVersions(dataVersion, engineVersion) < 0) {
 						throw new MigrationException(fLabel + ": the H2 database is at process engine schema "
-								+ dataVersion + ", the installed engine creates " + engineVersion
-								+ ". Start the CMS once on H2 with this version so the engine updates its"
-								+ " schema, stop it, and run this again.");
+								+ dataVersion + ", made by an older process engine; the installed engine creates "
+								+ engineVersion + " and does not take it over. Install this version anew"
+								+ " (README, Upgrading) instead of migrating this database.");
+					}
+					if (compareVersions(dataVersion, engineVersion) > 0) {
+						throw new MigrationException(fLabel + ": the H2 database is at process engine schema "
+								+ dataVersion + ", newer than the installed engine's " + engineVersion
+								+ ". Run the tool of the version that created it.");
 					}
 					fSchemaStatements = new ArrayList<>();
 					for (String[] part : BPM_SCHEMA_PARTS) {
@@ -718,7 +723,7 @@ public final class DatabaseMigrationTool {
 			String table = sourceTables.get("act_ge_schema_log");
 			if (table == null) {
 				throw new MigrationException(fLabel + ": the H2 database has no ACT_GE_SCHEMA_LOG table;"
-						+ " its process engine schema predates 7.11. Upgrade on H2 first.");
+						+ " it was made by an older process engine. Install this version anew (README, Upgrading).");
 			}
 			String version = null;
 			try (Statement st = source.createStatement();

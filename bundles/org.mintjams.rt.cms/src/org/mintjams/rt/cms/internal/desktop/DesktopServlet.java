@@ -43,10 +43,10 @@ import javax.jcr.Node;
 import javax.jcr.PathNotFoundException;
 import javax.jcr.RepositoryException;
 import javax.jcr.Session;
-import javax.servlet.Servlet;
-import javax.servlet.ServletException;
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.Servlet;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 
 import org.mintjams.jcr.util.JCRs;
 import org.mintjams.rt.cms.internal.CmsConfiguration;
@@ -63,7 +63,7 @@ import org.mintjams.script.resource.Resource;
 import org.mintjams.tools.adapter.Adaptables;
 import org.mintjams.tools.lang.ClassLoaders;
 import org.osgi.service.component.annotations.Component;
-import org.osgi.service.http.whiteboard.HttpWhiteboardConstants;
+import org.osgi.service.servlet.whiteboard.HttpWhiteboardConstants;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;

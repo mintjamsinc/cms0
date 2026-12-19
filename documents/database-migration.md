@@ -43,8 +43,9 @@ What the tool checks before it copies anything, for every workspace:
 - each destination database is reachable, uses the `UTF8` encoding, has **no
   tables**, and the user may create tables in its schema
 - the process engine schema in H2 is the version the installed engine
-  creates. If it is older, start the CMS once on H2 with the current version
-  so the engine updates its schema, then stop it and run the tool.
+  creates. A database created by an older process engine is refused: install
+  this version anew as the README describes under "Upgrading", instead of
+  migrating that database.
 
 Rows of `jcr_cluster_nodes` and `jcr_cluster_locks` describe running nodes,
 not content, so they are not copied. A workspace whose `bpm.yml` sets

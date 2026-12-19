@@ -43,9 +43,12 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpServletResponse;
 
+import org.eclipse.jetty.ee11.servlet.ServletContextRequest;
 import org.eclipse.jetty.server.Request;
+import org.eclipse.jetty.server.Response;
+import org.eclipse.jetty.util.Blocker;
 import org.eclipse.jetty.util.Callback;
 import org.eclipse.jetty.websocket.core.CloseStatus;
 import org.eclipse.jetty.websocket.core.CoreSession;
@@ -94,13 +97,14 @@ final class WebSocketRelay {
 	 * connection has closed, and otherwise the answer has been sent and
 	 * {@code ended} is not run.
 	 */
-	static boolean upgrade(javax.servlet.http.HttpServletRequest request, HttpServletResponse response, URI target,
+	static boolean upgrade(jakarta.servlet.http.HttpServletRequest request, HttpServletResponse response, URI target,
 			Map<String, String> forwardedHeaders, Runnable ended) throws IOException {
 		jakarta.servlet.http.HttpServletRequest jakartaRequest = unwrap(request, "getRequest",
 				jakarta.servlet.http.HttpServletRequest.class);
 		jakarta.servlet.http.HttpServletResponse jakartaResponse = unwrap(response, "getResponse",
 				jakarta.servlet.http.HttpServletResponse.class);
-		Request baseRequest = (jakartaRequest == null) ? null : Request.getBaseRequest(jakartaRequest);
+		ServletContextRequest baseRequest = (jakartaRequest == null) ? null
+				: ServletContextRequest.getServletContextRequest(jakartaRequest);
 		if (baseRequest == null || jakartaResponse == null) {
 			sendError(response, HttpServletResponse.SC_NOT_IMPLEMENTED, "WebSocket is not available on this server.");
 			return false;
@@ -127,12 +131,12 @@ final class WebSocketRelay {
 		}
 
 		WebSocketComponents components = WebSocketServerComponents.ensureWebSocketComponents(
-				baseRequest.getHttpChannel().getServer(), baseRequest.getServletContext());
-		WebSocketNegotiator negotiator = WebSocketNegotiator.from(negotiation -> {
+				baseRequest.getConnectionMetaData().getConnector().getServer(), baseRequest.getServletContextHandler());
+		WebSocketNegotiator negotiator = WebSocketNegotiator.from((upgradeRequest, upgradeResponse, callback) -> {
 			// No extension and no subprotocol: the frames are relayed as they are.
-			negotiation.setNegotiatedExtensions(Collections.emptyList());
+			upgradeResponse.setExtensions(Collections.emptyList());
 			return relay;
-		}, configuration -> {
+		}, (websocket, upgradeRequest, upgradeResponse) -> (FrameHandler) websocket, configuration -> {
 			configuration.setIdleTimeout(IDLE_TIMEOUT);
 			configuration.setMaxFrameSize(MAX_FRAME_SIZE);
 			configuration.setMaxBinaryMessageSize(-1);
@@ -140,8 +144,15 @@ final class WebSocketRelay {
 			configuration.setAutoFragment(true);
 		});
 		boolean upgraded = false;
-		try {
-			upgraded = Handshaker.newInstance().upgradeRequest(negotiator, jakartaRequest, jakartaResponse, components, null);
+		// The upgrade is done on Jetty's own request and response under the
+		// servlet API objects, as Jetty's WebSocketUpgradeFilter does.
+		Request coreRequest = baseRequest;
+		Response coreResponse = baseRequest.getServletContextResponse();
+		try (Blocker.Callback callback = Blocker.callback()) {
+			upgraded = Handshaker.newInstance().upgradeRequest(negotiator, coreRequest, coreResponse, callback, components, null);
+			if (upgraded) {
+				callback.block();
+			}
 		} finally {
 			if (!upgraded) {
 				relay.fBack.abort();
@@ -166,12 +177,12 @@ final class WebSocketRelay {
 			if (type.isInstance(current)) {
 				return type.cast(current);
 			}
-			if (current instanceof javax.servlet.ServletRequestWrapper) {
-				current = ((javax.servlet.ServletRequestWrapper) current).getRequest();
+			if (current instanceof jakarta.servlet.ServletRequestWrapper) {
+				current = ((jakarta.servlet.ServletRequestWrapper) current).getRequest();
 				continue;
 			}
-			if (current instanceof javax.servlet.ServletResponseWrapper) {
-				current = ((javax.servlet.ServletResponseWrapper) current).getResponse();
+			if (current instanceof jakarta.servlet.ServletResponseWrapper) {
+				current = ((jakarta.servlet.ServletResponseWrapper) current).getResponse();
 				continue;
 			}
 			try {
@@ -223,6 +234,7 @@ final class WebSocketRelay {
 		public void onOpen(CoreSession coreSession, Callback callback) {
 			fFront = coreSession;
 			callback.succeeded();
+			coreSession.demand();
 			// The service's first message is taken only now that it has somewhere to go.
 			fBack.request(1);
 		}
@@ -250,7 +262,11 @@ final class WebSocketRelay {
 						}
 						return;
 					case OpCode.PING:
-						fFront.sendFrame(new Frame(OpCode.PONG).setPayload(copy(frame.getPayload())), callback, false);
+						fFront.sendFrame(new Frame(OpCode.PONG).setPayload(copy(frame.getPayload())),
+								Callback.from(() -> {
+									callback.succeeded();
+									fFront.demand();
+								}, callback::failed), false);
 						return;
 					case OpCode.CLOSE: {
 						CloseStatus status = new CloseStatus(frame.getPayload());
@@ -261,6 +277,7 @@ final class WebSocketRelay {
 					}
 					default:
 						callback.succeeded();
+						fFront.demand();
 				}
 			} catch (Throwable ex) {
 				callback.failed(ex);
@@ -288,6 +305,7 @@ final class WebSocketRelay {
 		private void complete(Callback callback, Throwable ex) {
 			if (ex == null) {
 				callback.succeeded();
+				fFront.demand();
 			} else {
 				callback.failed(ex);
 				abortBoth();

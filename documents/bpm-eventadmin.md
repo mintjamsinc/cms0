@@ -1,6 +1,6 @@
-# BPM (Camunda) EventAdmin Bridge
+# BPM EventAdmin Bridge
 
-This document describes how the embedded Camunda Platform 7 process engine
+This document describes how the embedded process engine
 publishes its runtime lifecycle to the OSGi **EventAdmin** service, so that
 other bundles, EIP/Camel routes, GraphQL subscriptions and server-side scripts
 can react to process activity **without any BPMN authoring**.
@@ -29,29 +29,36 @@ Publishing directly from them would announce work that may still roll back (a
 later command failing, an optimistic-locking retry, etc.).
 
 To give consumers a predictable *"only what actually happened"* contract, every
-notification is deferred via a Camunda `TransactionListener` and posted on
-`TransactionState.COMMITTED`. **Events for a rolled-back transaction are never
+notification is deferred via an engine transaction listener and posted when
+the transaction has committed. **Events for a rolled-back transaction are never
 published.** Delivery uses EventAdmin's asynchronous `postEvent`, so it never
 blocks the engine and never joins the engine transaction.
 
 ## Topics
 
-Topics follow the existing CMS convention — the fully-qualified name of a stable
-Camunda public-API type with `.` replaced by `/`, suffixed with an upper-case
-action:
+Topics are the product's own names, independent of the engine that runs the
+processes, suffixed with an upper-case action:
 
 ```
-<fully/qualified/Type>/<ACTION>
+org/mintjams/bpm/<Type>/<ACTION>
 ```
 
 | Domain | Topic root | Actions |
 |--------|-----------|---------|
-| Process instance | `org/camunda/bpm/engine/runtime/ProcessInstance` | `STARTED`, `ENDED` |
-| Activity (any flow node) | `org/camunda/bpm/engine/runtime/ActivityInstance` | `STARTED`, `ENDED` |
-| Sequence flow | `org/camunda/bpm/model/bpmn/instance/SequenceFlow` | `TAKEN` |
-| User task | `org/camunda/bpm/engine/task/Task` | `CREATED`, `ASSIGNED`, `COMPLETED`, `UPDATED`, `DELETED` |
-| Process variable | `org/camunda/bpm/engine/runtime/VariableInstance` | `CREATED`, `UPDATED`, `MIGRATED`, `DELETED` |
-| Incident | `org/camunda/bpm/engine/runtime/Incident` | `CREATED`, `RESOLVED`, `UPDATED`, `MIGRATED`, `DELETED` |
+| Process instance | `org/mintjams/bpm/ProcessInstance` | `STARTED`, `ENDED` |
+| Activity (any flow node) | `org/mintjams/bpm/ActivityInstance` | `STARTED`, `ENDED` |
+| Sequence flow | `org/mintjams/bpm/SequenceFlow` | `TAKEN` |
+| User task | `org/mintjams/bpm/Task` | `CREATED`, `ASSIGNED`, `COMPLETED`, `UPDATED`, `DELETED` |
+| Process variable | `org/mintjams/bpm/VariableInstance` | `CREATED`, `UPDATED`, `MIGRATED`, `DELETED` |
+| Incident | `org/mintjams/bpm/Incident` | `CREATED`, `RESOLVED`, `UPDATED`, `MIGRATED`, `DELETED` |
+| Process file | `org/mintjams/bpm/Deployment` | `DEPLOYED`, `UNDEPLOYED` |
+
+The topics have these names since 0.15.0. Earlier versions named them after
+the engine's Java classes; those names are no longer posted.
+
+`Deployment` events are posted when a BPMN file under `/etc/bpm/processes` is
+deployed or removed (one event per file, also when a folder is removed),
+outside the engine transaction.
 
 ## Event properties
 
@@ -67,6 +74,7 @@ attributes are **omitted when null** rather than set to `null`. Beyond
 | `Task` | `taskId`, `taskName`, `taskDefinitionKey`, `assignee`, `eventName`, `processInstanceId`, `processDefinitionId`, `executionId`, `businessKey`, `tenantId`, `createTime`, `dueDate`, `actor`, `previousAssignee`, `candidateUsers`, `candidateGroups` |
 | `VariableInstance` | `variableInstanceId`, `variableName`, `serializerName`, `scopeActivityInstanceId`, `processInstanceId`, `processDefinitionId`, `executionId` |
 | `Incident` | `incidentId`, `incidentType`, `incidentMessage`, `activityId`, `causeIncidentId`, `processInstanceId`, `processDefinitionId`, `executionId`, `tenantId` |
+| `Deployment` | `path` (the file that was deployed or removed), `type` (`nt:file`) |
 
 Of a task, `actor` is the user on whose behalf the engine ran the command
 (the caller of a claim, an assignment, a completion; absent for work the
@@ -91,9 +99,13 @@ org/mintjams/rt/cms/bpm/<Type>/<ACTION>
 
 | Engine topic root | View topic root |
 |---|---|
-| `org/camunda/bpm/engine/task/Task` | `org/mintjams/rt/cms/bpm/Task` |
-| `org/camunda/bpm/engine/runtime/ProcessInstance` | `org/mintjams/rt/cms/bpm/ProcessInstance` |
-| `org/camunda/bpm/engine/runtime/Incident` | `org/mintjams/rt/cms/bpm/Incident` |
+| `org/mintjams/bpm/Task` | `org/mintjams/rt/cms/bpm/Task` |
+| `org/mintjams/bpm/ProcessInstance` | `org/mintjams/rt/cms/bpm/ProcessInstance` |
+| `org/mintjams/bpm/Incident` | `org/mintjams/rt/cms/bpm/Incident` |
+
+The view topics have a root of their own: a subscription to
+`org/mintjams/bpm/*` takes in everything below it, and must not receive the
+per-node copies as well.
 
 A view event carries the same properties as JSON values: a date is an ISO
 8601 string, a text is cut at 500 characters. It is posted on the
@@ -146,9 +158,9 @@ facilities) with an `event.topics` filter. Wildcards are supported by
 EventAdmin, e.g.:
 
 ```
-org/camunda/bpm/engine/runtime/ProcessInstance/*
-org/camunda/bpm/engine/task/Task/*
-org/camunda/bpm/engine/runtime/Incident/*
+org/mintjams/bpm/ProcessInstance/*
+org/mintjams/bpm/Task/*
+org/mintjams/bpm/Incident/*
 ```
 
 ## Related code

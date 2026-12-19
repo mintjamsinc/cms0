@@ -139,7 +139,7 @@ So that the work of several makers does not collide:
 
 - **Event topics** start with the maker's domain, reversed:
   `jp/example/office/reservation/CREATED`. `org/mintjams/…` and
-  `org/camunda/…` belong to the platform.
+  `javax/jcr/…` belong to the platform.
 - **Section identifiers** are either one of the platform's (`today`,
   `operations`; no dot), which any app may add cards to, or start with the
   maker's reversed domain (`jp.example.office`).

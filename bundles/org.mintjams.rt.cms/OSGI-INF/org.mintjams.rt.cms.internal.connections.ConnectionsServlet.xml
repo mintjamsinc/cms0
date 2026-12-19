@@ -3,7 +3,7 @@
    <property name="osgi.http.whiteboard.servlet.pattern" type="String" value="/bin/auth.cgi/oauth/*"/>
    <property name="osgi.http.whiteboard.context.select" value="(osgi.http.whiteboard.context.name=org.osgi.service.http)"/>
    <service>
-      <provide interface="javax.servlet.Servlet"/>
+      <provide interface="jakarta.servlet.Servlet"/>
    </service>
    <implementation class="org.mintjams.rt.cms.internal.connections.ConnectionsServlet"/>
 </scr:component>

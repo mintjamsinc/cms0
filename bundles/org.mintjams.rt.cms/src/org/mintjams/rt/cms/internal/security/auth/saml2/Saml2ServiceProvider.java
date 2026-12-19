@@ -27,8 +27,8 @@ import java.io.IOException;
 import java.security.cert.X509Certificate;
 
 import javax.jcr.RepositoryException;
-import javax.servlet.Servlet;
-import javax.servlet.http.HttpServlet;
+import jakarta.servlet.Servlet;
+import jakarta.servlet.http.HttpServlet;
 
 import org.mintjams.cms.security.saml2.LocalIdentityProvider;
 import org.mintjams.cms.security.saml2.LocalServiceProvider;
@@ -38,7 +38,7 @@ import org.mintjams.tools.lang.Cause;
 import org.mintjams.tools.osgi.Registration;
 import org.mintjams.tools.osgi.Tracker;
 import org.osgi.framework.BundleContext;
-import org.osgi.service.http.whiteboard.HttpWhiteboardConstants;
+import org.osgi.service.servlet.whiteboard.HttpWhiteboardConstants;
 
 public class Saml2ServiceProvider implements Closeable {
 

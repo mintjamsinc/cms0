@@ -332,7 +332,7 @@ public final class GraphQLSchemaCompiler {
 		}
 		for (GroovyTypeResolver typeResolver : typeResolvers.values()) {
 			String typeName = typeResolver.getTypeName();
-			if (contributorTypeResolvers.containsKey(typeName) || platformRegistry.getType(typeName).isPresent()) {
+			if (contributorTypeResolvers.containsKey(typeName) || platformRegistry.getTypeOrNull(typeName) != null) {
 				report.error(typeResolver.getScriptPath(), typeResolver.getScriptPath() + " resolves the type "
 						+ typeName + " of the platform schema; a workspace cannot replace platform types.");
 			}
@@ -351,7 +351,7 @@ public final class GraphQLSchemaCompiler {
 		// A script bound to a field no schema file defines is never called.
 		for (Map<String, GroovyDataFetcher> fields : resolvers.values()) {
 			for (GroovyDataFetcher fetcher : fields.values()) {
-				if (registry.getType(fetcher.getTypeName()).isPresent()
+				if (registry.getTypeOrNull(fetcher.getTypeName()) != null
 						&& !fieldNames(registry, fetcher.getTypeName()).contains(fetcher.getFieldName())) {
 					report.warning(fetcher.getScriptPath(), fetcher.getScriptPath() + " resolves "
 							+ fetcher.getTypeName() + "." + fetcher.getFieldName()
@@ -404,7 +404,7 @@ public final class GraphQLSchemaCompiler {
 		int resolverCount = 0;
 		int typeResolverCount = 0;
 		for (String typeName : wiredTypes) {
-			if (!registry.getType(typeName).isPresent()) {
+			if (registry.getTypeOrNull(typeName) == null) {
 				CmsService.getLogger(GraphQLSchemaCompiler.class).warn(
 						"Ignoring wiring for unknown GraphQL type \"" + typeName + "\" in workspace: " + workspaceName);
 				for (GroovyDataFetcher fetcher : resolvers.getOrDefault(typeName, Map.of()).values()) {

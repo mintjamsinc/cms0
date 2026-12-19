@@ -22,27 +22,23 @@
 
 package org.mintjams.rt.cms.internal.connections.cloud;
 
-import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 import javax.jcr.Credentials;
 import javax.jcr.RepositoryException;
 import javax.jcr.Session;
-import javax.servlet.Servlet;
-import javax.servlet.ServletContext;
-import javax.servlet.ServletException;
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.Part;
 
-import org.apache.commons.fileupload.FileItem;
-import org.apache.commons.fileupload.disk.DiskFileItemFactory;
-import org.apache.commons.fileupload.servlet.ServletFileUpload;
 import org.mintjams.rt.cms.internal.CmsService;
 import org.mintjams.rt.cms.internal.connections.ConnectionProviders;
 import org.mintjams.rt.cms.internal.connections.LinkedAccounts;
@@ -50,8 +46,6 @@ import org.mintjams.rt.cms.internal.web.CmsServlet;
 import org.mintjams.rt.cms.internal.web.Webs;
 import org.mintjams.script.ConsentRequiredException;
 import org.mintjams.tools.io.IOs;
-import org.osgi.service.component.annotations.Component;
-import org.osgi.service.http.whiteboard.HttpWhiteboardConstants;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
@@ -79,11 +73,6 @@ import com.google.gson.JsonObject;
  * {@code Cache-Control: private, no-cache}: a browser revalidates, and an
  * unchanged file costs one metadata request (304).
  */
-@Component(service = Servlet.class, property = {
-		HttpWhiteboardConstants.HTTP_WHITEBOARD_SERVLET_PATTERN + "=" + CloudEntry.CONTENT_PATH + "/*",
-		HttpWhiteboardConstants.HTTP_WHITEBOARD_CONTEXT_SELECT + "=("
-				+ HttpWhiteboardConstants.HTTP_WHITEBOARD_CONTEXT_NAME + "=org.osgi.service.http)",
-		HttpWhiteboardConstants.HTTP_WHITEBOARD_SERVLET_ASYNC_SUPPORTED + "=true" })
 public class CloudServlet extends CmsServlet {
 
 	private static final long serialVersionUID = 1L;
@@ -367,35 +356,35 @@ public class CloudServlet extends CmsServlet {
 	private void upload(HttpServletRequest request, HttpServletResponse response, String userId,
 			CloudProvider provider, Target target) throws IOException, RepositoryException {
 		response.setHeader("Cache-Control", "no-store");
-		if (!ServletFileUpload.isMultipartContent(request)) {
+		String contentType = request.getContentType();
+		if (contentType == null || !contentType.toLowerCase(Locale.ROOT).startsWith("multipart/form-data")) {
 			error(response, HttpServletResponse.SC_BAD_REQUEST, "bad_request", "A multipart body is expected.");
 			return;
 		}
-		DiskFileItemFactory factory = new DiskFileItemFactory();
-		File tempDir = (File) request.getServletContext().getAttribute(ServletContext.TEMPDIR);
-		if (tempDir != null) {
-			factory.setRepository(tempDir);
-		}
-		List<FileItem> items;
+		List<Part> items;
 		try {
-			items = new ServletFileUpload(factory).parseRequest(request);
+			items = new ArrayList<>(request.getParts());
 		} catch (Throwable ex) {
 			throw new IOException("The upload could not be read: " + ex.getMessage(), ex);
 		}
 		try {
 			CloudFiles.Conflict conflict = CloudFiles.Conflict.RENAME;
-			List<FileItem> files = new ArrayList<>();
-			for (FileItem item : items) {
-				if (item.isFormField()) {
-					if ("conflict".equals(item.getFieldName())) {
+			List<Part> files = new ArrayList<>();
+			for (Part item : items) {
+				if (item.getSubmittedFileName() == null) {
+					if ("conflict".equals(item.getName())) {
 						try {
-							conflict = CloudFiles.Conflict.valueOf(item.getString(StandardCharsets.UTF_8.name()).trim()
+							String value;
+							try (InputStream in = item.getInputStream()) {
+								value = new String(IOs.toByteArray(in), StandardCharsets.UTF_8);
+							}
+							conflict = CloudFiles.Conflict.valueOf(value.trim()
 									.toUpperCase());
 						} catch (Throwable ex) {
 							throw new IllegalArgumentException("conflict must be FAIL, REPLACE or RENAME.");
 						}
 					}
-				} else if (item.getName() != null && !item.getName().isBlank()) {
+				} else if (!item.getSubmittedFileName().isBlank()) {
 					files.add(item);
 				}
 			}
@@ -407,8 +396,8 @@ public class CloudServlet extends CmsServlet {
 			CloudFiles.call(userId, target.provider, token -> provider.get(token, target.driveId, folderId));
 			String token = CloudFiles.token(userId, target.provider);
 			List<Map<String, Object>> uploaded = new ArrayList<>();
-			for (FileItem file : files) {
-				String name = file.getName();
+			for (Part file : files) {
+				String name = file.getSubmittedFileName();
 				int slash = Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\'));
 				if (slash >= 0) {
 					name = name.substring(slash + 1);
@@ -429,7 +418,7 @@ public class CloudServlet extends CmsServlet {
 			response.setContentType("application/json; charset=UTF-8");
 			response.getWriter().write(GSON.toJson(uploaded));
 		} finally {
-			for (FileItem item : items) {
+			for (Part item : items) {
 				try {
 					item.delete();
 				} catch (Throwable ignore) {

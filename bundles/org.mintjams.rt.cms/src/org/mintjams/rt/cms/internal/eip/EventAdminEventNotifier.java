@@ -29,7 +29,6 @@ import org.apache.camel.CamelContext;
 import org.apache.camel.Endpoint;
 import org.apache.camel.Exchange;
 import org.apache.camel.Route;
-import org.apache.camel.Service;
 import org.apache.camel.spi.CamelEvent;
 import org.apache.camel.support.EventNotifierSupport;
 import org.apache.commons.lang3.StringUtils;
@@ -42,10 +41,10 @@ import org.slf4j.LoggerFactory;
  * integration engine's runtime lifecycle to the OSGi <strong>EventAdmin</strong>
  * service for a single workspace &mdash; without any route authoring.
  *
- * <p>This is the Camel counterpart of the BPM (Camunda) EventAdmin bridge
+ * <p>This is the integration engine's counterpart of the BPM EventAdmin bridge
  * ({@code org.mintjams.rt.cms.internal.bpm.event.BpmEventDispatcher}). Where the
  * BPM bridge republishes process-engine activity, this notifier republishes
- * {@link CamelEvent}s &mdash; CamelContext, Route, Exchange, Step and Service
+ * {@link CamelEvent}s &mdash; engine, Route, Exchange, Step and Service
  * lifecycle &mdash; so other bundles, EIP routes, GraphQL subscriptions and
  * server-side scripts can observe the engine through one consistent event
  * vocabulary.
@@ -58,15 +57,20 @@ import org.slf4j.LoggerFactory;
  * automatically. The bridge is installed once in {@link WorkspaceCamelContext}.
  *
  * <h3>Topics</h3>
- * Topics follow the convention shared with the rest of the CMS: the
- * fully-qualified name of a stable Camel public-API type with {@code .} replaced
- * by {@code /}, suffixed with an upper-case action. The four roots are:
+ * Topics are {@code org/mintjams/eip/<Type>/<ACTION>}. The types are this
+ * product's names, the {@code TYPE_} constants, not names derived from engine
+ * classes, so that the topics stay the same whichever engine runs the routes.
+ * The roots are:
  * <pre>
- * org/apache/camel/CamelContext/&lt;ACTION&gt;
- * org/apache/camel/Route/&lt;ACTION&gt;
- * org/apache/camel/Exchange/&lt;ACTION&gt;   (also carries Step actions)
- * org/apache/camel/Service/&lt;ACTION&gt;
+ * org/mintjams/eip/Engine/&lt;ACTION&gt;
+ * org/mintjams/eip/Route/&lt;ACTION&gt;
+ * org/mintjams/eip/Exchange/&lt;ACTION&gt;   (also carries Step actions)
+ * org/mintjams/eip/Service/&lt;ACTION&gt;
+ * org/mintjams/eip/Event/&lt;TYPE&gt;      (any other engine event)
  * </pre>
+ * The deployment of route files is announced under
+ * {@code org/mintjams/eip/Deployment/<ACTION>} by
+ * {@link WorkspaceIntegrationEngineProvider}.
  *
  * <h3>Properties</h3>
  * Every event carries {@code workspace} (the originating workspace name) and
@@ -79,7 +83,7 @@ import org.slf4j.LoggerFactory;
  * disturb the engine.
  *
  * <h3>What is published by default</h3>
- * CamelContext, Route and Service events are low-frequency and enabled by
+ * Engine, Route and Service events are low-frequency and enabled by
  * default. Exchange and Step events fire <em>per message</em> and can be very
  * high volume, so they are disabled by default and must be switched on
  * explicitly (see {@link #setPublishExchangeEvents(boolean)} /
@@ -97,11 +101,19 @@ public class EventAdminEventNotifier extends EventNotifierSupport {
 	/** Property carrying the event timestamp (epoch millis) on every event. */
 	public static final String PROPERTY_TIMESTAMP = "timestamp";
 
-	// -- Topic roots (stable Camel public-API types) --
-	private static final String TOPIC_CAMEL_CONTEXT = CamelContext.class.getName().replace(".", "/");
-	private static final String TOPIC_ROUTE = Route.class.getName().replace(".", "/");
-	private static final String TOPIC_EXCHANGE = Exchange.class.getName().replace(".", "/");
-	private static final String TOPIC_SERVICE = Service.class.getName().replace(".", "/");
+	/** The root of every integration topic: {@code org/mintjams/eip/<Type>/<ACTION>}. */
+	public static final String TOPIC_PREFIX = "org/mintjams/eip/";
+
+	public static final String TYPE_ENGINE = "Engine";
+	public static final String TYPE_DEPLOYMENT = "Deployment";
+	public static final String TYPE_ROUTE = "Route";
+	public static final String TYPE_EXCHANGE = "Exchange";
+	public static final String TYPE_SERVICE = "Service";
+	/** Any other engine event; the action is the event's type. */
+	public static final String TYPE_EVENT = "Event";
+
+	public static final String ACTION_DEPLOYED = "DEPLOYED";
+	public static final String ACTION_UNDEPLOYED = "UNDEPLOYED";
 
 	// -- Correlation header shared with ExchangeHistoryEventNotifier --
 	private static final String HEADER_BUSINESS_KEY = "mi:history.businessKey";
@@ -159,37 +171,37 @@ public class EventAdminEventNotifier extends EventNotifierSupport {
 			return;
 		}
 
-		Class<?> type;
+		String type;
 		String action;
 		Map<String, Object> properties = newProperties(event);
 
 		if (event instanceof CamelEvent.ExchangeEvent) {
 			// StepEvent is an ExchangeEvent too — disambiguate first.
 			if (event instanceof CamelEvent.StepEvent) {
-				type = Exchange.class;
+				type = TYPE_EXCHANGE;
 				action = stepAction(event);
 				populateStep((CamelEvent.StepEvent) event, properties);
 			} else {
-				type = Exchange.class;
+				type = TYPE_EXCHANGE;
 				action = exchangeAction(event);
 				populateExchange((CamelEvent.ExchangeEvent) event, properties);
 			}
 		} else if (event instanceof CamelEvent.RouteEvent) {
-			type = Route.class;
+			type = TYPE_ROUTE;
 			action = routeAction(event);
 			populateRoute((CamelEvent.RouteEvent) event, properties);
 		} else if (event instanceof CamelEvent.CamelContextEvent) {
-			type = CamelContext.class;
+			type = TYPE_ENGINE;
 			action = contextAction(event);
 			populateContext((CamelEvent.CamelContextEvent) event, properties);
 		} else if (event instanceof CamelEvent.ServiceEvent) {
-			type = Service.class;
+			type = TYPE_SERVICE;
 			action = serviceAction(event);
 			populateService((CamelEvent.ServiceEvent) event, properties);
 		} else {
 			// Custom / unknown events: still bridge them generically so the
 			// vocabulary stays open rather than silently dropping anything.
-			type = CamelEvent.class;
+			type = TYPE_EVENT;
 			action = upper(event.getType());
 		}
 
@@ -283,8 +295,8 @@ public class EventAdminEventNotifier extends EventNotifierSupport {
 	private void populateContext(CamelEvent.CamelContextEvent event, Map<String, Object> properties) {
 		CamelContext context = event.getContext();
 		if (context != null) {
-			put(properties, "camelContextName", context.getName());
-			put(properties, "camelContextManagementName", context.getManagementName());
+			put(properties, "engineName", context.getName());
+			put(properties, "engineManagementName", context.getManagementName());
 		}
 		putCause(properties, cause(event));
 	}
@@ -299,7 +311,7 @@ public class EventAdminEventNotifier extends EventNotifierSupport {
 				put(properties, "endpointUri", endpoint.getEndpointUri());
 			}
 			if (route.getCamelContext() != null) {
-				put(properties, "camelContextName", route.getCamelContext().getName());
+				put(properties, "engineName", route.getCamelContext().getName());
 			}
 		}
 
@@ -367,7 +379,7 @@ public class EventAdminEventNotifier extends EventNotifierSupport {
 			put(properties, "fromEndpoint", exchange.getFromEndpoint().getEndpointUri());
 		}
 		if (exchange.getContext() != null) {
-			put(properties, "camelContextName", exchange.getContext().getName());
+			put(properties, "engineName", exchange.getContext().getName());
 		}
 		put(properties, "businessKey", exchange.getIn().getHeader(HEADER_BUSINESS_KEY, String.class));
 	}
@@ -385,12 +397,11 @@ public class EventAdminEventNotifier extends EventNotifierSupport {
 	// ------------------------------------------------------------------
 
 	/**
-	 * Builds the EventAdmin topic for the given type and action, mirroring the
-	 * {@code Class.getName().replace(".", "/") + "/" + action} convention used by
-	 * the BPM bridge and the existing CMS deployment events.
+	 * Builds the EventAdmin topic for the given type (a {@code TYPE_} constant)
+	 * and action.
 	 */
-	private String topic(Class<?> type, String action) {
-		return type.getName().replace(".", "/") + "/" + action;
+	public static String topic(String type, String action) {
+		return TOPIC_PREFIX + type + "/" + action;
 	}
 
 	/**

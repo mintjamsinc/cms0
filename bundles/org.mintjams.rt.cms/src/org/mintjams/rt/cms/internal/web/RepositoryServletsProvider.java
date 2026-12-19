@@ -26,14 +26,14 @@ import java.io.Closeable;
 import java.io.IOException;
 
 import javax.jcr.RepositoryException;
-import javax.servlet.Servlet;
-import javax.servlet.http.HttpServlet;
+import jakarta.servlet.Servlet;
+import jakarta.servlet.http.HttpServlet;
 
 import org.mintjams.rt.cms.internal.CmsService;
 import org.mintjams.rt.cms.internal.CmsConfiguration;
 import org.mintjams.tools.io.Closer;
 import org.mintjams.tools.osgi.Registration;
-import org.osgi.service.http.whiteboard.HttpWhiteboardConstants;
+import org.osgi.service.servlet.whiteboard.HttpWhiteboardConstants;
 
 public class RepositoryServletsProvider implements Closeable {
 

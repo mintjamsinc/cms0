@@ -44,6 +44,7 @@ import org.apache.camel.ServiceStatus;
 import org.mintjams.jcr.WorkspaceManager;
 import org.mintjams.rt.cms.internal.CmsService;
 import org.mintjams.rt.cms.internal.bpm.WorkspaceProcessEngineProvider;
+import org.mintjams.rt.cms.internal.eip.EventAdminEventNotifier;
 import org.mintjams.rt.cms.internal.eip.WorkspaceIntegrationEngineProvider;
 import org.mintjams.rt.cms.internal.operations.OperationNodes.DesiredState;
 import org.mintjams.rt.cms.internal.operations.OperationNodes.NodeReport;
@@ -93,7 +94,7 @@ public class WorkspaceReconciler implements Closeable {
 	/** Reports of a node that left the registry are dropped once they are this old. */
 	private static final long DEPARTED_NODE_RETENTION_MILLIS = 24L * 60L * 60L * 1000L;
 	private static final String NODE_EVENT_TOPIC = javax.jcr.Node.class.getName().replace(".", "/") + "/*";
-	private static final String ROUTE_EVENT_TOPIC = "org/apache/camel/Route/*";
+	private static final String ROUTE_EVENT_TOPIC = EventAdminEventNotifier.topic(EventAdminEventNotifier.TYPE_ROUTE, "*");
 
 	private final Closer fCloser = Closer.create();
 	private final Object fLock = new Object();
@@ -139,40 +140,41 @@ public class WorkspaceReconciler implements Closeable {
 			boolean coldStart = !ClusterNodes.isAnyOtherNodeAlive(session);
 			List<String> unfinishedDeletions = new ArrayList<>();
 
-			for (String workspaceName : session.getWorkspace().getAccessibleWorkspaceNames()) {
-				if (SYSTEM_WORKSPACE_NAME.equals(workspaceName)) {
-					continue;
-				}
-
-				Run autoStartRun = autoStartRunOf(workspaceName);
-				DesiredState desired = OperationNodes.readDesired(session, workspaceName);
-				if (desired == null) {
-					desired = new DesiredState(Presence.PRESENT, autoStartRun, 0L);
-					OperationNodes.writeDesired(session, workspaceName, desired);
-				} else if (desired.presence == Presence.ABSENT) {
-					if (coldStart) {
-						unfinishedDeletions.add(workspaceName);
-					}
-					stopped.add(workspaceName);
-					continue;
-				} else if (coldStart && desired.run != autoStartRun) {
-					desired = desired.withRun(autoStartRun);
-					OperationNodes.writeDesired(session, workspaceName, desired);
-				}
-
-				fAppliedRestart.put(workspaceName, desired.restartGeneration);
-				fAppliedRetry.put(workspaceName, OperationNodes.readRetryGeneration(session, workspaceName, fNodeId));
-				if (desired.run != Run.RUNNING) {
-					stopped.add(workspaceName);
-				}
-			}
-			try {
-				session.save();
-			} catch (RepositoryException ex) {
-				// Another node booting at the same moment wrote the same records;
-				// the values it wrote are the ones computed here.
+			try (OperationsLock lock = OperationsLock.take()) {
 				session.refresh(false);
-				CmsService.getLogger(getClass()).warn("Could not record the desired workspace states at boot.", ex);
+				for (String workspaceName : session.getWorkspace().getAccessibleWorkspaceNames()) {
+					if (SYSTEM_WORKSPACE_NAME.equals(workspaceName)) {
+						continue;
+					}
+
+					Run autoStartRun = autoStartRunOf(workspaceName);
+					DesiredState desired = OperationNodes.readDesired(session, workspaceName);
+					if (desired == null) {
+						desired = new DesiredState(Presence.PRESENT, autoStartRun, 0L);
+						OperationNodes.writeDesired(session, workspaceName, desired);
+					} else if (desired.presence == Presence.ABSENT) {
+						if (coldStart) {
+							unfinishedDeletions.add(workspaceName);
+						}
+						stopped.add(workspaceName);
+						continue;
+					} else if (coldStart && desired.run != autoStartRun) {
+						desired = desired.withRun(autoStartRun);
+						OperationNodes.writeDesired(session, workspaceName, desired);
+					}
+
+					fAppliedRestart.put(workspaceName, desired.restartGeneration);
+					fAppliedRetry.put(workspaceName, OperationNodes.readRetryGeneration(session, workspaceName, fNodeId));
+					if (desired.run != Run.RUNNING) {
+						stopped.add(workspaceName);
+					}
+				}
+				try {
+					session.save();
+				} catch (RepositoryException ex) {
+					session.refresh(false);
+					CmsService.getLogger(getClass()).warn("Could not record the desired workspace states at boot.", ex);
+				}
 			}
 
 			WorkspaceManager workspaceManager = workspaceManager(session);
@@ -180,8 +182,11 @@ public class WorkspaceReconciler implements Closeable {
 				try {
 					workspaceManager.closeWorkspaceForRemoval(workspaceName);
 					workspaceManager.removeWorkspaceDirectory(workspaceName);
-					OperationNodes.removeWorkspace(session, workspaceName);
-					session.save();
+					try (OperationsLock lock = OperationsLock.take()) {
+						session.refresh(false);
+						OperationNodes.removeWorkspace(session, workspaceName);
+						session.save();
+					}
 					CmsService.getLogger(getClass()).info("Completed the unfinished deletion of the workspace: " + workspaceName);
 					CmsService.postWorkspaceDeleted(workspaceName);
 				} catch (Throwable ex) {
@@ -389,10 +394,17 @@ public class WorkspaceReconciler implements Closeable {
 				return;
 			}
 			// A workspace created through the JCR API directly has no record yet:
-			// adopt it, so the other nodes open it too.
-			desired = new DesiredState(Presence.PRESENT, autoStartRunOf(workspaceName), 0L);
-			OperationNodes.writeDesired(session, workspaceName, desired);
-			session.save();
+			// adopt it, so the other nodes open it too. A lifecycle job that has
+			// just created the workspace may have written the record meanwhile.
+			try (OperationsLock lock = OperationsLock.take()) {
+				session.refresh(false);
+				desired = OperationNodes.readDesired(session, workspaceName);
+				if (desired == null) {
+					desired = new DesiredState(Presence.PRESENT, autoStartRunOf(workspaceName), 0L);
+					OperationNodes.writeDesired(session, workspaceName, desired);
+					session.save();
+				}
+			}
 		}
 
 		if (desired.presence == Presence.ABSENT) {
@@ -491,9 +503,19 @@ public class WorkspaceReconciler implements Closeable {
 		fAppliedRetry.remove(workspaceName);
 		fLastReports.remove(workspaceName);
 		fLastRouteReports.remove(workspaceName);
-		if (OperationNodes.readReport(session, workspaceName, fNodeId) != null) {
-			OperationNodes.removeNode(session, workspaceName, fNodeId);
-			session.save();
+		if (OperationNodes.readReport(session, workspaceName, fNodeId) == null) {
+			return;
+		}
+		try (OperationsLock lock = OperationsLock.take()) {
+			session.refresh(false);
+			// A workspace of the same name created meanwhile has a record again.
+			if (OperationNodes.readDesired(session, workspaceName) != null) {
+				return;
+			}
+			if (OperationNodes.readReport(session, workspaceName, fNodeId) != null) {
+				OperationNodes.removeNode(session, workspaceName, fNodeId);
+				session.save();
+			}
 		}
 	}
 
@@ -515,8 +537,9 @@ public class WorkspaceReconciler implements Closeable {
 
 	private void writeReport(Session session, String workspaceName, NodeReport report) throws RepositoryException {
 		// A workspace whose record is gone (its deletion completed) is not
-		// reported, or the report would bring back a part of the record.
-		if (!SYSTEM_WORKSPACE_NAME.equals(workspaceName) && OperationNodes.readDesired(session, workspaceName) == null) {
+		// reported, or the report would bring back a part of the record. Checked
+		// again under the lock: the deletion may complete meanwhile.
+		if (!hasRecord(session, workspaceName)) {
 			return;
 		}
 		String fingerprint = report.fingerprint();
@@ -524,17 +547,33 @@ public class WorkspaceReconciler implements Closeable {
 				&& OperationNodes.readReport(session, workspaceName, fNodeId) != null) {
 			return;
 		}
-		OperationNodes.writeReport(session, workspaceName, report);
-		session.save();
+		try (OperationsLock lock = OperationsLock.take()) {
+			session.refresh(false);
+			if (!hasRecord(session, workspaceName)) {
+				return;
+			}
+			OperationNodes.writeReport(session, workspaceName, report);
+			session.save();
+		}
 		fLastReports.put(workspaceName, fingerprint);
+	}
+
+	private static boolean hasRecord(Session session, String workspaceName) throws RepositoryException {
+		return SYSTEM_WORKSPACE_NAME.equals(workspaceName) || OperationNodes.readDesired(session, workspaceName) != null;
+	}
+
+	/** Whether a workspace's routes are reported: not when it has no record, or is being deleted. */
+	private static boolean reportsRoutes(Session session, String workspaceName) throws RepositoryException {
+		DesiredState desired = OperationNodes.readDesired(session, workspaceName);
+		return desired != null && desired.presence != Presence.ABSENT;
 	}
 
 	private void reportRoutes(Session session, String workspaceName) throws RepositoryException {
 		// A workspace being deleted has no routes to report, and its record is
 		// removed by the deletion once every node has closed it: writing here
-		// would race that removal, or bring part of the record back after it.
-		DesiredState desired = OperationNodes.readDesired(session, workspaceName);
-		if (desired == null || desired.presence == Presence.ABSENT) {
+		// would bring part of the record back after it. Checked again under the
+		// lock: the deletion may begin meanwhile.
+		if (!reportsRoutes(session, workspaceName)) {
 			return;
 		}
 		Map<String, String> statuses = new TreeMap<>();
@@ -552,8 +591,14 @@ public class WorkspaceReconciler implements Closeable {
 		if (fingerprint.equals(fLastRouteReports.get(workspaceName))) {
 			return;
 		}
-		OperationNodes.writeRouteReport(session, workspaceName, fNodeId, statuses);
-		session.save();
+		try (OperationsLock lock = OperationsLock.take()) {
+			session.refresh(false);
+			if (!reportsRoutes(session, workspaceName)) {
+				return;
+			}
+			OperationNodes.writeRouteReport(session, workspaceName, fNodeId, statuses);
+			session.save();
+		}
 		fLastRouteReports.put(workspaceName, fingerprint);
 	}
 
@@ -567,19 +612,36 @@ public class WorkspaceReconciler implements Closeable {
 			registered.add(node.nodeId);
 		}
 		long threshold = System.currentTimeMillis() - DEPARTED_NODE_RETENTION_MILLIS;
-		boolean changed = false;
+		Map<String, List<String>> departed = new TreeMap<>();
 		for (String workspaceName : OperationNodes.listWorkspaces(session)) {
 			for (NodeReport report : OperationNodes.readReports(session, workspaceName).values()) {
 				if (registered.contains(report.nodeId) || report.updated == null
 						|| report.updated.getTimeInMillis() > threshold) {
 					continue;
 				}
-				OperationNodes.removeNode(session, workspaceName, report.nodeId);
-				changed = true;
+				departed.computeIfAbsent(workspaceName, k -> new ArrayList<>()).add(report.nodeId);
 			}
 		}
-		if (changed) {
-			session.save();
+		if (departed.isEmpty()) {
+			return;
+		}
+		try (OperationsLock lock = OperationsLock.take()) {
+			session.refresh(false);
+			boolean changed = false;
+			for (Map.Entry<String, List<String>> entry : departed.entrySet()) {
+				for (String nodeId : entry.getValue()) {
+					// Read again: the record may have gone, or the node reported again.
+					NodeReport report = OperationNodes.readReport(session, entry.getKey(), nodeId);
+					if (report == null || report.updated == null || report.updated.getTimeInMillis() > threshold) {
+						continue;
+					}
+					OperationNodes.removeNode(session, entry.getKey(), nodeId);
+					changed = true;
+				}
+			}
+			if (changed) {
+				session.save();
+			}
 		}
 	}
 

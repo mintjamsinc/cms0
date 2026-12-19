@@ -22,8 +22,8 @@
 
 package org.mintjams.rt.cms.internal.web;
 
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 
 /**
  * HTTP conditional-request and cache-control helper for raw (non-rendered)

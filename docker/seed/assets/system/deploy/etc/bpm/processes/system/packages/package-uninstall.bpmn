@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-                  xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+                  xmlns:operaton="http://operaton.org/schema/1.0/bpmn"
                   id="Definitions_package_uninstall" targetNamespace="http://bpmn.io/schema/bpmn">
   <!-- Uninstalls installed packages from this workspace from the Tasks app,
        several at a time.
@@ -24,12 +24,12 @@
        loops back to dispatch the uninstallation again (action=rerun) after a
        failure.
 
-       The formKeys use {{lastModified}}, not ${...}: Camunda evaluates task
+       The formKeys use {{lastModified}}, not ${...}: the engine evaluates task
        formKeys as JUEL (which would swallow ${...}), while the tasks app
        substitutes {{...}} itself for cache busting.
 
        Progress is deliberately NOT kept in process variables - every
-       variable write emits Camunda history. The job writes progress and its
+       variable write emits engine history. The job writes progress and its
        result to its /var/jobs record only; the process carries just the
        selected ids and the job id. -->
 
@@ -38,26 +38,26 @@
 
   <bpmn:process id="package-uninstall" name="Uninstall Packages" isExecutable="true">
     <bpmn:startEvent id="StartEvent_uninstall" name="Uninstallation decided"
-                     camunda:formKey="cms:/etc/bpm/forms/system/packages/uninstall-start.html?t={{lastModified}}"
-                     camunda:initiator="initiator">
+                     operaton:formKey="cms:/etc/bpm/forms/system/packages/uninstall-start.html?t={{lastModified}}"
+                     operaton:initiator="initiator">
       <bpmn:outgoing>Flow_start_dispatch</bpmn:outgoing>
     </bpmn:startEvent>
 
     <bpmn:serviceTask id="ServiceTask_dispatch" name="Dispatch Uninstallation"
-                      camunda:class="org.mintjams.script.bpm.CmsDelegate">
+                      operaton:class="org.mintjams.script.bpm.CmsDelegate">
       <bpmn:extensionElements>
-        <camunda:field name="path">
-          <camunda:string>/etc/bpm/scripts/system/packages/uninstall-dispatch.groovy</camunda:string>
-        </camunda:field>
-        <camunda:field name="inputs">
-          <camunda:string>initiator,packageIds</camunda:string>
-        </camunda:field>
-        <camunda:field name="outputs">
-          <camunda:string>jobId</camunda:string>
-        </camunda:field>
-        <camunda:field name="runAs">
-          <camunda:string>package-service-user</camunda:string>
-        </camunda:field>
+        <operaton:field name="path">
+          <operaton:string>/etc/bpm/scripts/system/packages/uninstall-dispatch.groovy</operaton:string>
+        </operaton:field>
+        <operaton:field name="inputs">
+          <operaton:string>initiator,packageIds</operaton:string>
+        </operaton:field>
+        <operaton:field name="outputs">
+          <operaton:string>jobId</operaton:string>
+        </operaton:field>
+        <operaton:field name="runAs">
+          <operaton:string>package-service-user</operaton:string>
+        </operaton:field>
       </bpmn:extensionElements>
       <bpmn:incoming>Flow_start_dispatch</bpmn:incoming>
       <bpmn:incoming>Flow_rerun_dispatch</bpmn:incoming>
@@ -74,8 +74,8 @@
     </bpmn:boundaryEvent>
 
     <bpmn:userTask id="UserTask_progress" name="Package Uninstallation Progress"
-                   camunda:formKey="cms:/etc/bpm/forms/system/packages/progress.html?t={{lastModified}}"
-                   camunda:assignee="${initiator}">
+                   operaton:formKey="cms:/etc/bpm/forms/system/packages/progress.html?t={{lastModified}}"
+                   operaton:assignee="${initiator}">
       <bpmn:incoming>Flow_dispatch_progress</bpmn:incoming>
       <bpmn:outgoing>Flow_progress_gateway</bpmn:outgoing>
     </bpmn:userTask>

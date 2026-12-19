@@ -25,9 +25,9 @@ package org.mintjams.rt.cms.internal.web;
 import java.util.Collections;
 import java.util.Enumeration;
 
-import javax.servlet.ServletContext;
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpSession;
+import jakarta.servlet.ServletContext;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpSession;
 
 /**
  * The {@code session} that web scripts and templates see. It accepts only
@@ -96,30 +96,15 @@ public final class ScriptSession implements HttpSession {
 	}
 
 	@Override
-	public javax.servlet.http.HttpSessionContext getSessionContext() {
-		return session().getSessionContext();
-	}
-
-	@Override
 	public Object getAttribute(String name) {
 		HttpSession session = existing();
 		return (session == null) ? null : session.getAttribute(name);
 	}
 
 	@Override
-	public Object getValue(String name) {
-		return getAttribute(name);
-	}
-
-	@Override
 	public Enumeration<String> getAttributeNames() {
 		HttpSession session = existing();
 		return (session == null) ? Collections.emptyEnumeration() : session.getAttributeNames();
-	}
-
-	@Override
-	public String[] getValueNames() {
-		return Collections.list(getAttributeNames()).toArray(String[]::new);
 	}
 
 	@Override
@@ -133,21 +118,11 @@ public final class ScriptSession implements HttpSession {
 	}
 
 	@Override
-	public void putValue(String name, Object value) {
-		setAttribute(name, value);
-	}
-
-	@Override
 	public void removeAttribute(String name) {
 		HttpSession session = existing();
 		if (session != null) {
 			session.removeAttribute(name);
 		}
-	}
-
-	@Override
-	public void removeValue(String name) {
-		removeAttribute(name);
 	}
 
 	@Override

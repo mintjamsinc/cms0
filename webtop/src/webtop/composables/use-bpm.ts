@@ -1,7 +1,7 @@
 /**
  * BPM Composables
  *
- * Composables for working with Camunda BPM via GraphQL.
+ * Composables for working with BPM via GraphQL.
  */
 
 import type {

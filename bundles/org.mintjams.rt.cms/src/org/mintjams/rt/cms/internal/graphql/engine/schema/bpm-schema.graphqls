@@ -1,5 +1,5 @@
 # =============================================================================
-# Platform BPM (Camunda 7) GraphQL schema — preview / side-by-side
+# Platform BPM GraphQL schema — preview / side-by-side
 # =============================================================================
 # Contributed by PlatformBpmWiringContributor, merged into the same graphql-java
 # schema as the core platform SDL (platform-schema.graphqls). It `extend`s the
@@ -7,8 +7,8 @@
 # DateTime, JSON) and PageInfo type.
 #
 # This is the graphql-java migration target of the handmade BpmQueryExecutor /
-# BpmMutationExecutor (Camunda 7), served at /bin/graphql.cgi. The
-# per-workspace Camunda ProcessEngine is obtained exactly as the handmade engine
+# BpmMutationExecutor, served at /bin/graphql.cgi. The
+# per-workspace ProcessEngine is obtained exactly as the handmade engine
 # does (CmsService.getWorkspaceProcessEngineProvider(ws).getProcessEngine()).
 #
 # Coverage:
@@ -74,8 +74,8 @@ extend type Query {
 
 """
 Sort key for the `tasks` query. The resolver receives the enum constant name
-(the same string the handmade engine accepted), so these map 1:1 to its Camunda
-task-sort terms.
+(the same string the handmade engine accepted), so these map 1:1 to the
+process engine's task-sort terms.
 """
 enum TaskSortField {
   ID
@@ -94,7 +94,7 @@ enum SortOrder {
   DESC
 }
 
-"""A Camunda user task. `name` is nullable (Camunda permits unnamed tasks)."""
+"""A user task. `name` is nullable (the process engine permits unnamed tasks)."""
 type Task {
   id: ID!
   name: String
@@ -181,7 +181,7 @@ type ProcessRecord {
 }
 
 """
-A comment somebody wrote in a process (Camunda `TaskService.createComment`):
+A comment somebody wrote in a process (a process engine comment):
 at a task - given with its completion, or left for whoever takes it over -
 or on the process itself (`taskId` null), written by an app when it started
 the process or told it something. Comments are kept at every history level
@@ -227,7 +227,7 @@ extend type Query {
   incidents(first: Int = 50, after: String, processInstanceId: ID, processDefinitionId: String, processDefinitionKey: String, incidentType: String, activityId: String, includeStackTrace: Boolean = false): IncidentConnection!
 }
 
-"""A Camunda runtime incident. Most fields are nullable (incident kinds vary); jobId/jobRetries/stackTrace are populated for failedJob incidents."""
+"""A runtime incident of the process engine. Most fields are nullable (incident kinds vary); jobId/jobRetries/stackTrace are populated for failedJob incidents."""
 type Incident {
   id: ID!
   type: String!
@@ -350,7 +350,7 @@ input CompleteTaskInput {
   withVariablesInReturn: Boolean = false
 }
 
-"""A task comment (Camunda createComment)."""
+"""A task comment (a process engine comment)."""
 type TaskComment {
   id: ID!
   taskId: String!
@@ -443,13 +443,13 @@ type MigrationPlan {
 
 """A handle to a queued migration job; live progress arrives via jobProgress(jobId)."""
 type MigrationJob {
-  """CMS job id (NOT the Camunda batch id) — use as jobProgress(jobId:...)."""
+  """CMS job id (NOT the process engine's batch id) — use as jobProgress(jobId:...)."""
   id: ID!
   """JobManager job type — `migrate-instances`."""
   jobType: String!
   """Initial job status (typically `queued`)."""
   status: String!
-  """Always false for Camunda 7 (the batch cannot be safely cancelled mid-flight)."""
+  """Always false (the process engine's batch cannot be safely cancelled mid-flight)."""
   abortable: Boolean!
 }
 
@@ -472,13 +472,13 @@ input MigrateProcessInstanceInput {
   skipIoMappings: Boolean = false
 }
 
-"""A process/task variable to set. `value` is coerced to a Camunda typed value per `type` (String/Long/Integer/Double/Boolean/Date); a null/unparseable value yields a typed null."""
+"""A process/task variable to set. `value` is coerced to the process engine's typed value per `type` (String/Long/Integer/Double/Boolean/Date); a null/unparseable value yields a typed null."""
 input ProcessVariableInput {
   name: String!
   type: String
   value: JSON!
   """
-  `{transient: true}` sets a transient variable, as in Camunda's REST API:
+  `{transient: true}` sets a transient variable:
   the process sees it until it next waits, and it is never stored nor kept
   in the history. A transient variable cannot take the name of a stored one
   of the same scope (the engine refuses it).
@@ -524,7 +524,7 @@ type ProcessInstance {
   variables: [ProcessVariable!]!
 }
 
-"""A Camunda process/task variable. `value` is the variable's value (Date as ISO-8601, otherwise toString); `valueInfo` is reserved."""
+"""A process/task variable. `value` is the variable's value (Date as ISO-8601, otherwise toString); `valueInfo` is reserved."""
 type ProcessVariable {
   name: String!
   type: String!

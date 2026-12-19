@@ -102,7 +102,7 @@ interface Favorites {
 }
 
 // Server-side scope for the runtime task list. Each option maps to a single
-// listTasks call — Camunda 7 resolves the user's group membership via its
+// listTasks call — the engine resolves the user's group membership via its
 // ReadOnlyIdentityProvider when `candidateUser` is set, so the client never
 // needs to send `candidateGroups`.
 //   assigned  → assignee = me                 (tasks I own)
@@ -215,7 +215,7 @@ function splitFormKeyQuery(formKey: string): { keyPath: string; query: string } 
 //   cms:/content/.../form.html?v={{lastModifiedMs}}  ← verbose / explicit
 //
 // IMPORTANT: tokens use double braces `{{...}}`, NOT `${...}`. The BPM engine
-// is Camunda 7, which evaluates `camunda:formKey` as a JUEL expression
+// evaluates `operaton:formKey` as a JUEL expression
 // (TaskEntity.initializeFormKey → Expression.getValue), so a `${...}` token
 // would be resolved against process variables server-side and collapse to an
 // empty string before it ever reaches this app. JUEL never touches `{{...}}`,
@@ -1719,7 +1719,7 @@ export const App = {
 		// request/reply correlation: a form gets the live GraphQL client and
 		// the BPM / CMS / IdP services this app already built, and calls them
 		// with the signed-in user's credentials. Server-side authorization
-		// (Camunda + JCR ACLs) is the only thing gating what it can do — the
+		// (process engine + JCR ACLs) is the only thing gating what it can do — the
 		// method list here is convenience, not a security boundary.
 		//
 		// Task lifecycle operations still live here rather than being left to
@@ -2416,7 +2416,7 @@ export const App = {
 			};
 		},
 
-		// Camunda Typed Values flow through unchanged; we just default to
+		// The engine's typed values flow through unchanged; we just default to
 		// inferring the type on the server side when omitted.
 		normalizeVariables(input: unknown): ProcessVariableInput[] {
 			if (!input) return [];

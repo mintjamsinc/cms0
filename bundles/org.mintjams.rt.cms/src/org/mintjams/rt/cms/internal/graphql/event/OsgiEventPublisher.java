@@ -47,8 +47,9 @@ import org.reactivestreams.Subscription;
  * Bridges raw OSGi EventAdmin topics to a reactive-streams {@link Publisher} for
  * one GraphQL subscription. This is the sibling of {@link CmsEventPublisher} for
  * event sources that publish to EventAdmin <em>topics</em> rather than through
- * the JCR-scoped {@code WorkspaceCmsEventManager} — e.g. the BPM (Camunda) task /
- * process lifecycle events on {@code org/camunda/bpm/engine/...} topics.
+ * the JCR-scoped {@code WorkspaceCmsEventManager} — e.g. the BPM task / process
+ * lifecycle events on {@code org/mintjams/rt/cms/bpm/...} topics and the route
+ * events on {@code org/mintjams/eip/Route/...}.
  *
  * <p>On subscribe it registers a short-lived {@link EventHandler} service for the
  * given topic patterns, filters each {@link Event} (cheaply, by workspace and the

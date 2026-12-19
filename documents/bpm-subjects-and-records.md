@@ -16,8 +16,8 @@ shows of it:
   the line of its records, its user tasks and its comments.
 - **comment** — what a person wrote: the note given when the process was
   started, the comment given with a decision, a note left for whoever takes
-  a task over, the note given when something was published. Kept as Camunda
-  comments (`TaskService.createComment`) with who wrote them and when -
+  a task over, the note given when something was published. Kept as the
+  engine's comments (`TaskService.createComment`) with who wrote them and when -
   never as process variables. See "Comments" below.
 
 All of it is declared in the BPMN. A process that declares nothing looks as
@@ -29,34 +29,36 @@ Implementation: `org.mintjams.rt.cms.internal.bpm.record` (`ProcessRecords`,
 
 ## Declaring them
 
-Camunda extension properties, on the process and on its steps:
+Extension properties, on the process and on its steps (the `operaton:` prefix
+is declared on `bpmn:definitions` as
+`xmlns:operaton="http://operaton.org/schema/1.0/bpmn"`):
 
 ```xml
 <bpmn:process id="expense-claim" name="Expense Claim" isExecutable="true">
   <bpmn:extensionElements>
-    <camunda:properties>
-      <camunda:property name="app" value="expenses"/>
-      <camunda:property name="subject" value="Expense claim: {{title}} ({{amount}})"/>
-    </camunda:properties>
+    <operaton:properties>
+      <operaton:property name="app" value="expenses"/>
+      <operaton:property name="subject" value="Expense claim: {{title}} ({{amount}})"/>
+    </operaton:properties>
   </bpmn:extensionElements>
 
   <bpmn:startEvent id="StartEvent_claim" name="Claimed">
     <bpmn:extensionElements>
-      <camunda:properties>
-        <camunda:property name="record" value="true"/>
-      </camunda:properties>
+      <operaton:properties>
+        <operaton:property name="record" value="true"/>
+      </operaton:properties>
     </bpmn:extensionElements>
   </bpmn:startEvent>
 
-  <bpmn:userTask id="UserTask_review" name="Review the Claim" camunda:assignee="${manager}"/>
+  <bpmn:userTask id="UserTask_review" name="Review the Claim" operaton:assignee="${manager}"/>
 
   <bpmn:serviceTask id="ServiceTask_pay" name="Pay">
     ...
     <bpmn:boundaryEvent id="Event_refused" name="Payment refused" attachedToRef="ServiceTask_pay">
       <bpmn:extensionElements>
-        <camunda:properties>
-          <camunda:property name="body" value="{{paymentError}}"/>
-        </camunda:properties>
+        <operaton:properties>
+          <operaton:property name="body" value="{{paymentError}}"/>
+        </operaton:properties>
       </bpmn:extensionElements>
       ...
   ...
@@ -150,7 +152,7 @@ A record holds:
   names at that moment** — a later change of the variable does not change
   the record.
 
-Records are kept as Camunda comments of the process instance the step ran
+Records are kept as comments of the process instance the step ran
 in (action `WebtopRecord`; a call activity's child process keeps its own), so
 they live and are cleaned up with the rest of its history (history time to
 live, removal time). A script that reads the comments of a process or task
@@ -160,7 +162,7 @@ recorded, and steps passed before this version have no records.
 
 ## Comments
 
-What a person writes in a process is a Camunda comment
+What a person writes in a process is an engine comment
 (`TaskService.createComment`), not a process variable: the engine keeps who
 wrote it and when, and several people who hold a task in turn each keep
 their own.
@@ -308,7 +310,7 @@ author of a mail decides what goes into its subject.
 
 ## Notes for process authors
 
-- Assign a task to the person it is for (`camunda:assignee`) when the process
+- Assign a task to the person it is for (`operaton:assignee`) when the process
   knows who that is: it is then in their inbox under "Assigned to me", the
   engine's task notice tells them (`webtop-notifications.md`), and the history
   shows it among the processes they took part in. Candidates

@@ -509,23 +509,30 @@ public final class WorkspaceOperations {
 		}
 	}
 
+	/**
+	 * Reads and writes the records under {@link OperationsLock}, so the write
+	 * never races a reconciler's, and what it decides on is still current when
+	 * it saves.
+	 */
 	private static <T> T write(String userId, SessionWork<T> work) throws RepositoryException {
 		CmsServiceCredentials credentials = (userId != null) ? new CmsServiceCredentials(userId) : new CmsServiceCredentials();
-		Session session = CmsService.getRepository().login(credentials, SYSTEM_WORKSPACE_NAME);
-		try {
-			T result = work.run(session);
-			session.save();
-			return result;
-		} catch (Exception ex) {
+		try (OperationsLock lock = OperationsLock.take()) {
+			Session session = CmsService.getRepository().login(credentials, SYSTEM_WORKSPACE_NAME);
 			try {
-				session.refresh(false);
-			} catch (Throwable ignore) {}
-			if (ex instanceof RepositoryException) {
-				throw (RepositoryException) ex;
+				T result = work.run(session);
+				session.save();
+				return result;
+			} catch (Exception ex) {
+				try {
+					session.refresh(false);
+				} catch (Throwable ignore) {}
+				if (ex instanceof RepositoryException) {
+					throw (RepositoryException) ex;
+				}
+				throw new RepositoryException(ex.getMessage(), ex);
+			} finally {
+				session.logout();
 			}
-			throw new RepositoryException(ex.getMessage(), ex);
-		} finally {
-			session.logout();
 		}
 	}
 

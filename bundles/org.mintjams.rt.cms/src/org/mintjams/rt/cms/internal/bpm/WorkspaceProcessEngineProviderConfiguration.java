@@ -35,20 +35,20 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
-import org.camunda.bpm.engine.ProcessEngine;
-import org.camunda.bpm.engine.ProcessEngineConfiguration;
-import org.camunda.bpm.engine.ProcessEngineException;
-import org.camunda.bpm.engine.impl.bpmn.parser.BpmnParseListener;
-import org.camunda.bpm.engine.impl.cfg.ProcessEngineConfigurationImpl;
-import org.camunda.bpm.engine.impl.cfg.ProcessEnginePlugin;
-import org.camunda.bpm.engine.impl.scripting.ExecutableScript;
-import org.camunda.bpm.engine.impl.scripting.ScriptFactory;
-import org.camunda.bpm.engine.impl.scripting.engine.BeansResolverFactory;
-import org.camunda.bpm.engine.impl.scripting.engine.DefaultScriptEngineResolver;
-import org.camunda.bpm.engine.impl.scripting.engine.ResolverFactory;
-import org.camunda.bpm.engine.impl.scripting.engine.ScriptBindingsFactory;
-import org.camunda.bpm.engine.impl.scripting.engine.ScriptingEngines;
-import org.camunda.bpm.engine.impl.scripting.engine.VariableScopeResolverFactory;
+import org.operaton.bpm.engine.ProcessEngine;
+import org.operaton.bpm.engine.ProcessEngineConfiguration;
+import org.operaton.bpm.engine.ProcessEngineException;
+import org.operaton.bpm.engine.impl.bpmn.parser.BpmnParseListener;
+import org.operaton.bpm.engine.impl.cfg.ProcessEngineConfigurationImpl;
+import org.operaton.bpm.engine.impl.cfg.ProcessEnginePlugin;
+import org.operaton.bpm.engine.impl.scripting.ExecutableScript;
+import org.operaton.bpm.engine.impl.scripting.ScriptFactory;
+import org.operaton.bpm.engine.impl.scripting.engine.BeansResolverFactory;
+import org.operaton.bpm.engine.impl.scripting.engine.DefaultScriptEngineResolver;
+import org.operaton.bpm.engine.impl.scripting.engine.ResolverFactory;
+import org.operaton.bpm.engine.impl.scripting.engine.ScriptBindingsFactory;
+import org.operaton.bpm.engine.impl.scripting.engine.ScriptingEngines;
+import org.operaton.bpm.engine.impl.scripting.engine.VariableScopeResolverFactory;
 import org.mintjams.cms.config.ConfigValues;
 import org.mintjams.rt.cms.internal.CmsService;
 import org.mintjams.rt.cms.internal.WorkspaceDelegatingClassLoader;
@@ -69,7 +69,7 @@ import org.snakeyaml.engine.v2.common.FlowStyle;
 public class WorkspaceProcessEngineProviderConfiguration {
 
 	/**
-	 * Camunda history levels supported for {@code bpm.yml#history}, including the
+	 * History levels supported for {@code bpm.yml#history}, including the
 	 * special {@code auto} value that lets the engine adopt the level already
 	 * recorded in the database. The deprecated {@code variable} level is
 	 * intentionally excluded.
@@ -236,6 +236,10 @@ public class WorkspaceProcessEngineProviderConfiguration {
 		}
 		config.setJobExecutorAcquireByPriority(true);
 		config.setHistory(getHistory());
+		// A process without historyTimeToLive is deployed, as before: its
+		// history is kept until removed (bpm.yml#historyTimeToLive gives the
+		// default for all of them).
+		config.setEnforceHistoryTimeToLive(false);
 		// History cleanup is opt-in: without a time to live nothing is ever due for
 		// removal, and without a batch window the cleanup job is never scheduled.
 		String historyTimeToLive = getOptionalString("historyTimeToLive");
@@ -259,6 +263,8 @@ public class WorkspaceProcessEngineProviderConfiguration {
 			plugins = new ArrayList<>();
 			config.setProcessEnginePlugins(plugins);
 		}
+		// First: nothing else touches a database an older engine created.
+		plugins.add(0, new WorkspaceSchemaCheckPlugin(getWorkspaceName()));
 		plugins.add(new EventAdminProcessEnginePlugin(getWorkspaceName()));
 		// audit also keeps who held each task (WorkspaceAuditHistoryLevel).
 		plugins.add(new WorkspaceHistoryLevelPlugin());
@@ -275,8 +281,8 @@ public class WorkspaceProcessEngineProviderConfiguration {
 	}
 
 	/**
-	 * Loads the configured JDBC driver class eagerly through the Camunda
-	 * bundle's class loader — the loader MyBatis resolves drivers with — so
+	 * Loads the configured JDBC driver class eagerly through the process
+	 * engine bundle's class loader — the loader MyBatis resolves drivers with — so
 	 * that a missing driver bundle fails fast with a clear message instead
 	 * of surfacing as an obscure connection error during engine bootstrap.
 	 */
@@ -390,7 +396,7 @@ public class WorkspaceProcessEngineProviderConfiguration {
 	}
 
 	/**
-	 * Returns the configured Camunda history level for this workspace.
+	 * Returns the configured history level for this workspace.
 	 *
 	 * <p>The level is read from {@code bpm.yml#history}. When the property is
 	 * absent or blank, the engine's documented default ({@code audit}) is used,
@@ -398,7 +404,7 @@ public class WorkspaceProcessEngineProviderConfiguration {
 	 * introduced. An unknown value is rejected eagerly rather than silently
 	 * falling back, so a typo can never quietly disable history recording.
 	 *
-	 * <p>Note: Camunda persists the resolved level into the database on the
+	 * <p>Note: the engine persists the resolved level into the database on the
 	 * first engine bootstrap ({@code ACT_GE_PROPERTY#historyLevel}) and, on
 	 * subsequent boots, fails with a "historyLevel mismatch" exception if the
 	 * configured level no longer matches the stored one. Changing this value for

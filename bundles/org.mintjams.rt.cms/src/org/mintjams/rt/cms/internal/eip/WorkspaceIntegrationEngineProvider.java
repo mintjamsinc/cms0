@@ -305,7 +305,7 @@ public class WorkspaceIntegrationEngineProvider implements Closeable {
 					throw Cause.create(cause).wrap(IOException.class);
 				}
 
-				CmsService.postEvent(CamelContext.class.getName().replace(".", "/") + "/DEPLOYED", AdaptableMap.<String, Object>newBuilder()
+				CmsService.postEvent(EventAdminEventNotifier.topic(EventAdminEventNotifier.TYPE_DEPLOYMENT, EventAdminEventNotifier.ACTION_DEPLOYED), AdaptableMap.<String, Object>newBuilder()
 						.put("path", itemPath)
 						.put("type", item.getPrimaryNodeType().getName())
 						.put("workspace", getWorkspaceName())
@@ -461,7 +461,7 @@ public class WorkspaceIntegrationEngineProvider implements Closeable {
 
 				if (routeIds != null) {
 					CmsService.getLogger(getClass()).info("Undeployed the route file: " + itemPath + " routes=" + routeIds);
-					CmsService.postEvent(CamelContext.class.getName().replace(".", "/") + "/UNDEPLOYED", AdaptableMap.<String, Object>newBuilder()
+					CmsService.postEvent(EventAdminEventNotifier.topic(EventAdminEventNotifier.TYPE_DEPLOYMENT, EventAdminEventNotifier.ACTION_UNDEPLOYED), AdaptableMap.<String, Object>newBuilder()
 							.put("path", itemPath)
 							.put("type", nodeType)
 							.put("workspace", getWorkspaceName())
@@ -491,7 +491,7 @@ public class WorkspaceIntegrationEngineProvider implements Closeable {
 
 						if (routeIds != null) {
 							CmsService.getLogger(getClass()).info("Undeployed the route file: " + path + " routes=" + routeIds);
-							CmsService.postEvent(CamelContext.class.getName().replace(".", "/") + "/UNDEPLOYED", AdaptableMap.<String, Object>newBuilder()
+							CmsService.postEvent(EventAdminEventNotifier.topic(EventAdminEventNotifier.TYPE_DEPLOYMENT, EventAdminEventNotifier.ACTION_UNDEPLOYED), AdaptableMap.<String, Object>newBuilder()
 									.put("path", path)
 									.put("type", NodeType.NT_FILE_NAME)
 									.put("workspace", getWorkspaceName())
@@ -516,7 +516,7 @@ public class WorkspaceIntegrationEngineProvider implements Closeable {
 					throw Cause.create(cause).wrap(IOException.class);
 				}
 
-				CmsService.postEvent(CamelContext.class.getName().replace(".", "/") + "/DEPLOYED", AdaptableMap.<String, Object>newBuilder()
+				CmsService.postEvent(EventAdminEventNotifier.topic(EventAdminEventNotifier.TYPE_DEPLOYMENT, EventAdminEventNotifier.ACTION_DEPLOYED), AdaptableMap.<String, Object>newBuilder()
 						.put("path", itemPath)
 						.put("type", item.getPrimaryNodeType().getName())
 						.put("workspace", getWorkspaceName())
@@ -552,7 +552,7 @@ public class WorkspaceIntegrationEngineProvider implements Closeable {
 				AggregationStrategyImpl strategy = fAggregationStrategies.remove(itemPath);
 
 				if (strategy != null) {
-					CmsService.postEvent(CamelContext.class.getName().replace(".", "/") + "/UNDEPLOYED", AdaptableMap.<String, Object>newBuilder()
+					CmsService.postEvent(EventAdminEventNotifier.topic(EventAdminEventNotifier.TYPE_DEPLOYMENT, EventAdminEventNotifier.ACTION_UNDEPLOYED), AdaptableMap.<String, Object>newBuilder()
 							.put("path", itemPath)
 							.put("type", nodeType)
 							.put("workspace", getWorkspaceName())
@@ -569,7 +569,7 @@ public class WorkspaceIntegrationEngineProvider implements Closeable {
 						AggregationStrategyImpl strategy = fAggregationStrategies.remove(path);
 
 						if (strategy != null) {
-							CmsService.postEvent(CamelContext.class.getName().replace(".", "/") + "/UNDEPLOYED", AdaptableMap.<String, Object>newBuilder()
+							CmsService.postEvent(EventAdminEventNotifier.topic(EventAdminEventNotifier.TYPE_DEPLOYMENT, EventAdminEventNotifier.ACTION_UNDEPLOYED), AdaptableMap.<String, Object>newBuilder()
 									.put("path", path)
 									.put("type", NodeType.NT_FILE_NAME)
 									.put("workspace", getWorkspaceName())

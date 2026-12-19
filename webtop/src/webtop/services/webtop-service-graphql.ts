@@ -119,7 +119,7 @@ export interface WorkspaceInfo {
   state: WorkspaceState;
   /** When `state` is FAILED, why the services failed to start; null otherwise. */
   stateMessage: string | null;
-  /** State of the workspace's process engine (Camunda) on the serving node. */
+  /** State of the workspace's process engine on the serving node. */
   processEngine: WorkspaceEngineInfo;
   /** State of the workspace's integration engine (Apache Camel) on the serving node. */
   integrationEngine: WorkspaceEngineInfo;

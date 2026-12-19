@@ -15,12 +15,12 @@
 // path comes back here and queues a new job for the same selection.
 //
 // Inputs (process variables):
-//   initiator             - set by camunda:initiator on the start event
+//   initiator             - set by operaton:initiator on the start event
 //   provisioningSelection - JSON list of { source, name, sha256 } (start form)
 // Outputs:
 //   jobId                 - the application job; jobProgress(jobId) follows it
 
-import org.camunda.bpm.engine.delegate.BpmnError;
+import org.operaton.bpm.engine.delegate.BpmnError;
 
 if (!initiator) {
 	throw new BpmnError('provisioning.apply.unauthorized', 'The process has no initiator.');

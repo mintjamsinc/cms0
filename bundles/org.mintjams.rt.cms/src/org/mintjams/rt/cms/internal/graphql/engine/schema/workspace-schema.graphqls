@@ -40,9 +40,9 @@ type Workspace {
   state: WorkspaceState!
   """When state is FAILED, the reason the services failed to start; null otherwise."""
   stateMessage: String
-  """State of the workspace's process engine (Camunda) on the node that served the request."""
+  """State of the workspace's process engine on the node that served the request."""
   processEngine: WorkspaceEngine!
-  """State of the workspace's integration engine (Apache Camel) on the node that served the request."""
+  """State of the workspace's integration engine on the node that served the request."""
   integrationEngine: WorkspaceEngine!
   """State of the workspace across the cluster, aggregated over the nodes that are alive. A standalone deployment is a cluster of one."""
   clusterState: WorkspaceClusterState!

@@ -22,25 +22,20 @@
 
 package org.mintjams.rt.cms.internal.security;
 
-import javax.servlet.ServletContext;
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.ServletContext;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 
-import org.apache.felix.webconsole.WebConsoleSecurityProvider2;
+import org.apache.felix.webconsole.spi.SecurityProvider;
 import org.mintjams.rt.cms.internal.CmsService;
 import org.mintjams.rt.cms.internal.script.Scripts;
 import org.mintjams.rt.cms.internal.script.WorkspaceScriptContext;
 import org.mintjams.rt.cms.internal.web.ScriptSession;
 import org.mintjams.rt.cms.internal.web.Webs;
 
-public class FelixWebConsoleSecurityProvider implements WebConsoleSecurityProvider2 {
+public class FelixWebConsoleSecurityProvider implements SecurityProvider {
 
 	public static final String SERVICE_PID = "org.mintjams.rt.cms.FelixWebConsoleSecurityProvider";
-
-	@Override
-	public Object authenticate(String username, String password) {
-		return null;
-	}
 
 	@Override
 	public boolean authorize(Object user, String role) {
@@ -48,7 +43,7 @@ public class FelixWebConsoleSecurityProvider implements WebConsoleSecurityProvid
 	}
 
 	@Override
-	public boolean authenticate(HttpServletRequest request, HttpServletResponse response) {
+	public Object authenticate(HttpServletRequest request, HttpServletResponse response) {
 		try (WorkspaceScriptContext context = Webs.newActionScriptContext("system", request)) {
 			context.setAttribute("request", request);
 			context.setAttribute("response", response);
@@ -63,14 +58,18 @@ public class FelixWebConsoleSecurityProvider implements WebConsoleSecurityProvid
 				// legacy (javax) provider answers true; without it the request is
 				// treated as unauthenticated and refused with 403. Web Console 4
 				// tolerated a missing user.
-				request.setAttribute(USER_ATTRIBUTE, context.getSession().getUserID());
-				return true;
+				return context.getSession().getUserID();
 			}
 		} catch (Throwable ex) {
 			CmsService.getLogger(getClass()).error("An error occurred during user authentication.", ex);
 		}
 
-		return false;
+		return null;
+	}
+
+	@Override
+	public void logout(HttpServletRequest request, HttpServletResponse response) {
+		// Signing out is done by the CMS, not by the console.
 	}
 
 }

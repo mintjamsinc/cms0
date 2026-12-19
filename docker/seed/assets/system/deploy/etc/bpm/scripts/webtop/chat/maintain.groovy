@@ -7,7 +7,7 @@
 // control only.
 //
 // Inputs (process variables):
-//   initiator - set by camunda:initiator on the start event
+//   initiator - set by operaton:initiator on the start event
 //   targets   - comma-separated: channels, dm, files (what to remove from)
 //   keepDays  - how many days of messages to keep; empty removes none
 //   orphans   - whether to remove the conversations of files that are gone
@@ -15,7 +15,7 @@
 //   result    - JSON with the counts: days, conversations, signalDays,
 //               orphans, errors
 
-import org.camunda.bpm.engine.delegate.BpmnError
+import org.operaton.bpm.engine.delegate.BpmnError
 
 if (!initiator) {
 	throw new BpmnError('chat.maintenance.unauthorized', 'The process has no initiator.')

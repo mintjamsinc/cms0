@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-                  xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+                  xmlns:operaton="http://operaton.org/schema/1.0/bpmn"
                   id="Definitions_search_index_rebuild" targetNamespace="http://bpmn.io/schema/bpmn">
   <!-- Rebuilds the search index of every cluster node while the system stays
        fully operational.
@@ -19,12 +19,12 @@
        gateway's default) or loops back to re-dispatch the failed nodes
        (action=rerun with rerunScope).
 
-       The formKeys use {{lastModified}}, not ${...}: Camunda evaluates task
+       The formKeys use {{lastModified}}, not ${...}: the engine evaluates task
        formKeys as JUEL (which would swallow ${...}), while the tasks app
        substitutes {{...}} itself for cache busting.
 
        Progress is deliberately NOT kept in process variables — every
-       variable write emits Camunda history. The jobs write progress to
+       variable write emits engine history. The jobs write progress to
        their /var/jobs records only; the process carries just the
        correlation (rebuildId) and the dispatch result (jobIds). -->
 
@@ -33,30 +33,30 @@
 
   <bpmn:process id="search-index-rebuild" name="Search Index Rebuild" isExecutable="true">
     <bpmn:startEvent id="StartEvent_rebuild" name="Rebuild requested"
-                     camunda:formKey="cms:/etc/bpm/forms/system/searchindex/start.html?t={{lastModified}}"
-                     camunda:initiator="initiator">
+                     operaton:formKey="cms:/etc/bpm/forms/system/searchindex/start.html?t={{lastModified}}"
+                     operaton:initiator="initiator">
       <bpmn:outgoing>Flow_start_dispatch</bpmn:outgoing>
     </bpmn:startEvent>
 
     <bpmn:serviceTask id="ServiceTask_dispatch" name="Dispatch Rebuild"
-                      camunda:class="org.mintjams.script.bpm.CmsDelegate">
+                      operaton:class="org.mintjams.script.bpm.CmsDelegate">
       <bpmn:extensionElements>
-        <camunda:field name="path">
-          <camunda:string>/etc/bpm/scripts/system/searchindex/dispatch.groovy</camunda:string>
-        </camunda:field>
-        <camunda:field name="inputs">
-          <camunda:string>initiator,rebuildId,rerunScope,jobIds</camunda:string>
-        </camunda:field>
-        <camunda:field name="outputs">
-          <camunda:string>jobIds</camunda:string>
-        </camunda:field>
+        <operaton:field name="path">
+          <operaton:string>/etc/bpm/scripts/system/searchindex/dispatch.groovy</operaton:string>
+        </operaton:field>
+        <operaton:field name="inputs">
+          <operaton:string>initiator,rebuildId,rerunScope,jobIds</operaton:string>
+        </operaton:field>
+        <operaton:field name="outputs">
+          <operaton:string>jobIds</operaton:string>
+        </operaton:field>
         <!-- Without runAs the script would be evaluated as guest, which cannot
              even read the script resource. The service account only needs
              jcr:read on the script folder (see provisioning/searchindex.yml);
              the authorization gate inside the script checks the initiator. -->
-        <camunda:field name="runAs">
-          <camunda:string>searchindex-service-user</camunda:string>
-        </camunda:field>
+        <operaton:field name="runAs">
+          <operaton:string>searchindex-service-user</operaton:string>
+        </operaton:field>
       </bpmn:extensionElements>
       <bpmn:incoming>Flow_start_dispatch</bpmn:incoming>
       <bpmn:incoming>Flow_rerun_dispatch</bpmn:incoming>
@@ -75,8 +75,8 @@
     </bpmn:boundaryEvent>
 
     <bpmn:userTask id="UserTask_progress" name="Search Index Rebuild Progress"
-                   camunda:formKey="cms:/etc/bpm/forms/system/searchindex/progress.html?t={{lastModified}}"
-                   camunda:assignee="${initiator}">
+                   operaton:formKey="cms:/etc/bpm/forms/system/searchindex/progress.html?t={{lastModified}}"
+                   operaton:assignee="${initiator}">
       <bpmn:incoming>Flow_dispatch_progress</bpmn:incoming>
       <bpmn:outgoing>Flow_progress_gateway</bpmn:outgoing>
     </bpmn:userTask>

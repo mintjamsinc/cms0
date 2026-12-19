@@ -39,6 +39,8 @@ import javax.jcr.Session;
 import javax.jcr.Value;
 import javax.jcr.security.Privilege;
 
+import jakarta.servlet.Servlet;
+
 import org.mintjams.cms.CmsService;
 import org.mintjams.cms.mail.MailService;
 import org.mintjams.cms.security.BCrypt;
@@ -69,8 +71,8 @@ import org.mintjams.tools.osgi.Tracker;
 import org.osgi.framework.BundleActivator;
 import org.osgi.framework.BundleContext;
 import org.osgi.framework.ServiceReference;
-import org.osgi.service.http.HttpContext;
-import org.osgi.service.http.HttpService;
+import org.osgi.service.servlet.runtime.HttpServiceRuntime;
+import org.osgi.service.servlet.whiteboard.HttpWhiteboardConstants;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -93,7 +95,7 @@ public class Activator implements BundleActivator {
 	private IdpConfiguration fConfig;
 	private final Closer fCloser = Closer.create();
 	private Tracker<CmsService> fCmsServiceTracker;
-	private Tracker<HttpService> fHttpServiceTracker;
+	private Tracker<HttpServiceRuntime> fHttpServiceTracker;
 	private KeyStoreManager fKeyStoreManager;
 	private Encryptor fEncryptor;
 	private UserStore fUserStore;
@@ -131,7 +133,7 @@ public class Activator implements BundleActivator {
 				.build());
 		fCmsServiceTracker.open();
 
-		fHttpServiceTracker = fCloser.register(Tracker.newBuilder(HttpService.class)
+		fHttpServiceTracker = fCloser.register(Tracker.newBuilder(HttpServiceRuntime.class)
 				.setBundleContext(fBundleContext)
 				.setListener(fTrackerListener)
 				.build());
@@ -186,17 +188,14 @@ public class Activator implements BundleActivator {
 			} catch (Throwable ignore) {}
 		}
 
-		HttpService httpService = fHttpServiceTracker.getService();
 		try {
-			HttpContext sharedContext = httpService.createDefaultHttpContext();
-
-			httpService.registerServlet(fConfig.getMetadataPath(), new MetadataServlet(), null, sharedContext);
-			httpService.registerServlet(fConfig.getLoginPath(), new LoginServlet(), null, sharedContext);
-			httpService.registerServlet(fConfig.getLoginApiPath(), new LoginApiServlet(), null, sharedContext);
-			httpService.registerServlet(fConfig.getLogoutApiPath(), new LogoutApiServlet(), null, sharedContext);
-			httpService.registerServlet(fConfig.getSpApiPath(), new SpApiServlet(), null, sharedContext);
-			httpService.registerServlet(fConfig.getSsoPath(), new SsoServlet(), null, sharedContext);
-			httpService.registerServlet(fConfig.getWebAuthnApiPath(), new WebAuthnApiServlet(), null, sharedContext);
+			registerServlet(fConfig.getMetadataPath(), new MetadataServlet());
+			registerServlet(fConfig.getLoginPath(), new LoginServlet());
+			registerServlet(fConfig.getLoginApiPath(), new LoginApiServlet());
+			registerServlet(fConfig.getLogoutApiPath(), new LogoutApiServlet());
+			registerServlet(fConfig.getSpApiPath(), new SpApiServlet());
+			registerServlet(fConfig.getSsoPath(), new SsoServlet());
+			registerServlet(fConfig.getWebAuthnApiPath(), new WebAuthnApiServlet());
 
 			// Publish ourselves so the co-located SP (org.mintjams.rt.cms) can
 			// resolve idp.* metadata at runtime without any entry in saml2.yml.
@@ -599,6 +598,20 @@ public class Activator implements BundleActivator {
 
 	private synchronized void close() throws IOException {
 		fCloser.close();
+	}
+
+	/**
+	 * Registers a servlet with the HTTP whiteboard at {@code path} and below,
+	 * in the context the CMS servlets share.
+	 */
+	private void registerServlet(String path, Servlet servlet) {
+		fCloser.register(Registration.newBuilder(Servlet.class)
+				.setService(servlet)
+				.setProperty(HttpWhiteboardConstants.HTTP_WHITEBOARD_SERVLET_PATTERN, new String[] { path, path + "/*" })
+				.setProperty(HttpWhiteboardConstants.HTTP_WHITEBOARD_CONTEXT_SELECT,
+						"(" + HttpWhiteboardConstants.HTTP_WHITEBOARD_CONTEXT_NAME + "=org.osgi.service.http)")
+				.setBundleContext(fBundleContext)
+				.build());
 	}
 
 	/**

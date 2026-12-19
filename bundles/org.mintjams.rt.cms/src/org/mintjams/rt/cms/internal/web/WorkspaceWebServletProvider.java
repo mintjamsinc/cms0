@@ -26,7 +26,7 @@ import java.io.Closeable;
 import java.io.IOException;
 
 import javax.jcr.RepositoryException;
-import javax.servlet.http.HttpServlet;
+import jakarta.servlet.http.HttpServlet;
 
 import org.mintjams.tools.io.Closer;
 

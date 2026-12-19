@@ -25,7 +25,7 @@ package org.mintjams.script.bpm;
 import java.util.HashMap;
 import java.util.Map;
 
-import org.camunda.bpm.engine.runtime.SignalEventReceivedBuilder;
+import org.operaton.bpm.engine.runtime.SignalEventReceivedBuilder;
 import org.mintjams.tools.lang.Strings;
 
 public class SignalSender {

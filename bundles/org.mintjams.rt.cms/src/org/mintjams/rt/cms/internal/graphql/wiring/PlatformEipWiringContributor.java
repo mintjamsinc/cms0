@@ -64,6 +64,7 @@ import org.apache.camel.spi.RuntimeEndpointRegistry;
 import org.apache.camel.support.PluginHelper;
 import org.mintjams.jcr.util.JCRs;
 import org.mintjams.rt.cms.internal.CmsService;
+import org.mintjams.rt.cms.internal.eip.EventAdminEventNotifier;
 import org.mintjams.rt.cms.internal.eip.WorkspaceIntegrationEngineProvider;
 import org.mintjams.rt.cms.internal.util.ISO8601;
 import org.mintjams.searchindex.SearchIndex;
@@ -93,8 +94,8 @@ import org.mintjams.rt.cms.internal.graphql.event.OsgiEventPublisher;
  * <p>Coverage: the {@code routes} Relay cursor connection and the single
  * {@code route} read, with the live runtime projection (status, managed-MBean
  * statistics, health-check readiness, endpoint connectivity and — for the single
- * read — the route's dumped XML/YAML model) (EIP-1a); {@code camelContext}, the
- * deployed contexts grouped per source file (EIP-1b); {@code historyExchanges} /
+ * read — the route's dumped XML/YAML model) (EIP-1a); {@code integrationSources},
+ * the engine as seen through each deployed source file (EIP-1b); {@code historyExchanges} /
  * {@code historyExchange}, the exchange-history list and detail (EIP-1c);
  * {@code routeStats}, the banded exchange-count time series (EIP-1d); and the
  * route-control mutations {@code startRoute} / {@code stopRoute} /
@@ -126,7 +127,7 @@ public final class PlatformEipWiringContributor implements WiringContributor {
 				.domain("eip", "Integration routes (EIP): the deployed routes, their state and statistics, starting and stopping.")
 				.dataFetcher("Query", "route", (DataFetcher<Object>) PlatformEipWiringContributor::route)
 				.dataFetcher("Query", "routes", (DataFetcher<Object>) PlatformEipWiringContributor::routes)
-				.dataFetcher("Query", "camelContext", (DataFetcher<Object>) PlatformEipWiringContributor::camelContext)
+				.dataFetcher("Query", "integrationSources", (DataFetcher<Object>) PlatformEipWiringContributor::integrationSources)
 				.dataFetcher("Query", "historyExchanges",
 						(DataFetcher<Object>) PlatformEipWiringContributor::historyExchanges)
 				.dataFetcher("Query", "historyExchange",
@@ -258,16 +259,17 @@ public final class PlatformEipWiringContributor implements WiringContributor {
 		return buildRouteNode(ref, camelContext, managedContext, true, health, routeCluster(environment, workspaceName));
 	}
 
-	// ---- camelContext (mirror CamelQueryExecutor) --------------------------
+	// ---- integrationSources (mirror CamelQueryExecutor) --------------------
 
 	/**
-	 * Deployed Camel contexts grouped per integration source file. Mirrors the
-	 * handmade {@code CamelQueryExecutor}: one entry per deployed source file,
-	 * each carrying the (shared) context name/state and the routes that file
-	 * contributed (id + live status + total throughput). Returns an empty list
-	 * when no integration engine is deployed for the workspace.
+	 * The integration engine as seen through each deployed integration source
+	 * file. Mirrors the handmade {@code CamelQueryExecutor}: one entry per
+	 * deployed source file, each carrying the (shared) engine name/state and the
+	 * routes that file contributed (id + live status + total throughput).
+	 * Returns an empty list when no integration engine is deployed for the
+	 * workspace.
 	 */
-	private static Object camelContext(DataFetchingEnvironment environment) {
+	private static Object integrationSources(DataFetchingEnvironment environment) {
 		String workspaceName = GraphQLExecutionContext.from(environment).getWorkspaceName();
 		WorkspaceIntegrationEngineProvider provider = CmsService.getWorkspaceIntegrationEngineProvider(workspaceName);
 		List<Map<String, Object>> contexts = new ArrayList<>();
@@ -1554,18 +1556,18 @@ public final class PlatformEipWiringContributor implements WiringContributor {
 	// ------------------------------------------------------------------------
 	// Subscription: routeStateChanged
 	//
-	// Camel route lifecycle is already bridged to the OSGi EventAdmin by
-	// EventAdminEventNotifier (topics org/apache/camel/Route/<ACTION>, with a
+	// Route lifecycle is already bridged to the OSGi EventAdmin by
+	// EventAdminEventNotifier (topics org/mintjams/eip/Route/<ACTION>, with a
 	// "workspace", "routeId" and "timestamp" property on every event). The
 	// subscription simply re-publishes the state-change actions as RouteStateEvent,
 	// reusing the same OsgiEventPublisher backbone as the BPM subscriptions.
 	// ------------------------------------------------------------------------
 
-	private static final String[] ROUTE_TOPICS = { "org/apache/camel/Route/*" };
+	private static final String[] ROUTE_TOPICS = { EventAdminEventNotifier.topic(EventAdminEventNotifier.TYPE_ROUTE, "*") };
 
 	/**
 	 * {@code Subscription.routeStateChanged(routeId)} — a route's lifecycle state
-	 * change, bridged from Camel {@code org/apache/camel/Route/*} EventAdmin events,
+	 * change, bridged from the {@code org/mintjams/eip/Route/*} EventAdmin events,
 	 * scoped to this workspace and (optionally) one route.
 	 */
 	private static Object routeStateChanged(DataFetchingEnvironment environment) {

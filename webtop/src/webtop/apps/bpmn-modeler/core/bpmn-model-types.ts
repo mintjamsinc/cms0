@@ -57,7 +57,7 @@ export interface ExecutionListener {
 }
 
 /**
- * Camunda Task Listener (user tasks only). Mirrors ExecutionListener but with
+ * Task Listener (user tasks only). Mirrors ExecutionListener but with
  * the user-task lifecycle events and the additional delegateExpression type.
  * The timeout event (which carries a timer definition) is not modeled here; such
  * listeners are preserved verbatim via BpmnSemantic.unknownExtensions instead.
@@ -212,7 +212,7 @@ export interface BpmnSemantic {
 	name: string;
 	// Parent relationship for nested elements (Sub-Process children)
 	parentId?: string;
-	// Common Camunda extensions
+	// Common extensions
 	documentation?: string;
 	executionListeners?: ExecutionListener[];
 	taskListeners?: TaskListener[];
@@ -229,10 +229,10 @@ export interface BpmnSemantic {
 	// End Event specific (Input/Output Parameters)
 	inputParameters?: InputOutputParameter[];
 	outputParameters?: InputOutputParameter[];
-	// Failed job retry time cycle (Camunda extension)
+	// Failed job retry time cycle (extension)
 	failedJobRetryTimeCycle?: string;
 	// Verbatim-preserved children of <bpmn:extensionElements> that the editor
-	// does not model (e.g. camunda:taskListener, camunda:connector). Each entry
+	// does not model (e.g. operaton:taskListener, operaton:connector). Each entry
 	// is one pretty-printed extension element (2-space indented, base column 0)
 	// captured on parse and re-emitted unchanged on save so unknown extensions
 	// survive the round-trip instead of being silently dropped.
@@ -347,8 +347,8 @@ export interface BpmnSemantic {
 	// Pool specific
 	processRef?: string;         // Reference to process ID
 	isHorizontal?: boolean;      // Horizontal (default) or vertical
-	// Pool/Process-level Camunda extensions: who can start this process.
-	// Edited on the Pool but serialized onto bpmn:process as camunda:candidateStarterGroups/Users.
+	// Pool/Process-level extensions: who can start this process.
+	// Edited on the Pool but serialized onto bpmn:process as operaton:candidateStarterGroups/Users.
 	candidateStarterGroups?: string;
 	candidateStarterUsers?: string;
 	// Lane specific
@@ -459,8 +459,8 @@ export interface BpmnModelData {
 	processId: string;
 	processName: string;
 	isExecutable: boolean;
-	// Process-level Camunda extensions: who can start an instance of this process.
-	// Comma-separated lists serialized as camunda:candidateStarterGroups / camunda:candidateStarterUsers.
+	// Process-level extensions: who can start an instance of this process.
+	// Comma-separated lists serialized as operaton:candidateStarterGroups / operaton:candidateStarterUsers.
 	candidateStarterGroups?: string;
 	candidateStarterUsers?: string;
 	// All processes in the file. When empty the serializer falls back to

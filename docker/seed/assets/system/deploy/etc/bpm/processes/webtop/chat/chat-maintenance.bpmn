@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-                  xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+                  xmlns:operaton="http://operaton.org/schema/1.0/bpmn"
                   id="Definitions_chat_maintenance" targetNamespace="http://bpmn.io/schema/bpmn">
   <!-- Removes old chat messages, and the conversations of files that are
        gone, in this workspace. Nothing in the chat is removed on its own; an
@@ -15,7 +15,7 @@
        keeps what it removed. The result user task shows the initiator the
        counts and ends the process when completed.
 
-       The formKeys use {{lastModified}}, not ${...}: Camunda evaluates task
+       The formKeys use {{lastModified}}, not ${...}: the engine evaluates task
        formKeys as JUEL (which would swallow ${...}), while the tasks app
        substitutes {{...}} itself for cache busting. -->
 
@@ -24,29 +24,29 @@
 
   <bpmn:process id="chat-maintenance" name="Chat Maintenance" isExecutable="true">
     <bpmn:startEvent id="StartEvent_maintenance" name="Maintenance requested"
-                     camunda:formKey="cms:/etc/bpm/forms/webtop/chat/start.html?t={{lastModified}}"
-                     camunda:initiator="initiator">
+                     operaton:formKey="cms:/etc/bpm/forms/webtop/chat/start.html?t={{lastModified}}"
+                     operaton:initiator="initiator">
       <bpmn:outgoing>Flow_start_run</bpmn:outgoing>
     </bpmn:startEvent>
 
     <bpmn:serviceTask id="ServiceTask_run" name="Remove old messages"
-                      camunda:class="org.mintjams.script.bpm.CmsDelegate">
+                      operaton:class="org.mintjams.script.bpm.CmsDelegate">
       <bpmn:extensionElements>
-        <camunda:field name="path">
-          <camunda:string>/etc/bpm/scripts/webtop/chat/maintain.groovy</camunda:string>
-        </camunda:field>
-        <camunda:field name="inputs">
-          <camunda:string>initiator,targets,keepDays,orphans</camunda:string>
-        </camunda:field>
-        <camunda:field name="outputs">
-          <camunda:string>result</camunda:string>
-        </camunda:field>
+        <operaton:field name="path">
+          <operaton:string>/etc/bpm/scripts/webtop/chat/maintain.groovy</operaton:string>
+        </operaton:field>
+        <operaton:field name="inputs">
+          <operaton:string>initiator,targets,keepDays,orphans</operaton:string>
+        </operaton:field>
+        <operaton:field name="outputs">
+          <operaton:string>result</operaton:string>
+        </operaton:field>
         <!-- The chat area is owned by the chat service user; nobody else can
              remove anything under it. The authorization gate inside the script
              checks the initiator. -->
-        <camunda:field name="runAs">
-          <camunda:string>chat-service-user</camunda:string>
-        </camunda:field>
+        <operaton:field name="runAs">
+          <operaton:string>chat-service-user</operaton:string>
+        </operaton:field>
       </bpmn:extensionElements>
       <bpmn:incoming>Flow_start_run</bpmn:incoming>
       <bpmn:outgoing>Flow_run_result</bpmn:outgoing>
@@ -62,8 +62,8 @@
     </bpmn:boundaryEvent>
 
     <bpmn:userTask id="UserTask_result" name="Chat Maintenance Result"
-                   camunda:formKey="cms:/etc/bpm/forms/webtop/chat/result.html?t={{lastModified}}"
-                   camunda:assignee="${initiator}">
+                   operaton:formKey="cms:/etc/bpm/forms/webtop/chat/result.html?t={{lastModified}}"
+                   operaton:assignee="${initiator}">
       <bpmn:incoming>Flow_run_result</bpmn:incoming>
       <bpmn:outgoing>Flow_result_end</bpmn:outgoing>
     </bpmn:userTask>

@@ -23,7 +23,7 @@ import {
 	generateUUID,
 } from './bpmn-model-types.js';
 import { generateId } from './element-config.js';
-import { serializeElementToLines } from './xml-utils.js';
+import { EXTENSION_NS, LEGACY_EXTENSION_NS, serializeElementToLines } from './xml-utils.js';
 import { layoutMissingDi } from './auto-layout.js';
 
 // Local names of <bpmn:extensionElements> children that the serializer
@@ -57,23 +57,23 @@ export function parseBpmnXmlToStore(xml: string, store: BpmnModelStore): void {
 	// Namespace-aware Helper Functions
 	// =========================================================================
 
-	const CAMUNDA_NS = 'http://camunda.org/schema/1.0/bpmn';
+	/**
+	 * Get an extension attribute in either extension namespace.
+	 */
+	const getExtAttr = (el: Element, attrName: string): string => {
+		return el.getAttributeNS(EXTENSION_NS, attrName) ??
+			el.getAttributeNS(LEGACY_EXTENSION_NS, attrName) ??
+			'';
+	};
 
 	/**
-	 * Get attribute value with namespace fallback support.
-	 * Handles cases like: attr, camunda:attr, or NS-qualified attr
+	 * Get an attribute value: the plain attribute (e.g. id, name) when present,
+	 * otherwise the extension attribute of that name (e.g. operaton:class).
 	 */
 	const getAttr = (el: Element, attrName: string): string => {
-		// 1. Direct attribute (e.g., id, name)
 		const val = el.getAttribute(attrName);
 		if (val !== null) return val;
-
-		// 2. camunda: prefixed attribute (e.g., camunda:class)
-		const valCamunda = el.getAttribute(`camunda:${attrName}`);
-		if (valCamunda !== null) return valCamunda;
-
-		// 3. Namespace-qualified attribute
-		return el.getAttributeNS(CAMUNDA_NS, attrName) || '';
+		return getExtAttr(el, attrName);
 	};
 
 	/**
@@ -246,7 +246,7 @@ export function parseBpmnXmlToStore(xml: string, store: BpmnModelStore): void {
 		return result;
 	};
 
-	// Parse a single camunda:taskListener element into the model. Returns null
+	// Parse a single operaton:taskListener element into the model. Returns null
 	// for variants the editor does not model (e.g. timeout listeners, which
 	// carry a timer definition) so the caller can preserve them verbatim.
 	const parseTaskListenerElement = (listener: Element): StoreTaskListener | null => {
@@ -311,9 +311,9 @@ export function parseBpmnXmlToStore(xml: string, store: BpmnModelStore): void {
 		return listenerObj;
 	};
 
-	// Helper function to parse input/output parameters of a camunda:inputOutput.
+	// Helper function to parse input/output parameters of an operaton:inputOutput.
 	// `localName` is 'inputParameter' or 'outputParameter'; the body is identical
-	// for both (Camunda uses the same structure for each).
+	// for both (the engine uses the same structure for each).
 	const parseIOParameters = (extensionElements: Element | null, localName: string): StoreInputOutputParameter[] | undefined => {
 		if (!extensionElements) return undefined;
 		const inputOutput = findFirstByLocalName(extensionElements, 'inputOutput');
@@ -426,7 +426,7 @@ export function parseBpmnXmlToStore(xml: string, store: BpmnModelStore): void {
 		}
 
 		// Task listeners (modeled where possible) and any other extension children
-		// the editor does not model (e.g. camunda:connector). Unmodeled task
+		// the editor does not model (e.g. operaton:connector). Unmodeled task
 		// listeners and unknown elements are preserved verbatim so save does not
 		// drop them.
 		if (extensionElements) {
@@ -547,8 +547,8 @@ export function parseBpmnXmlToStore(xml: string, store: BpmnModelStore): void {
 				}
 
 				// Parse Message Throw Event Implementation
-				const camundaType = getAttr(el, 'type');
-				if (camundaType === 'external') {
+				const implementationType = getAttr(el, 'type');
+				if (implementationType === 'external') {
 					semantic.messageImplementationType = 'external';
 					semantic.messageTopic = getAttr(el, 'topic');
 					semantic.messageExternalPriority = getAttr(el, 'taskPriority');
@@ -629,8 +629,8 @@ export function parseBpmnXmlToStore(xml: string, store: BpmnModelStore): void {
 
 				// For Throw Events, parse Implementation attributes
 				if (semantic.catching === false) {
-					const camundaType = getAttr(el, 'type');
-					if (camundaType === 'external') {
+					const implementationType = getAttr(el, 'type');
+					if (implementationType === 'external') {
 						semantic.messageImplementationType = 'external';
 						semantic.messageTopic = getAttr(el, 'topic');
 						semantic.messageExternalPriority = getAttr(el, 'taskPriority');
@@ -877,11 +877,11 @@ export function parseBpmnXmlToStore(xml: string, store: BpmnModelStore): void {
 			} else if (expression) {
 				semantic.implementationType = 'expression';
 				semantic.expression = expression;
-				semantic.resultVariable = el.getAttributeNS(CAMUNDA_NS, 'resultVariable') || '';
+				semantic.resultVariable = getExtAttr(el, 'resultVariable');
 			} else if (topic) {
 				semantic.implementationType = 'external';
 				semantic.topic = topic;
-				semantic.priority = el.getAttributeNS(CAMUNDA_NS, 'taskPriority') || '';
+				semantic.priority = getExtAttr(el, 'taskPriority');
 			}
 		}
 

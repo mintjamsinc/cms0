@@ -39,22 +39,22 @@ import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import org.camunda.bpm.engine.ProcessEngine;
-import org.camunda.bpm.engine.ProcessEngineConfiguration;
-import org.camunda.bpm.engine.history.HistoricVariableInstance;
-import org.camunda.bpm.engine.impl.cfg.ProcessEngineConfigurationImpl;
-import org.camunda.bpm.engine.impl.context.Context;
-import org.camunda.bpm.engine.impl.history.HistoryLevel;
-import org.camunda.bpm.engine.impl.interceptor.CommandContext;
-import org.camunda.bpm.engine.impl.persistence.entity.CommentEntity;
-import org.camunda.bpm.engine.impl.persistence.entity.HistoricProcessInstanceEntity;
-import org.camunda.bpm.engine.impl.util.ClockUtil;
-import org.camunda.bpm.engine.task.Comment;
-import org.camunda.bpm.model.bpmn.BpmnModelInstance;
-import org.camunda.bpm.model.bpmn.instance.BaseElement;
-import org.camunda.bpm.model.bpmn.instance.ExtensionElements;
-import org.camunda.bpm.model.bpmn.instance.camunda.CamundaProperties;
-import org.camunda.bpm.model.bpmn.instance.camunda.CamundaProperty;
+import org.operaton.bpm.engine.ProcessEngine;
+import org.operaton.bpm.engine.ProcessEngineConfiguration;
+import org.operaton.bpm.engine.history.HistoricVariableInstance;
+import org.operaton.bpm.engine.impl.cfg.ProcessEngineConfigurationImpl;
+import org.operaton.bpm.engine.impl.context.Context;
+import org.operaton.bpm.engine.impl.history.HistoryLevel;
+import org.operaton.bpm.engine.impl.interceptor.CommandContext;
+import org.operaton.bpm.engine.impl.persistence.entity.CommentEntity;
+import org.operaton.bpm.engine.impl.persistence.entity.HistoricProcessInstanceEntity;
+import org.operaton.bpm.engine.impl.util.ClockUtil;
+import org.operaton.bpm.engine.task.Comment;
+import org.operaton.bpm.model.bpmn.BpmnModelInstance;
+import org.operaton.bpm.model.bpmn.instance.BaseElement;
+import org.operaton.bpm.model.bpmn.instance.ExtensionElements;
+import org.operaton.bpm.model.bpmn.instance.operaton.OperatonProperties;
+import org.operaton.bpm.model.bpmn.instance.operaton.OperatonProperty;
 import org.mintjams.rt.cms.internal.util.ISO8601;
 
 import com.google.gson.Gson;
@@ -65,16 +65,16 @@ import com.google.gson.JsonSyntaxException;
  * its subject, and the record of who did what in it, with the body written at
  * each step.
  *
- * <p>A BPMN declares them as Camunda extension properties:
+ * <p>A BPMN declares them as extension properties:
  *
  * <pre>
  *   &lt;bpmn:process id="..."&gt;
- *     &lt;bpmn:extensionElements&gt;&lt;camunda:properties&gt;
- *       &lt;camunda:property name="app" value="site"/&gt;
- *       &lt;camunda:property name="subject" value="Publication request: {{title}}"/&gt;
- *     &lt;/camunda:properties&gt;&lt;/bpmn:extensionElements&gt;
- *   &lt;bpmn:startEvent id="..."&gt;     ... &lt;camunda:property name="record" value="true"/&gt;
- *   &lt;bpmn:boundaryEvent id="..."&gt;  ... &lt;camunda:property name="body" value="{{shipErrorMessage}}"/&gt;
+ *     &lt;bpmn:extensionElements&gt;&lt;operaton:properties&gt;
+ *       &lt;operaton:property name="app" value="site"/&gt;
+ *       &lt;operaton:property name="subject" value="Publication request: {{title}}"/&gt;
+ *     &lt;/operaton:properties&gt;&lt;/bpmn:extensionElements&gt;
+ *   &lt;bpmn:startEvent id="..."&gt;     ... &lt;operaton:property name="record" value="true"/&gt;
+ *   &lt;bpmn:boundaryEvent id="..."&gt;  ... &lt;operaton:property name="body" value="{{shipErrorMessage}}"/&gt;
  * </pre>
  *
  * <p>What people write - a note, the comment given with a decision - is not a
@@ -100,7 +100,7 @@ import com.google.gson.JsonSyntaxException;
  * outcome whose comment was written at the task before it). A record holds who did it
  * (the authenticated user, else the task's assignee), when, the step, the body
  * template as written and the values of the variables it names at that moment.
- * Records are kept as Camunda comments of the process instance (action
+ * Records are kept as engine comments of the process instance (action
  * {@value #ACTION}), so they live and are cleaned up with the rest of its
  * history; at history level {@code none} nothing is recorded.
  */
@@ -262,10 +262,10 @@ public final class ProcessRecords {
 		if (ext == null) {
 			return props;
 		}
-		for (CamundaProperties group : ext.getElementsQuery().filterByType(CamundaProperties.class).list()) {
-			for (CamundaProperty p : group.getCamundaProperties()) {
-				if (p.getCamundaName() != null && p.getCamundaValue() != null) {
-					props.put(p.getCamundaName(), p.getCamundaValue());
+		for (OperatonProperties group : ext.getElementsQuery().filterByType(OperatonProperties.class).list()) {
+			for (OperatonProperty p : group.getOperatonProperties()) {
+				if (p.getOperatonName() != null && p.getOperatonValue() != null) {
+					props.put(p.getOperatonName(), p.getOperatonValue());
 				}
 			}
 		}

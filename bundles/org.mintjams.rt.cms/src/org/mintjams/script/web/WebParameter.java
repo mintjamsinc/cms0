@@ -23,22 +23,25 @@
 package org.mintjams.script.web;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
-import javax.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.Part;
 
-import org.apache.commons.fileupload.FileItem;
+import org.mintjams.tools.io.IOs;
 import org.mintjams.tools.lang.Strings;
 
 public class WebParameter {
 
 	private final HttpServletRequest fRequest;
 	private final String fName;
-	private final List<FileItem> fFileItems;
+	private final List<Part> fFileItems;
 
-	protected WebParameter(HttpServletRequest request, String name, List<FileItem> fileItems) {
+	protected WebParameter(HttpServletRequest request, String name, List<Part> fileItems) {
 		fRequest = request;
 		fName = name;
 		fFileItems = fileItems;
@@ -97,12 +100,12 @@ public class WebParameter {
 			return fRequest.getParameter(fName);
 		}
 
-		if (!fFileItems.get(0).isFormField()) {
+		if (fFileItems.get(0).getSubmittedFileName() != null) {
 			return null;
 		}
 
 		String encoding = Strings.defaultIfEmpty(fRequest.getCharacterEncoding(), StandardCharsets.UTF_8.name());
-		return fFileItems.get(0).getString(encoding);
+		return toString(fFileItems.get(0), Charset.forName(encoding));
 	}
 
 	public String[] getStringArray() throws IOException {
@@ -110,14 +113,14 @@ public class WebParameter {
 			return fRequest.getParameterValues(fName);
 		}
 
-		if (!fFileItems.get(0).isFormField()) {
+		if (fFileItems.get(0).getSubmittedFileName() != null) {
 			return null;
 		}
 
 		String encoding = Strings.defaultIfEmpty(fRequest.getCharacterEncoding(), StandardCharsets.UTF_8.name());
 		List<String> l = new ArrayList<>();
-		for (FileItem e : fFileItems) {
-			l.add(e.getString(encoding));
+		for (Part e : fFileItems) {
+			l.add(toString(e, Charset.forName(encoding)));
 		}
 		return l.toArray(String[]::new);
 	}
@@ -127,7 +130,7 @@ public class WebParameter {
 			return null;
 		}
 
-		if (fFileItems.get(0).isFormField()) {
+		if (fFileItems.get(0).getSubmittedFileName() == null) {
 			return null;
 		}
 
@@ -139,7 +142,7 @@ public class WebParameter {
 			return null;
 		}
 
-		if (fFileItems.get(0).isFormField()) {
+		if (fFileItems.get(0).getSubmittedFileName() == null) {
 			return null;
 		}
 
@@ -148,6 +151,13 @@ public class WebParameter {
 			a[i] = new WebFile(fFileItems.get(i), this);
 		}
 		return a;
+	}
+
+	/** A text field's value: a form field carries no charset of its own, so the request's (UTF-8 when unset) decides. */
+	static String toString(Part part, Charset charset) throws IOException {
+		try (InputStream in = part.getInputStream()) {
+			return new String(IOs.toByteArray(in), charset);
+		}
 	}
 
 }

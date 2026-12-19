@@ -46,7 +46,7 @@ export interface BpmnElement {
 	labelOffsetX?: number;
 	labelOffsetY?: number;
 	labelWidth?: number;
-	// Common Camunda extensions
+	// Common extensions
 	documentation?: string;
 	executionListeners?: ExecutionListener[];
 	taskListeners?: TaskListener[];
@@ -63,7 +63,7 @@ export interface BpmnElement {
 	// End Event specific (Input/Output Parameters)
 	inputParameters?: InputOutputParameter[];
 	outputParameters?: InputOutputParameter[];
-	// Failed job retry time cycle (Camunda extension)
+	// Failed job retry time cycle (extension)
 	failedJobRetryTimeCycle?: string;
 	// User Task specific
 	assignee?: string;
@@ -174,8 +174,8 @@ export interface BpmnElement {
 	// Pool specific
 	processRef?: string;         // Reference to process ID
 	isHorizontal?: boolean;      // Horizontal (default) or vertical
-	// Pool/Process-level Camunda extensions: who can start this process.
-	// Edited on the Pool but serialized onto bpmn:process as camunda:candidateStarterGroups/Users.
+	// Pool/Process-level extensions: who can start this process.
+	// Edited on the Pool but serialized onto bpmn:process as operaton:candidateStarterGroups/Users.
 	candidateStarterGroups?: string;
 	candidateStarterUsers?: string;
 	// Lane specific

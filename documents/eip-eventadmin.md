@@ -1,11 +1,11 @@
-# EIP (Apache Camel) EventAdmin Bridge
+# EIP EventAdmin Bridge
 
-This document describes how the embedded Apache Camel integration engine
+This document describes how the embedded integration engine
 publishes its runtime lifecycle to the OSGi **EventAdmin** service, so that
-other bundles, EIP/Camel routes, GraphQL subscriptions and server-side scripts
+other bundles, EIP routes, GraphQL subscriptions and server-side scripts
 can react to engine activity **without any route authoring**.
 
-It is the Camel counterpart of the BPM (Camunda) bridge documented in
+It is the integration engine's counterpart of the BPM bridge documented in
 [`bpm-eventadmin.md`](bpm-eventadmin.md), and deliberately shares the same topic
 and property conventions so consumers see one consistent event vocabulary across
 both engines.
@@ -38,22 +38,31 @@ is caught and logged so it can never disturb the engine.
 
 ## Topics
 
-Topics follow the existing CMS convention — the fully-qualified name of a stable
-Camel public-API type with `.` replaced by `/`, suffixed with an upper-case
-action:
+Topics are the product's own names, independent of the engine that runs the
+routes, suffixed with an upper-case action:
 
 ```
-<fully/qualified/Type>/<ACTION>
+org/mintjams/eip/<Type>/<ACTION>
 ```
 
 | Domain | Topic root | Actions |
 |--------|-----------|---------|
-| CamelContext | `org/apache/camel/CamelContext` | `INITIALIZING`, `INITIALIZED`, `STARTING`, `STARTED`, `STARTUP_FAILURE`, `STOPPING`, `STOPPED`, `STOP_FAILURE`, `SUSPENDING`, `SUSPENDED`, `RESUMING`, `RESUMED`, `RESUME_FAILURE`, `RELOADING`, `RELOADED`, `RELOAD_FAILURE`, `ROUTES_STARTING`, `ROUTES_STARTED`, `ROUTES_STOPPING`, `ROUTES_STOPPED` |
-| Route | `org/apache/camel/Route` | `ADDED`, `REMOVED`, `STARTING`, `STARTED`, `STOPPING`, `STOPPED`, `RELOADED`, `RESTARTING`, `RESTARTING_FAILURE` |
-| Exchange | `org/apache/camel/Exchange` | `CREATED`, `COMPLETED`, `FAILED`, `FAILURE_HANDLING`, `FAILURE_HANDLED`, `REDELIVERY`, `SENDING`, `SENT`, `ASYNC_PROCESSING_STARTED`, `STEP_STARTED`, `STEP_COMPLETED`, `STEP_FAILED` |
-| Service | `org/apache/camel/Service` | `STARTUP_FAILURE`, `STOP_FAILURE` |
+| Engine | `org/mintjams/eip/Engine` | `INITIALIZING`, `INITIALIZED`, `STARTING`, `STARTED`, `STARTUP_FAILURE`, `STOPPING`, `STOPPED`, `STOP_FAILURE`, `SUSPENDING`, `SUSPENDED`, `RESUMING`, `RESUMED`, `RESUME_FAILURE`, `RELOADING`, `RELOADED`, `RELOAD_FAILURE`, `ROUTES_STARTING`, `ROUTES_STARTED`, `ROUTES_STOPPING`, `ROUTES_STOPPED` |
+| Route | `org/mintjams/eip/Route` | `ADDED`, `REMOVED`, `STARTING`, `STARTED`, `STOPPING`, `STOPPED`, `RELOADED`, `RESTARTING`, `RESTARTING_FAILURE` |
+| Exchange | `org/mintjams/eip/Exchange` | `CREATED`, `COMPLETED`, `FAILED`, `FAILURE_HANDLING`, `FAILURE_HANDLED`, `REDELIVERY`, `SENDING`, `SENT`, `ASYNC_PROCESSING_STARTED`, `STEP_STARTED`, `STEP_COMPLETED`, `STEP_FAILED` |
+| Service | `org/mintjams/eip/Service` | `STARTUP_FAILURE`, `STOP_FAILURE` |
+| Route file | `org/mintjams/eip/Deployment` | `DEPLOYED`, `UNDEPLOYED` |
+| Any other engine event | `org/mintjams/eip/Event` | the event's type, in upper case |
 
-Step events are `ExchangeEvent`s in Camel (they ride the exchange), so they are
+The topics have these names since 0.15.0. Earlier versions named them after
+the engine's Java classes, and posted the deployment of route files together
+with the engine lifecycle; those names are no longer posted.
+
+`Deployment` events are posted when a route file under `/etc/eip/routes`, or an
+aggregation strategy under `/etc/eip/strategies/aggregation`, is deployed or
+removed (one event per file, also when a folder is removed).
+
+Step events are exchange events in the engine (they ride the exchange), so they are
 published under the `Exchange` root with `STEP_*` actions and additionally carry
 `stepId`.
 
@@ -65,11 +74,14 @@ Every event carries `workspace` (the originating workspace name) and `timestamp`
 
 | Topic root | Additional properties |
 |------------|-----------------------|
-| `CamelContext` | `camelContextName`, `camelContextManagementName`; on `*_FAILURE`: `causeType`, `causeMessage` |
-| `Route` | `routeId`, `routeDescription`, `endpointUri`, `camelContextName`; on `RELOADED`: `index`, `total`; on `RESTARTING_FAILURE`: `attempt`, `exhausted`, `causeType`, `causeMessage` |
-| `Exchange` | `exchangeId`, `routeId`, `fromEndpoint`, `camelContextName`, `businessKey`; on `SENDING`/`SENT`: `endpointUri`; on `SENT`: `timeTaken`; on `REDELIVERY`: `attempt`; on `FAILED`/`FAILURE_HANDLING`/`FAILURE_HANDLED`: `causeType`, `causeMessage`, `failureRouteId`, `failureEndpoint` |
+| `Engine` | `engineName`, `engineManagementName`; on `*_FAILURE`: `causeType`, `causeMessage` |
+| `Route` | `routeId`, `routeDescription`, `endpointUri`, `engineName`; on `RELOADED`: `index`, `total`; on `RESTARTING_FAILURE`: `attempt`, `exhausted`, `causeType`, `causeMessage` |
+| `Exchange` | `exchangeId`, `routeId`, `fromEndpoint`, `engineName`, `businessKey`; on `SENDING`/`SENT`: `endpointUri`; on `SENT`: `timeTaken`; on `REDELIVERY`: `attempt`; on `FAILED`/`FAILURE_HANDLING`/`FAILURE_HANDLED`: `causeType`, `causeMessage`, `failureRouteId`, `failureEndpoint` |
 | `Exchange` (`STEP_*`) | as Exchange, plus `stepId`; on `STEP_FAILED`: `causeType`, `causeMessage` |
 | `Service` | `serviceType`, `causeType`, `causeMessage` |
+| `Deployment` | `path` (the file that was deployed or removed), `type` (`nt:file`) |
+
+`causeType` is the class name of the exception, as the engine reports it.
 
 `businessKey` is read from the `mi:history.businessKey` exchange header — the
 same correlation header used by the exchange-history recorder — so an exchange
@@ -77,7 +89,7 @@ can be followed across both facilities.
 
 ## What is published by default
 
-`CamelContext`, `Route` and `Service` events are low-frequency and **enabled by
+`Engine`, `Route` and `Service` events are low-frequency and **enabled by
 default**.
 
 `Exchange` and `Step` events fire **per message** and can be extremely high
@@ -102,9 +114,9 @@ facilities) with an `event.topics` filter. Wildcards are supported by
 EventAdmin, e.g.:
 
 ```
-org/apache/camel/CamelContext/*
-org/apache/camel/Route/*
-org/apache/camel/Exchange/FAILED
+org/mintjams/eip/Engine/*
+org/mintjams/eip/Route/*
+org/mintjams/eip/Exchange/FAILED
 ```
 
 Because the topic/property conventions match the BPM bridge, a consumer can

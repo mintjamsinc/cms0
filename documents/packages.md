@@ -415,7 +415,7 @@ deployment or another installation holds), `inspecting`, `provisioning`,
 `placing`, `removing` and `committing`; `itemsTotal` counts the files placed
 plus the files an update removes. Progress and the result (`resultDetail`,
 the `InstallResult` as JSON) live on the job record under `/var/jobs`, never
-in process variables, which would emit Camunda history on every write; the
+in process variables, which would emit engine history on every write; the
 process carries only the start form's inputs and `jobId`. A node restart
 during the job leaves it failed (nothing committed); **Try again** runs it
 anew.

@@ -108,7 +108,7 @@ export interface ListProcessInstancesOptions {
 }
 
 /**
- * BPM Service for Camunda process management
+ * BPM Service for process management
  */
 export class BpmServiceGraphQL {
   #client: GraphQLClient;
@@ -747,9 +747,9 @@ export class BpmServiceGraphQL {
 
   /**
    * Submit a migration job. The server queues a CMS JobManager job that
-   * seeds the Camunda batch on its worker thread; this call returns the
+   * seeds the engine's batch on its worker thread; this call returns the
    * CMS job id (subscribe via `jobProgress(jobId)` for live counts) and an
-   * `abortable` flag that's `false` for Camunda 7 — the migration overlay
+   * `abortable` flag that's `false` for migrations — the migration overlay
    * uses it to hide the Abort button.
    */
   async migrateProcessInstance(input: MigrateProcessInstanceInput): Promise<MigrationJob> {

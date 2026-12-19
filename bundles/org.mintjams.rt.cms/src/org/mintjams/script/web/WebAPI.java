@@ -23,7 +23,6 @@
 package org.mintjams.script.web;
 
 import java.io.Closeable;
-import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -35,20 +34,19 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
-import javax.servlet.ServletContext;
-import javax.servlet.ServletException;
-import javax.servlet.ServletRequest;
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.ServletRequest;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.Part;
 
-import org.apache.commons.fileupload.FileCountLimitExceededException;
-import org.apache.commons.fileupload.FileItem;
-import org.apache.commons.fileupload.FileUploadBase;
-import org.apache.commons.fileupload.disk.DiskFileItemFactory;
-import org.apache.commons.fileupload.servlet.ServletFileUpload;
 import org.mintjams.jcr.util.JCRs;
 import org.mintjams.rt.cms.internal.script.WorkspaceScriptContext;
 import org.mintjams.rt.cms.internal.web.Webs;
@@ -72,7 +70,7 @@ public class WebAPI implements Closeable {
 
 	private WorkspaceScriptContext fContext;
 	private boolean fMultipartRead;
-	private Map<String, List<FileItem>> fMultipart;
+	private Map<String, List<Part>> fMultipart;
 	private IOException fMultipartError;
 	private final Closer fCloser = Closer.create();
 
@@ -88,7 +86,7 @@ public class WebAPI implements Closeable {
 	 * {@link WebRequestTooLargeException}, the same one on every later call.
 	 * Null when the request is not multipart.
 	 */
-	private Map<String, List<FileItem>> getMultipart() throws IOException {
+	private Map<String, List<Part>> getMultipart() throws IOException {
 		if (fMultipartError != null) {
 			throw fMultipartError;
 		}
@@ -98,42 +96,75 @@ public class WebAPI implements Closeable {
 		fMultipartRead = true;
 
 		HttpServletRequest request = Webs.getRequest(fContext);
-		if (!ServletFileUpload.isMultipartContent(request)) {
+		if (!isMultipartFormData(request)) {
 			return null;
 		}
 
-		DiskFileItemFactory factory = new DiskFileItemFactory();
-		File tempDir = (File) request.getServletContext().getAttribute(ServletContext.TEMPDIR);
-		factory.setRepository(tempDir);
-		ServletFileUpload upload = new ServletFileUpload(factory);
-		upload.setSizeMax(MULTIPART_MAX_BYTES);
-		upload.setFileCountMax(MULTIPART_MAX_PARTS);
+		// The container reads the body under the servlet's multipart
+		// configuration (whiteboard properties of the servlet): the size
+		// limit, the memory threshold and the directory for larger parts.
+		Collection<Part> parts;
 		try {
-			// On a failure the parts read so far are deleted by the parser.
-			fMultipart = upload.parseParameterMap(request);
-		} catch (FileUploadBase.SizeLimitExceededException | FileUploadBase.FileSizeLimitExceededException ex) {
-			fMultipartError = new WebRequestTooLargeException("The multipart request is larger than "
-					+ (MULTIPART_MAX_BYTES / (1024 * 1024)) + " MB: send large files in chunks.", ex);
-			throw fMultipartError;
-		} catch (FileCountLimitExceededException ex) {
-			fMultipartError = new WebRequestTooLargeException("The multipart request has more than "
-					+ MULTIPART_MAX_PARTS + " parts.", ex);
-			throw fMultipartError;
+			parts = request.getParts();
 		} catch (Throwable ex) {
-			fMultipartError = Cause.create(ex).wrap(IOException.class);
+			if (isFileCountExceeded(ex)) {
+				fMultipartError = new WebRequestTooLargeException("The multipart request has more than "
+						+ MULTIPART_MAX_PARTS + " parts.", ex);
+			} else if (isSizeExceeded(ex)) {
+				fMultipartError = new WebRequestTooLargeException("The multipart request is larger than "
+						+ (MULTIPART_MAX_BYTES / (1024 * 1024)) + " MB: send large files in chunks.", ex);
+			} else {
+				fMultipartError = Cause.create(ex).wrap(IOException.class);
+			}
 			throw fMultipartError;
 		}
-		for (List<FileItem> l : fMultipart.values()) {
-			for (FileItem e : l) {
-				fCloser.add(new Closeable() {
-					@Override
-					public void close() throws IOException {
-						e.delete();
-					}
-				});
+		for (Part e : parts) {
+			fCloser.add(new Closeable() {
+				@Override
+				public void close() throws IOException {
+					e.delete();
+				}
+			});
+		}
+		if (parts.size() > MULTIPART_MAX_PARTS) {
+			fMultipartError = new WebRequestTooLargeException("The multipart request has more than "
+					+ MULTIPART_MAX_PARTS + " parts.", null);
+			throw fMultipartError;
+		}
+		Map<String, List<Part>> multipart = new LinkedHashMap<>();
+		for (Part e : parts) {
+			multipart.computeIfAbsent(e.getName(), k -> new ArrayList<>()).add(e);
+		}
+		fMultipart = multipart;
+		return fMultipart;
+	}
+
+	private static boolean isMultipartFormData(HttpServletRequest request) {
+		if (!"POST".equalsIgnoreCase(request.getMethod())) {
+			return false;
+		}
+		String contentType = request.getContentType();
+		return (contentType != null && contentType.toLowerCase(Locale.ROOT).startsWith("multipart/form-data"));
+	}
+
+	/** The container's file-count limit (osgi.http.whiteboard.servlet.multipart.maxFileCount). */
+	private static boolean isFileCountExceeded(Throwable ex) {
+		for (Throwable t = ex; t != null; t = t.getCause()) {
+			if (t.getClass().getSimpleName().equals("FileCountLimitExceededException")) {
+				return true;
 			}
 		}
-		return fMultipart;
+		return false;
+	}
+
+	/** The Servlet specification reports a body over maxFileSize or maxRequestSize as IllegalStateException. */
+	private static boolean isSizeExceeded(Throwable ex) {
+		for (Throwable t = ex; t != null; t = t.getCause()) {
+			if (t instanceof IllegalStateException) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	public static WebAPI get(ScriptingContext context) {
@@ -236,7 +267,7 @@ public class WebAPI implements Closeable {
 	}
 
 	public WebParameter getParameter(String name) throws IOException {
-		Map<String, List<FileItem>> multipart = getMultipart();
+		Map<String, List<Part>> multipart = getMultipart();
 		return new WebParameter(Webs.getRequest(fContext), name, (multipart != null) ? multipart.get(name) : null);
 	}
 

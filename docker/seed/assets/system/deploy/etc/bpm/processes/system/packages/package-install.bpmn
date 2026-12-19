@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-                  xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+                  xmlns:operaton="http://operaton.org/schema/1.0/bpmn"
                   id="Definitions_package_install" targetNamespace="http://bpmn.io/schema/bpmn">
   <!-- Installs a package (a ZIP with package.yml, deploy/ and provisioning/)
        into this workspace from the Tasks app.
@@ -23,12 +23,12 @@
        discards the staged package on the way out) or loops back to dispatch
        the installation again (action=rerun) after a failure.
 
-       The formKeys use {{lastModified}}, not ${...}: Camunda evaluates task
+       The formKeys use {{lastModified}}, not ${...}: the engine evaluates task
        formKeys as JUEL (which would swallow ${...}), while the tasks app
        substitutes {{...}} itself for cache busting.
 
        Progress is deliberately NOT kept in process variables - every
-       variable write emits Camunda history. The job writes progress and its
+       variable write emits engine history. The job writes progress and its
        result to its /var/jobs record only; the process carries just the
        start form's inputs and the job id. -->
 
@@ -37,30 +37,30 @@
 
   <bpmn:process id="package-install" name="Install Package" isExecutable="true">
     <bpmn:startEvent id="StartEvent_install" name="Installation decided"
-                     camunda:formKey="cms:/etc/bpm/forms/system/packages/start.html?t={{lastModified}}"
-                     camunda:initiator="initiator">
+                     operaton:formKey="cms:/etc/bpm/forms/system/packages/start.html?t={{lastModified}}"
+                     operaton:initiator="initiator">
       <bpmn:outgoing>Flow_start_dispatch</bpmn:outgoing>
     </bpmn:startEvent>
 
     <bpmn:serviceTask id="ServiceTask_dispatch" name="Dispatch Installation"
-                      camunda:class="org.mintjams.script.bpm.CmsDelegate">
+                      operaton:class="org.mintjams.script.bpm.CmsDelegate">
       <bpmn:extensionElements>
-        <camunda:field name="path">
-          <camunda:string>/etc/bpm/scripts/system/packages/dispatch.groovy</camunda:string>
-        </camunda:field>
-        <camunda:field name="inputs">
-          <camunda:string>initiator,packagePath,packageFileName,packageSha256</camunda:string>
-        </camunda:field>
-        <camunda:field name="outputs">
-          <camunda:string>jobId</camunda:string>
-        </camunda:field>
+        <operaton:field name="path">
+          <operaton:string>/etc/bpm/scripts/system/packages/dispatch.groovy</operaton:string>
+        </operaton:field>
+        <operaton:field name="inputs">
+          <operaton:string>initiator,packagePath,packageFileName,packageSha256</operaton:string>
+        </operaton:field>
+        <operaton:field name="outputs">
+          <operaton:string>jobId</operaton:string>
+        </operaton:field>
         <!-- Without runAs the script would be evaluated as guest, which cannot
              even read the script resource. The service account only needs
              jcr:read on the script folder (see provisioning/packages.yml);
              the authorization gate inside the script checks the initiator. -->
-        <camunda:field name="runAs">
-          <camunda:string>package-service-user</camunda:string>
-        </camunda:field>
+        <operaton:field name="runAs">
+          <operaton:string>package-service-user</operaton:string>
+        </operaton:field>
       </bpmn:extensionElements>
       <bpmn:incoming>Flow_start_dispatch</bpmn:incoming>
       <bpmn:incoming>Flow_rerun_dispatch</bpmn:incoming>
@@ -79,8 +79,8 @@
     </bpmn:boundaryEvent>
 
     <bpmn:userTask id="UserTask_progress" name="Package Installation Progress"
-                   camunda:formKey="cms:/etc/bpm/forms/system/packages/progress.html?t={{lastModified}}"
-                   camunda:assignee="${initiator}">
+                   operaton:formKey="cms:/etc/bpm/forms/system/packages/progress.html?t={{lastModified}}"
+                   operaton:assignee="${initiator}">
       <bpmn:incoming>Flow_dispatch_progress</bpmn:incoming>
       <bpmn:outgoing>Flow_progress_gateway</bpmn:outgoing>
     </bpmn:userTask>
@@ -95,17 +95,17 @@
          the re-run path installs it again. Once the initiator completes the
          task it is removed here, whatever the outcome. -->
     <bpmn:serviceTask id="ServiceTask_discard" name="Discard Package"
-                      camunda:class="org.mintjams.script.bpm.CmsDelegate">
+                      operaton:class="org.mintjams.script.bpm.CmsDelegate">
       <bpmn:extensionElements>
-        <camunda:field name="path">
-          <camunda:string>/etc/bpm/scripts/system/packages/discard.groovy</camunda:string>
-        </camunda:field>
-        <camunda:field name="inputs">
-          <camunda:string>initiator,packagePath</camunda:string>
-        </camunda:field>
-        <camunda:field name="runAs">
-          <camunda:string>package-service-user</camunda:string>
-        </camunda:field>
+        <operaton:field name="path">
+          <operaton:string>/etc/bpm/scripts/system/packages/discard.groovy</operaton:string>
+        </operaton:field>
+        <operaton:field name="inputs">
+          <operaton:string>initiator,packagePath</operaton:string>
+        </operaton:field>
+        <operaton:field name="runAs">
+          <operaton:string>package-service-user</operaton:string>
+        </operaton:field>
       </bpmn:extensionElements>
       <bpmn:incoming>Flow_close_discard</bpmn:incoming>
       <bpmn:outgoing>Flow_discard_end</bpmn:outgoing>

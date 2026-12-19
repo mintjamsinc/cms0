@@ -9,7 +9,7 @@
 format: cms-package
 formatVersion: 1
 id: jp.mintjams.bpmn-modeler
-version: 1.0.0
+version: 1.1.0
 title: BPMN Modeler
 description: Designs the flow of work, such as requests and approvals, as BPMN 2.0 process definitions.
 vendor:
@@ -26,5 +26,6 @@ locales:
     description: 申請や承認といった業務の流れを、BPMN 2.0 のプロセス定義として図で設計するアプリです。
 requires:
   # The app runs on the Webtop runtime, which comes with this platform
-  # release.
-  platform: ">=0.8.0"
+  # release, and saves processes with the process engine's operaton:
+  # extensions, which 0.15.0 brought.
+  platform: ">=0.15.0"

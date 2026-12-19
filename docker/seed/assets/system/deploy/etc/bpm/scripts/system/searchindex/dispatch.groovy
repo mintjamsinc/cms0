@@ -8,7 +8,7 @@
 // (the start form's role check is display control only).
 //
 // Inputs (process variables):
-//   initiator  - set by camunda:initiator on the start event
+//   initiator  - set by operaton:initiator on the start event
 //   rebuildId  - correlation key minted by the start form
 //   rerunScope - optional; comma-separated node ids or 'all' (re-run path)
 //   jobIds     - optional; the previous dispatch's JSON map (re-run path)
@@ -18,10 +18,10 @@
 //                completed nodes' jobs alongside the re-dispatched ones.
 //
 // Progress itself is never written to process variables (every variable
-// update emits Camunda history); the jobs write their progress to the
+// update emits engine history); the jobs write their progress to the
 // /var/jobs records, which the progress form watches via jobProgress.
 
-import org.camunda.bpm.engine.delegate.BpmnError
+import org.operaton.bpm.engine.delegate.BpmnError
 
 if (!initiator) {
 	throw new BpmnError('searchindex.rebuild.unauthorized', 'The process has no initiator.')
