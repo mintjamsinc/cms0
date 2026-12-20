@@ -748,7 +748,9 @@ public class JcrSession implements Session, Adaptable {
 			Map<String, Long> referenced = getWorkspaceQuery().items().countReferenced(removed.keySet());
 			for (Map.Entry<String, String> e : removed.entrySet()) {
 				Long refCount = referenced.get(e.getKey());
-				if (refCount != null && refCount > 0) {
+				// A node removed and recreated with the same identifier in this
+				// transaction (an import overwriting a tree) is still a valid target.
+				if (refCount != null && refCount > 0 && !isLiveIdentifier(e.getKey())) {
 					throw new ReferentialIntegrityException(
 							"Cannot remove node '" + e.getValue()
 							+ "': it is still referenced by " + refCount
@@ -759,6 +761,15 @@ public class JcrSession implements Session, Adaptable {
 			throw ex;
 		} catch (Exception ex) {
 			throw Cause.create(ex).wrap(RepositoryException.class);
+		}
+	}
+
+	private boolean isLiveIdentifier(String id) throws IOException, SQLException, RepositoryException {
+		try {
+			getWorkspaceQuery().items().getNodeByIdentifier(id);
+			return true;
+		} catch (ItemNotFoundException notFound) {
+			return false;
 		}
 	}
 

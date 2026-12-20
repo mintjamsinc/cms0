@@ -226,15 +226,29 @@ is documented honestly.
 | Capability | Core status | In the archive | On import today |
 | --- | --- | --- | --- |
 | Properties (all types) | Implemented | Recorded | Imported exactly |
-| Primary type / mixins | Implemented (`addMixin`, …) | Recorded | Imported exactly |
+| Primary type / mixins | Implemented (`addMixin`, …) | Recorded | Imported exactly, except the version-control mixins (below) |
+| Version history | Implemented (check-in, version history) | **Not recorded** | Not imported (below) |
 | References / weak refs | Implemented (depends on UUID) | Target UUID | Imported; remapped in new-UUID mode |
 | ACL | Implemented (`set/getPolicy`) | `acl.ndjson` | Imported when enabled |
 | Node identity (UUID) | **Added by this work** (core extension) | `uuid` | Honoured in preserve mode |
 | Child ordering | **Not implemented** (`orderBefore` is a stub) | Line order in `nodes.ndjson` | Best-effort: children created in recorded order |
 | Same-name siblings | **Disallowed** (no index support) | n/a | n/a — names are unique |
 
-Two honest limitations:
+Three honest limitations:
 
+- **Version history.** The archive records each node's current state
+  only, never its versions. The importer therefore leaves out
+  `mix:versionable` and `mix:simpleVersionable`: re-adding them would put
+  the imported content under version control with an empty history. A
+  version-controlled file arrives as an ordinary file with its current
+  content and its identifier, but no versions; since `mix:versionable`
+  is what made it referenceable, it is referenceable again only when the
+  archive also lists `mix:referenceable`. Version control, where wanted,
+  is enabled again per file after the import. Overwriting keeps history
+  only for a version-controlled node that is itself the conflict (it is
+  overwritten in place and checked in as a new version); overwriting a
+  folder removes and recreates its whole subtree, so the version-controlled
+  files inside it lose their history.
 - **Ordering.** `JcrNode.orderBefore` checks privileges and returns
   without reordering, and `hasOrderableChildNodes()` is always `false`.
   The archive stores child order regardless; the importer creates
@@ -296,7 +310,12 @@ top of this primitive:
 | --- | --- | --- |
 | `IMPORT_PATH_THROW_ON_CONFLICT` | 0 | A node already at the target path aborts the import (`ItemExistsException`). |
 | `IMPORT_PATH_SKIP` | 1 | Keep the existing node; the incoming one and its subtree are skipped. |
-| `IMPORT_PATH_OVERWRITE` | 2 | Overwrite the existing node: a versionable node is checked out, overwritten in place and checked back in; a non-versionable node is removed and recreated. |
+| `IMPORT_PATH_OVERWRITE` | 2 | Overwrite the existing node: a versionable node is checked out, overwritten in place and checked back in; a non-versionable node is removed and recreated with its subtree (version-controlled nodes below it lose their history; see the limitations above). |
+
+A node removed and recreated in the same import keeps its archived
+identifier under behaviours 0 and 1: within the transaction the removed
+node no longer holds the identifier, and references to the recreated node
+pass the save-time integrity check.
 
 The whole import is staged in the one session and committed by a single
 `save()`, or discarded by `refresh(false)` for a dry run, which therefore

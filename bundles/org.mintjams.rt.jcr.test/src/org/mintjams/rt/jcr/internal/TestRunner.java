@@ -63,7 +63,8 @@ public class TestRunner {
 			JcrNodeIteratorRemovalTest.class,
 			JcrPropertyNullAndEmptyTest.class,
 			JcrStoredBinaryTest.class,
-			JcrCheckedInReadOnlyTest.class
+			JcrCheckedInReadOnlyTest.class,
+			JcrRemoveThenRecreateTest.class
 		};
 
 		// Run tests

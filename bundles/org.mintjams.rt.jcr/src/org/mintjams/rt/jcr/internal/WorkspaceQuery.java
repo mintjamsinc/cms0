@@ -1334,9 +1334,12 @@ public class WorkspaceQuery implements Adaptable {
 				throw new IllegalArgumentException("Identifier must not be null or empty.");
 			}
 
+			// A row this transaction removed stays until the commit sweeps it, flagged
+			// is_deleted: it must not be found, or its identifier would still count
+			// as taken after a remove-then-recreate in the same transaction.
 			StringBuilder statement = new StringBuilder().append("SELECT * FROM jcr_items");
-			statement.append(" WHERE item_id IN ({{ids;list}})");
-			statement.append(" OR (parent_item_id IN ({{ids;list}}) AND item_name = {{name}})");
+			statement.append(" WHERE is_deleted = FALSE AND (item_id IN ({{ids;list}})");
+			statement.append(" OR (parent_item_id IN ({{ids;list}}) AND item_name = {{name}}))");
 			statement.append(" ORDER BY item_path");
 			AdaptableMap<String, Object> variables = AdaptableMap.<String, Object>newBuilder().put("ids", ids)
 					.put("name", JcrNode.JCR_CONTENT_NAME).build();
