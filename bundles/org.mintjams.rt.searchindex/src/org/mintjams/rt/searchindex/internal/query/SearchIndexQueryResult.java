@@ -172,7 +172,7 @@ public class SearchIndexQueryResult implements SearchIndex.QueryResult, Adaptabl
 			return 0;
 		}
 
-		return Math.toIntExact(fTopDocs.totalHits.value);
+		return Math.toIntExact(fTopDocs.totalHits.value());
 	}
 
 	@Override

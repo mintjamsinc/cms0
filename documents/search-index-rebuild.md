@@ -32,6 +32,29 @@ directory is missing rebuilds it at startup, and a clustered node that
 was offline longer than the journal retention discards and rebuilds its
 index automatically.
 
+## Index format and upgrades
+
+0.15.1 moves the search engine from Lucene 9.12 to Lucene 10. An index
+written by an earlier release opens as it is: searches, facets and
+updates work from the first start, and no step is required for the
+upgrade itself.
+
+- **Rebuild once after upgrading.** The existing index keeps the format
+  of the release that created it: new segments are written in the new
+  format while old ones remain until merged away, and the index as a
+  whole still counts as created by the earlier format. A later engine
+  upgrade reads only indexes created by the format just before it, so
+  rebuild every workspace's index from Tasks after the upgrade, at a
+  quiet time. Search keeps working while it runs.
+- **Going back to an earlier release.** Once 0.15.1 has written to an
+  index, a release before 0.15.1 cannot open it, and the repository does
+  not start. The log shows `IndexFormatTooNewException` ("Format version
+  is not supported"). Stop the node, delete the index directory of every
+  workspace (`<node-local>/workspaces/<workspace>/search`;
+  `/data/local/workspaces/<workspace>/search` in the container image),
+  and start the earlier release: it rebuilds the missing indexes at
+  startup. Do this on every node of a cluster.
+
 ## Running a rebuild (Webtop)
 
 1. Open the **Tasks** app of the workspace whose index is to be rebuilt

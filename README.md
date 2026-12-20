@@ -207,6 +207,15 @@ example does not set). Port 8080 should be reachable only from the proxy:
 a container port published by Docker can show every client with the address
 of the Docker network's gateway, which is in the trusted default.
 
+The image's `conf/config.properties` also makes every redirect carry an
+absolute URL, so that a proxy which maps the public paths onto
+`/bin/cms.cgi/...` rewrites it like any other; a relative one would reach
+the visitor as the internal path:
+
+```properties
+org.apache.felix.jetty.relativeredirectallowed=false
+```
+
 #### Client certificates
 
 A proxy that asks the browser for a client certificate can hand the
@@ -423,6 +432,38 @@ example `jakarta.servlet.include.request_uri`): the old names return `null`.
 Methods that Servlet 6 removed, such as `session.getValue`, fail when called.
 In a `multipart/form-data` request, `request.getParameter` now also returns the
 text fields of the form, reading the body to do so.
+
+### From 0.15.0 to 0.15.1
+
+0.15.1 upgrades in place: replace the image, or unpack the new ZIP, and keep
+the data.
+
+- **Java 25.** The image brings its own. The ZIP needs a Java 25 runtime;
+  its start script refuses an older one.
+- **Search index.** The search engine moves to a new index format. The
+  existing index opens and keeps working; rebuild each workspace's index
+  once from Tasks afterwards (see
+  [Rebuilding the search index](#rebuilding-the-search-index)). An index
+  0.15.1 has written cannot be opened by 0.15.0: to go back, delete the
+  index directories so that 0.15.0 rebuilds them, as
+  [`documents/search-index-rebuild.md`](documents/search-index-rebuild.md#index-format-and-upgrades)
+  describes.
+- **Redirects and encoded slashes.** 0.15.0 answered a folder opened
+  without its trailing slash with a relative redirect, which reached
+  visitors behind a reverse proxy as the internal `/bin/cms.cgi/...` path,
+  and refused a path containing `%2F` with "400 Ambiguous URI path
+  separator". 0.15.1 behaves as 0.14 did, through two lines in
+  `conf/config.properties` that the image and the ZIP ship. If you run the
+  Felix distribution with a `config.properties` of your own, add them:
+
+  ```properties
+  org.apache.felix.jetty.relativeredirectallowed=false
+  org.eclipse.jetty.UriComplianceMode=LEGACY
+  ```
+
+  The same settings can be given as `-D` options (`CMS_JAVA_OPTS` in the
+  image and the ZIP). `LEGACY` also accepts the other ambiguous path forms,
+  such as encoded dots.
 
 ### EIP routes that used `cms:` value operations
 

@@ -153,7 +153,7 @@ Export-Package: org.apache.camel;version="4.22.3",
  org.apache.camel.xml.io.util;version="4.22.3",
  org.apache.camel.xml.out;version="4.22.3"
 Automatic-Module-Name: org.apache.camel
-Bundle-RequiredExecutionEnvironment: JavaSE-17
+Bundle-RequiredExecutionEnvironment: JavaSE-25
 Bundle-ClassPath: .,
  lib/accessors-smart-2.6.0.jar,
  lib/asm-9.7.1.jar,

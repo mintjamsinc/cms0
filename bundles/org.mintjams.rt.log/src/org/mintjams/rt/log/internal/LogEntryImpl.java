@@ -50,7 +50,7 @@ public class LogEntryImpl implements LogEntry {
 		fLoggerName = loggerName;
 		fLocation = location();
 		fSequence = Activator.nextSequence();
-		fThreadID = Thread.currentThread().getId();
+		fThreadID = Thread.currentThread().threadId();
 		fThreadInfo = Thread.currentThread().getName();
 		fTime = System.currentTimeMillis();
 	}

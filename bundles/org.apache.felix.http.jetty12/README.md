@@ -67,7 +67,7 @@ patched classes in front of the upstream ones; everything else is loaded
 from the upstream jar as released. `META-INF/MANIFEST.MF` repeats the
 upstream manifest's headers (exports, imports, capabilities, activator)
 verbatim, except that the build-tool headers are dropped and
-`Bundle-RequiredExecutionEnvironment: JavaSE-17` replaces the upstream
+`Bundle-RequiredExecutionEnvironment: JavaSE-25` replaces the upstream
 `osgi.ee` requirement, like the other bundles. It adds
 `Bundle-ClassPath` and the header `X-MintJams-Patch: session-store-factory, relative-request-dispatcher, trusted-proxies`.
 

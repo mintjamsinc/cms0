@@ -26,6 +26,7 @@ import java.io.Closeable;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.MalformedURLException;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Files;
@@ -42,6 +43,9 @@ import javax.jcr.PathNotFoundException;
 import javax.jcr.RepositoryException;
 import javax.jcr.Session;
 
+import org.codehaus.groovy.control.CompilationFailedException;
+import org.codehaus.groovy.control.CompilationUnit;
+import org.codehaus.groovy.control.SourceUnit;
 import org.codehaus.groovy.runtime.InvokerHelper;
 import org.mintjams.jcr.nodetype.NodeType;
 import org.mintjams.jcr.util.JCRs;
@@ -59,6 +63,7 @@ import org.osgi.service.event.EventConstants;
 import org.osgi.service.event.EventHandler;
 
 import groovy.lang.GroovyClassLoader;
+import groovy.lang.GroovyCodeSource;
 
 public class WorkspaceClassLoaderProvider implements Closeable, Adaptable {
 
@@ -158,7 +163,7 @@ public class WorkspaceClassLoaderProvider implements Closeable, Adaptable {
 		} catch (Throwable ex) {
 			throw Cause.create(ex).wrap(IllegalStateException.class, "An error occurred while creating the class loader: " + fWorkspaceName);
 		}
-		GroovyClassLoader groovyClassLoader = new GroovyClassLoader(new WorkspaceDelegatingClassLoader(fWorkspaceName));
+		GroovyClassLoader groovyClassLoader = new WorkspaceGroovyClassLoader(new WorkspaceDelegatingClassLoader(fWorkspaceName));
 
 		// Publish the sibling loader first and the workspace class loader last:
 		// getClassLoader() keys off fWorkspaceClassLoader, so by the time a reader
@@ -255,6 +260,159 @@ public class WorkspaceClassLoaderProvider implements Closeable, Adaptable {
 			}
 
 			return null;
+		}
+	}
+
+	/**
+	 * Puts the classes of one compile into the class cache together, and only
+	 * when they agree with what is there.
+	 * <p>
+	 * A compile that needs a workspace class not in the cache yet compiles that
+	 * class's source along with it. Compiles run side by side - EIP routes
+	 * starting together, dashboard providers - and two of them can each define
+	 * their own copy of a class both need. Groovy puts every class a compile
+	 * defined into the cache as the compile ends, replacing what is there, so the
+	 * cache could end up mixing the two: a class from one compile whose
+	 * constructor takes a class from the other, and a call between them finds no
+	 * matching constructor.
+	 * <p>
+	 * Here the classes a compile defined are held back until it ends. If none of
+	 * them has been cached by another compile in the meantime, they all go in at
+	 * once. If one has, none of them goes in and the compile runs again, now
+	 * taking those classes from the cache - or, when the class compiled is itself
+	 * the one cached meanwhile, the cached class is used. A class declared in a
+	 * script is defined anew by every compile of that script and has no source of
+	 * its own to be taken from; it replaces the cached one, as before.
+	 * <p>
+	 * No lock is held while compiling: a compile loads classes, and the JVM holds
+	 * a class loader's lock while it loads a class through it, so a lock held
+	 * across a compile can wait on a thread that waits on it.
+	 */
+	private static class WorkspaceGroovyClassLoader extends GroovyClassLoader {
+		// Attempts at a compile whose workspace classes another compile cached first.
+		private static final int MAX_ATTEMPTS = 5;
+
+		static {
+			registerAsParallelCapable();
+		}
+
+		private final ThreadLocal<Compile> fCompile = new ThreadLocal<>();
+		private final Object fCacheLock = new Object();
+
+		private WorkspaceGroovyClassLoader(ClassLoader parent) {
+			super(parent);
+		}
+
+		@SuppressWarnings("rawtypes")
+		@Override
+		public Class parseClass(GroovyCodeSource codeSource, boolean shouldCacheSource) throws CompilationFailedException {
+			for (int attempt = 1;; attempt++) {
+				Compile compile = new Compile();
+				Compile outer = fCompile.get();
+				fCompile.set(compile);
+				Class<?> compiled;
+				try {
+					// Not through the source cache: a compile whose classes are
+					// discarded must not be handed out from there afterwards.
+					compiled = super.parseClass(codeSource, false);
+				} finally {
+					if (outer == null) {
+						fCompile.remove();
+					} else {
+						fCompile.set(outer);
+					}
+				}
+
+				List<String> taken;
+				synchronized (fCacheLock) {
+					taken = compile.getTakenNames();
+					if (taken.isEmpty()) {
+						compile.commit();
+						return compiled;
+					}
+				}
+
+				if (taken.contains(compiled.getName())) {
+					Class<?> cached = getClassCacheEntry(compiled.getName());
+					if (cached != null) {
+						return cached;
+					}
+				}
+
+				if (attempt < MAX_ATTEMPTS && hasSource(taken)) {
+					continue;
+				}
+
+				synchronized (fCacheLock) {
+					compile.commit();
+				}
+				return compiled;
+			}
+		}
+
+		@Override
+		protected ClassCollector createCollector(CompilationUnit unit, SourceUnit su) {
+			ClassCollector collector = super.createCollector(unit, su);
+			Compile compile = fCompile.get();
+			if (compile != null && compile.fDefiningClassLoader == null) {
+				compile.fDefiningClassLoader = collector.getDefiningClassLoader();
+			}
+			return collector;
+		}
+
+		@SuppressWarnings("rawtypes")
+		@Override
+		protected void setClassCacheEntry(Class cls) {
+			Compile compile = fCompile.get();
+			if (compile != null && compile.defines(cls)) {
+				compile.fClasses.add(cls);
+				return;
+			}
+
+			super.setClassCacheEntry(cls);
+		}
+
+		private void cache(Class<?> cls) {
+			super.setClassCacheEntry(cls);
+		}
+
+		private boolean hasSource(List<String> classNames) {
+			for (String className : classNames) {
+				try {
+					if (getResourceLoader().loadGroovySource(className) != null) {
+						return true;
+					}
+				} catch (MalformedURLException ignore) {}
+			}
+			return false;
+		}
+
+		private class Compile {
+			private GroovyClassLoader fDefiningClassLoader;
+			private final List<Class<?>> fClasses = new ArrayList<>();
+
+			private boolean defines(Class<?> cls) {
+				return fDefiningClassLoader != null && cls.getClassLoader() == fDefiningClassLoader;
+			}
+
+			// The names among this compile's classes that the cache now holds
+			// another class for.
+			private List<String> getTakenNames() {
+				List<String> l = new ArrayList<>();
+				for (Class<?> cls : fClasses) {
+					Class<?> cached = getClassCacheEntry(cls.getName());
+					if (cached != null && cached != cls) {
+						l.add(cls.getName());
+					}
+				}
+				return l;
+			}
+
+			private void commit() {
+				for (Class<?> cls : fClasses) {
+					cache(cls);
+				}
+			}
 		}
 	}
 

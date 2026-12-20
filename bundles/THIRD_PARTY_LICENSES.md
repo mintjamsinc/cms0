@@ -493,6 +493,70 @@ arm64 binaries (it mirrors the x86_64 set in practice).
 
 ---
 
+## bundles/org.mintjams.rt.searchindex
+
+- **Upstream project (host bundle):** MintJams CMS full-text search
+  index — first-party MintJams code.
+- **Primary license:** Covered by the repository's top-level
+  [`LICENSE`](../LICENSE).
+- **Embedded upstream project:** [Apache Lucene](https://lucene.apache.org/) 10.6.1
+  (Apache License 2.0)
+- **Upstream LICENSE / NOTICE:**
+  - <https://github.com/apache/lucene/blob/main/LICENSE.txt>
+  - <https://github.com/apache/lucene/blob/main/NOTICE.txt>
+
+This bundle embeds every module JAR of Apache Lucene 10.6.1 and their
+runtime dependencies under `lib/`, unmodified. Each Lucene JAR carries the
+full Lucene `LICENSE.txt` and `NOTICE.txt` under `META-INF/`, including the
+notices of the dictionaries and data the analysis modules contain (for
+example the IPADIC dictionary in `lucene-analysis-kuromoji` and the
+mecab-ko-dic dictionary in `lucene-analysis-nori`).
+
+| JAR | Project | License |
+| --- | --- | --- |
+| `lucene-analysis-common-10.6.1.jar` | Apache Lucene | Apache License 2.0 |
+| `lucene-analysis-icu-10.6.1.jar` | Apache Lucene | Apache License 2.0 |
+| `lucene-analysis-kuromoji-10.6.1.jar` | Apache Lucene | Apache License 2.0 |
+| `lucene-analysis-morfologik-10.6.1.jar` | Apache Lucene | Apache License 2.0 |
+| `lucene-analysis-nori-10.6.1.jar` | Apache Lucene | Apache License 2.0 |
+| `lucene-analysis-phonetic-10.6.1.jar` | Apache Lucene | Apache License 2.0 |
+| `lucene-analysis-smartcn-10.6.1.jar` | Apache Lucene | Apache License 2.0 |
+| `lucene-analysis-stempel-10.6.1.jar` | Apache Lucene | Apache License 2.0 |
+| `lucene-backward-codecs-10.6.1.jar` | Apache Lucene | Apache License 2.0 |
+| `lucene-benchmark-10.6.1.jar` | Apache Lucene | Apache License 2.0 |
+| `lucene-classification-10.6.1.jar` | Apache Lucene | Apache License 2.0 |
+| `lucene-codecs-10.6.1.jar` | Apache Lucene | Apache License 2.0 |
+| `lucene-core-10.6.1.jar` | Apache Lucene | Apache License 2.0 |
+| `lucene-demo-10.6.1.jar` | Apache Lucene | Apache License 2.0 |
+| `lucene-expressions-10.6.1.jar` | Apache Lucene | Apache License 2.0 |
+| `lucene-facet-10.6.1.jar` | Apache Lucene | Apache License 2.0 |
+| `lucene-grouping-10.6.1.jar` | Apache Lucene | Apache License 2.0 |
+| `lucene-highlighter-10.6.1.jar` | Apache Lucene | Apache License 2.0 |
+| `lucene-join-10.6.1.jar` | Apache Lucene | Apache License 2.0 |
+| `lucene-luke-10.6.1.jar` | Apache Lucene | Apache License 2.0 |
+| `lucene-memory-10.6.1.jar` | Apache Lucene | Apache License 2.0 |
+| `lucene-misc-10.6.1.jar` | Apache Lucene | Apache License 2.0 |
+| `lucene-monitor-10.6.1.jar` | Apache Lucene | Apache License 2.0 |
+| `lucene-queries-10.6.1.jar` | Apache Lucene | Apache License 2.0 |
+| `lucene-queryparser-10.6.1.jar` | Apache Lucene | Apache License 2.0 |
+| `lucene-replicator-10.6.1.jar` | Apache Lucene | Apache License 2.0 |
+| `lucene-sandbox-10.6.1.jar` | Apache Lucene | Apache License 2.0 |
+| `lucene-spatial-extras-10.6.1.jar` | Apache Lucene | Apache License 2.0 |
+| `lucene-spatial3d-10.6.1.jar` | Apache Lucene | Apache License 2.0 |
+| `lucene-suggest-10.6.1.jar` | Apache Lucene | Apache License 2.0 |
+| `antlr4-runtime-4.13.2.jar` | [ANTLR](https://www.antlr.org/) (used by `lucene-expressions`) | BSD 3-Clause |
+| `asm-9.6.jar` | [OW2 ASM](https://asm.ow2.io/) (used by `lucene-expressions`) | BSD 3-Clause |
+| `asm-commons-9.6.jar` | OW2 ASM | BSD 3-Clause |
+| `asm-tree-9.6.jar` | OW2 ASM | BSD 3-Clause |
+| `commons-codec-1.17.2.jar` | [Apache Commons Codec](https://commons.apache.org/proper/commons-codec/) (used by `lucene-analysis-phonetic`) | Apache License 2.0 |
+| `icu4j-77.1.jar` | [ICU4J](https://icu.unicode.org/) (used by `lucene-analysis-icu`) | Unicode License V3 |
+| `morfologik-fsa-2.1.9.jar` | [Morfologik](https://github.com/morfologik/morfologik-stemming) (used by `lucene-analysis-morfologik`) | BSD 3-Clause |
+| `morfologik-polish-2.1.9.jar` | Morfologik (Polish dictionary, PoliMorf) | BSD 2-Clause |
+| `morfologik-stemming-2.1.9.jar` | Morfologik | BSD 3-Clause |
+| `morfologik-ukrainian-search-4.9.1.jar` | [Ukrainian dictionary for Morfologik](https://github.com/brown-uk/dict_uk) | Apache License 2.0 |
+
+---
+
 ## bundles/org.operaton.bpm
 
 - **Upstream project:** [Operaton](https://operaton.org/) 2.2.3
@@ -506,10 +570,6 @@ arm64 binaries (it mirrors the x86_64 set in practice).
 | `fastparse_2.13-3.1.1.jar` | [Fastparse](https://github.com/com-lihaoyi/fastparse) | MIT License |
 | `feel-engine-1.22.1.jar` | [FEEL Scala](https://github.com/camunda/feel-scala) | Apache License 2.0 |
 | `geny_2.13-1.1.0.jar` | [Geny](https://github.com/com-lihaoyi/geny) | MIT License |
-| `jackson-annotations-2.22.jar` | [Jackson](https://github.com/FasterXML/jackson) | Apache License 2.0 |
-| `jackson-core-2.22.1.jar` | Jackson | Apache License 2.0 |
-| `jackson-databind-2.22.1.jar` | Jackson | Apache License 2.0 |
-| `jackson-module-scala_2.13-2.22.1.jar` | [Jackson Module Scala](https://github.com/FasterXML/jackson-module-scala) | Apache License 2.0 |
 | `jakarta.el-api-6.0.1.jar` | [Jakarta Expression Language](https://jakarta.ee/specifications/expression-language/) | Eclipse Public License 2.0 or GPL 2.0 with Classpath Exception |
 | `java-uuid-generator-5.2.0.jar` | [Java UUID Generator](https://github.com/cowtowncoder/java-uuid-generator) | Apache License 2.0 |
 | `joda-time-2.15.2.jar` | [Joda-Time](https://www.joda.org/joda-time/) | Apache License 2.0 |
@@ -527,8 +587,6 @@ arm64 binaries (it mirrors the x86_64 set in practice).
 | `operaton-engine-feel-scala-2.2.3.jar` | Operaton | Apache License 2.0 |
 | `operaton-juel-2.2.3.jar` | Operaton | Apache License 2.0 |
 | `operaton-xml-model-2.2.3.jar` | Operaton | Apache License 2.0 |
-| `paranamer-2.8.3.jar` | [ParaNamer](https://github.com/paul-hammant/paranamer) | BSD 3-Clause License |
-| `scala-library-2.13.18.jar` | [Scala](https://www.scala-lang.org/) standard library | Apache License 2.0 |
 | `sourcecode_2.13-0.4.0.jar` | [sourcecode](https://github.com/com-lihaoyi/sourcecode) | MIT License |
 
 `mybatis-3.5.20.jar` is the upstream release, unchanged. MyBatis relocates

@@ -27,25 +27,25 @@ export MINTJAMS_CMS_SECRET_KEY_PATH="${MINTJAMS_CMS_SECRET_KEY_PATH:-${CMS_DATA_
 export MINTJAMS_CMS_SEED_PATH="${MINTJAMS_CMS_SEED_PATH:-${CMS_HOME}/seed}"
 # The image's defaults, without -XX:+UseContainerSupport: outside a container
 # MaxRAMPercentage is a share of the host's memory, not of a container limit.
-export CMS_JVM_DEFAULT_OPTS="${CMS_JVM_DEFAULT_OPTS:--XX:+UseG1GC -XX:MaxRAMPercentage=50.0}"
+export CMS_JVM_DEFAULT_OPTS="${CMS_JVM_DEFAULT_OPTS:--XX:+UseG1GC -XX:MaxRAMPercentage=50.0 --enable-native-access=ALL-UNNAMED}"
 
 # The Java runtime: JAVA_HOME when set, otherwise java on the PATH.
 if [[ -n "${JAVA_HOME:-}" ]]; then
 	export PATH="${JAVA_HOME}/bin:${PATH}"
 fi
 
-# Fails unless java is a Java 17 or later runtime.
+# Fails unless java is a Java 25 or later runtime.
 cms_require_java() {
 	if ! command -v java >/dev/null 2>&1; then
-		echo "ERROR: java not found. Install a Java 17 (or later) runtime, or set JAVA_HOME." >&2
+		echo "ERROR: java not found. Install a Java 25 (or later) runtime, or set JAVA_HOME." >&2
 		exit 1
 	fi
 	local version major
 	version="$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java\.specification\.version = //p')"
 	major="${version#1.}"
 	major="${major%%.*}"
-	if [[ -z "${major}" || "${major}" -lt 17 ]]; then
-		echo "ERROR: Java 17 or later is required ($(command -v java) is ${version:-unknown})." >&2
+	if [[ -z "${major}" || "${major}" -lt 25 ]]; then
+		echo "ERROR: Java 25 or later is required ($(command -v java) is ${version:-unknown})." >&2
 		exit 1
 	fi
 }

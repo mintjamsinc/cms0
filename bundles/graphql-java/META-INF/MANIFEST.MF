@@ -4,7 +4,7 @@ Bundle-Name: GraphQL Java
 Bundle-SymbolicName: graphql-java
 Bundle-Version: 26.2.0
 Automatic-Module-Name: graphql-java
-Bundle-RequiredExecutionEnvironment: JavaSE-17
+Bundle-RequiredExecutionEnvironment: JavaSE-25
 Bundle-Vendor: MintJams Inc.
 Export-Package: graphql;version="26.2.0",
  graphql.analysis;version="26.2.0",

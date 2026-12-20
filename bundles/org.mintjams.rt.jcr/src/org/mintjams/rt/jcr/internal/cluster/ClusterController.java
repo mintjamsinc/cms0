@@ -366,7 +366,7 @@ public class ClusterController implements ClusterCoordinator, ClusterLeaseStore,
 			try {
 				ThreadMXBean threads = ManagementFactory.getThreadMXBean();
 				if (threads.isThreadCpuTimeSupported() && threads.isThreadCpuTimeEnabled()) {
-					cpuTime = threads.getThreadCpuTime(fThread.getId());
+					cpuTime = threads.getThreadCpuTime(fThread.threadId());
 				}
 			} catch (Throwable ignore) {}
 			int stack = Arrays.hashCode(fThread.getStackTrace());

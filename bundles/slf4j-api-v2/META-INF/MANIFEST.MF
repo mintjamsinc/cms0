@@ -14,4 +14,4 @@ Bundle-Vendor: MintJams Inc.
 Automatic-Module-Name: slf4j.api.v2
 Bundle-ActivationPolicy: lazy
 Bundle-Activator: org.slf4j.internal.Activator
-Bundle-RequiredExecutionEnvironment: JavaSE-17
+Bundle-RequiredExecutionEnvironment: JavaSE-25

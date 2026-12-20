@@ -276,7 +276,7 @@ class FacetStatistics {
 
 		OrdinalsScratch ordinals = new OrdinalsScratch();
 		for (FacetsCollector.MatchingDocs matchingDocs : collector.getMatchingDocs()) {
-			LeafReader reader = matchingDocs.context.reader();
+			LeafReader reader = matchingDocs.context().reader();
 			for (ValueSource valueSource : valueSources.values()) {
 				valueSource.reset(reader);
 			}
@@ -284,7 +284,7 @@ class FacetStatistics {
 					? reader.getSortedNumericDocValues(ordinalsFieldName)
 					: null;
 
-			DocIdSetIterator docs = matchingDocs.bits.iterator();
+			DocIdSetIterator docs = matchingDocs.bits().iterator();
 			for (int doc = docs.nextDoc(); doc != DocIdSetIterator.NO_MORE_DOCS; doc = docs.nextDoc()) {
 				for (ValueSource valueSource : valueSources.values()) {
 					valueSource.advance(doc);

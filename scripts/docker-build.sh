@@ -74,6 +74,17 @@ for file in bin/felix.jar conf/config.properties DEPENDENCIES LICENSE NOTICE; do
         exit 1
     fi
 done
+# felix-dist/ is not under version control: settings the image ships as
+# defaults are checked here, so that a copy without them is not built.
+for setting in \
+    org.apache.felix.proxy.load.balancer.connection.enable=true \
+    org.apache.felix.jetty.relativeredirectallowed=false \
+    org.eclipse.jetty.UriComplianceMode=LEGACY; do
+    if ! tr -d '\r' < felix-dist/conf/config.properties | grep -qxF "${setting}"; then
+        echo "ERROR: felix-dist/conf/config.properties lacks ${setting}." >&2
+        exit 1
+    fi
+done
 if ! compgen -G "felix-dist/bundle/*.jar" >/dev/null; then
     echo "ERROR: felix-dist/bundle/ has no bundles." >&2
     exit 1

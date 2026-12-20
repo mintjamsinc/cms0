@@ -144,6 +144,7 @@ are also available from the upstream project links below.
 | `bundle/jackson-core-2.22.3.jar` | Jackson Core 2.22.3 | Apache License 2.0 |
 | `bundle/jackson-databind-2.22.3.jar` | Jackson Databind 2.22.3 | Apache License 2.0 |
 | `bundle/jackson-dataformat-cbor-2.22.3.jar` | Jackson Dataformat CBOR 2.22.3 (WebAuthn attestation and COSE key decoding in the IdP) | Apache License 2.0 |
+| `bundle/jackson-module-scala_2.13-2.22.3.jar` | [Jackson Module Scala](https://github.com/FasterXML/jackson-module-scala) 2.22.3 (JSON conversion in the FEEL engine) | Apache License 2.0 |
 
 ---
 
@@ -174,6 +175,8 @@ section below.
 | `bundle/javax.activation-1.2.0.jar` | [JavaBeans Activation Framework](https://github.com/javaee/activation) 1.2.0 (GlassFish) | Eclipse Distribution License 1.0 (BSD 3-Clause) |
 | `bundle/javax.mail-1.6.2.jar` | [JavaMail](https://javaee.github.io/javamail/) 1.6.2 | CDDL-1.1 / GPL-2.0-with-Classpath-Exception (dual) |
 | `bundle/jline-3.30.17.jar` | [JLine 3](https://github.com/jline/jline3) 3.30.17 | BSD 3-Clause |
+| `bundle/paranamer-2.8.3.jar` | [ParaNamer](https://github.com/paul-hammant/paranamer) 2.8.3 | BSD 3-Clause |
+| `bundle/scala-library-2.13.18.jar` | [Scala](https://www.scala-lang.org/) 2.13.18 standard library | Apache License 2.0 |
 | `bundle/snakeyaml-engine-2.3.jar` | [SnakeYAML Engine](https://bitbucket.org/snakeyaml/snakeyaml-engine) 2.3 | Apache License 2.0 |
 
 ---
@@ -192,7 +195,7 @@ only the wrapper artifact is shown here.
 | `bundle/org.apache.camel_4.22.3.jar` | [Apache Camel](https://camel.apache.org/) 4.22.3 | Apache License 2.0 |
 | `bundle/org.apache.groovy_6.0.1.jar` | [Apache Groovy](https://groovy.apache.org/) 6.0.1 | Apache License 2.0 |
 | `bundle/org.apache.tika_4.3.0.jar` | [Apache Tika](https://tika.apache.org/) 4.3.0 | Apache License 2.0 |
-| `bundle/org.operaton.bpm_2.2.3.jar` | [Operaton](https://operaton.org/) 2.2.3, with the FEEL Scala engine, MyBatis, Jackson and the Scala library | Apache License 2.0 |
+| `bundle/org.operaton.bpm_2.2.3.jar` | [Operaton](https://operaton.org/) 2.2.3, with the FEEL Scala engine and MyBatis | Apache License 2.0 |
 
 ---
 
@@ -212,7 +215,7 @@ top-level [`LICENSE`](../LICENSE). They are not third-party software.
 - `bundle/org.mintjams.rt.log_1.0.0.jar`
 - `bundle/org.mintjams.rt.log.file_1.0.0.jar`
 - `bundle/org.mintjams.rt.log.stdout_1.0.0.jar`
-- `bundle/org.mintjams.rt.searchindex_1.0.0.jar`
+- `bundle/org.mintjams.rt.searchindex_1.0.0.jar` *(embeds [Apache Lucene](https://lucene.apache.org/) 10.6.1 and its dependencies as nested `lib/*.jar` — see [`../bundles/THIRD_PARTY_LICENSES.md`](../bundles/THIRD_PARTY_LICENSES.md))*
 - `bundle/org.mintjams.saml2_1.0.0.jar`
 - `bundle/org.mintjams.searchindex_1.0.0.jar`
 - `bundle/org.mintjams.tools_2.2.0.jar`
@@ -270,7 +273,7 @@ each transitively-embedded component.
   container image.
 - For the authoritative attribution text, refer to the `META-INF/LICENSE`
   and `META-INF/NOTICE` files inside each JAR.
-- The base OS image (`eclipse-temurin:17-jre`) bundles the [Eclipse
+- The base OS image (`eclipse-temurin:25-jre`) bundles the [Eclipse
   Temurin](https://adoptium.net/) JRE, distributed under the GNU General
   Public License v2 with the Classpath Exception, and a minimal
   Debian-based userland. Those layers are governed by their own license

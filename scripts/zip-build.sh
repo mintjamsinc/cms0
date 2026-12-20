@@ -57,6 +57,21 @@ if [[ ! -f "felix-dist/bin/felix.jar" ]]; then
     echo "ERROR: felix-dist/bin/felix.jar not found at ${REPO_ROOT}. Build felix-dist/ before running this script." >&2
     exit 1
 fi
+if [[ ! -f "felix-dist/conf/config.properties" ]]; then
+    echo "ERROR: felix-dist/conf/config.properties not found at ${REPO_ROOT}." >&2
+    exit 1
+fi
+# felix-dist/ is not under version control: settings the ZIP ships as
+# defaults are checked here, so that a copy without them is not built.
+for setting in \
+    org.apache.felix.proxy.load.balancer.connection.enable=true \
+    org.apache.felix.jetty.relativeredirectallowed=false \
+    org.eclipse.jetty.UriComplianceMode=LEGACY; do
+    if ! tr -d '\r' < felix-dist/conf/config.properties | grep -qxF "${setting}"; then
+        echo "ERROR: felix-dist/conf/config.properties lacks ${setting}." >&2
+        exit 1
+    fi
+done
 for fragment in "${REQUIRED_NATIVE_FRAGMENTS[@]}"; do
     if ! compgen -G "felix-dist/bundle/${fragment}_*.jar" >/dev/null; then
         echo "ERROR: felix-dist/bundle/ has no ${fragment}_*.jar. The ZIP would not run on that architecture." >&2

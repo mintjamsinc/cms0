@@ -25,14 +25,14 @@ for the underlying rationale (V8 shared build, `$ORIGIN` rpath, platform-once ru
 First time (build V8, then everything):
 
 ```bash
-export JAVA_HOME=/path/to/jdk-17
+export JAVA_HOME=/path/to/jdk-25
 ./build_all.sh --with-v8
 ```
 
 Day-to-day, after editing the native source (V8 already built):
 
 ```bash
-export JAVA_HOME=/path/to/jdk-17
+export JAVA_HOME=/path/to/jdk-25
 ./build_all.sh                 # header + build + deploy
 # or, if no Java toolchain handy and signatures are unchanged:
 ./build_all.sh --skip-header
@@ -66,7 +66,7 @@ V8 ships an arm64 sysroot in its checkout and its bundled clang is a
 cross-compiler; the scripts wire these up when `TARGET_ARCH=arm64`.
 
 ```bash
-export JAVA_HOME=/path/to/jdk-17
+export JAVA_HOME=/path/to/jdk-25
 
 # 1) cross-build V8 for arm64 (installs the arm64 sysroot, out/arm64)
 TARGET_ARCH=arm64 ./build_v8_shared.sh

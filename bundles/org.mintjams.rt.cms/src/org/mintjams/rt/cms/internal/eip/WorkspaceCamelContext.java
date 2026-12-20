@@ -39,6 +39,15 @@ public class WorkspaceCamelContext extends DefaultCamelContext {
 
 	@SuppressWarnings("resource")
 	public WorkspaceCamelContext(WorkspaceIntegrationEngineProviderConfiguration config) {
+		// The engine is named after its workspace, so the name that GraphQL
+		// (integrationSources) and the events (engineName) report tells which
+		// workspace it is, and stays the same across restarts and on every node.
+		// Left unnamed, the engine would take a counter that the whole server
+		// shares and that changes with the order workspaces are opened. Its
+		// threads carry the same name, as "EIP (<workspace>) thread #3 - ...".
+		getCamelContextExtension().setName(config.getWorkspaceName());
+		getExecutorServiceManager().setThreadNamePattern("EIP (#camelId#) thread ##counter# - #name#");
+
 		setApplicationContextClassLoader(new WorkspaceDelegatingClassLoader(config.getWorkspaceName()));
 
 		addComponent(EventAdminComponent.COMPONENT_NAME, new EventAdminComponent(config.getWorkspaceName()));

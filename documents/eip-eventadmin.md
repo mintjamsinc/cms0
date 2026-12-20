@@ -81,6 +81,12 @@ Every event carries `workspace` (the originating workspace name) and `timestamp`
 | `Service` | `serviceType`, `causeType`, `causeMessage` |
 | `Deployment` | `path` (the file that was deployed or removed), `type` (`nt:file`) |
 
+`engineName` is the name of the workspace's integration engine, which is the
+workspace's name (from 0.15.1; earlier releases gave a server-wide counter such
+as `camel-1`, which changed with the order workspaces were opened).
+`engineManagementName` is the same name, unless another engine of that name is
+still registered when the engine starts; then a counter is added to it.
+
 `causeType` is the class name of the exception, as the engine reports it.
 
 `businessKey` is read from the `mi:history.businessKey` exchange header — the

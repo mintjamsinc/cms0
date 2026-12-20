@@ -5,7 +5,7 @@ container with zero manual SAML configuration on first boot.
 
 ## Files
 
-- `Dockerfile`   — runtime image based on `eclipse-temurin:17-jre-noble`
+- `Dockerfile`   — runtime image based on `eclipse-temurin:25-jre-noble`
 - `entrypoint.sh` — startup script that prepares persistent dirs, validates
    `CMS_PUBLIC_BASE_URL` and assembles `JAVA_TOOL_OPTIONS`
 - `cms-encrypt.sh` — installed as `cms-encrypt`; turns a value read from
@@ -70,7 +70,7 @@ it from the repository path, the secret key path, `CMS_JVM_DEFAULT_OPTS` and
 | Env var | Purpose |
 |---|---|
 | `CMS_JAVA_OPTS` | Extra JVM flags, appended last (e.g. `-Xmx4g`). This is the one to set. |
-| `CMS_JVM_DEFAULT_OPTS` | The image's own flags (`-XX:+UseG1GC -XX:+UseContainerSupport -XX:MaxRAMPercentage=50.0`). Replace them only deliberately. |
+| `CMS_JVM_DEFAULT_OPTS` | The image's own flags (`-XX:+UseG1GC -XX:+UseContainerSupport -XX:MaxRAMPercentage=50.0 --enable-native-access=ALL-UNNAMED`). Replace them only deliberately. |
 
 Setting `JAVA_TOOL_OPTIONS` in a compose file replaces everything the
 entrypoint assembled, including the repository path, and breaks the
@@ -736,7 +736,7 @@ docker buildx build \
 
 ## Vulnerability scans
 
-The image is built from `eclipse-temurin:17-jre-noble` (Ubuntu 24.04) and
+The image is built from `eclipse-temurin:25-jre-noble` (Ubuntu 24.04) and
 applies Ubuntu's security updates at build time, so a scan of a fresh build
 shows only packages Ubuntu has not fixed yet. Two things to know when reading
 a report:
@@ -786,7 +786,7 @@ native libraries under distinct `native/linux/<arch>/` paths, so shipping both
 in one image is harmless: at runtime the host bundle loads the libraries for
 the running architecture (resolved from `os.arch`) and ignores the rest. This
 is why a single `felix-dist/` yields a working image for both architectures —
-the base image (`eclipse-temurin:17-jre-noble`) is itself multi-arch, and `buildx`
+the base image (`eclipse-temurin:25-jre-noble`) is itself multi-arch, and `buildx`
 selects the matching JRE layer per platform.
 
 > Adding a new architecture is purely additive: build the matching

@@ -3,10 +3,6 @@
 	<classpathentry exported="true" kind="lib" path="lib/fastparse_2.13-3.1.1.jar"/>
 	<classpathentry exported="true" kind="lib" path="lib/feel-engine-1.22.1.jar"/>
 	<classpathentry exported="true" kind="lib" path="lib/geny_2.13-1.1.0.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/jackson-annotations-2.22.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/jackson-core-2.22.1.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/jackson-databind-2.22.1.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/jackson-module-scala_2.13-2.22.1.jar"/>
 	<classpathentry exported="true" kind="lib" path="lib/jakarta.el-api-6.0.1.jar"/>
 	<classpathentry exported="true" kind="lib" path="lib/java-uuid-generator-5.2.0.jar"/>
 	<classpathentry exported="true" kind="lib" path="lib/joda-time-2.15.2.jar"/>
@@ -24,10 +20,8 @@
 	<classpathentry exported="true" kind="lib" path="lib/operaton-engine-feel-scala-2.2.3.jar"/>
 	<classpathentry exported="true" kind="lib" path="lib/operaton-juel-2.2.3.jar"/>
 	<classpathentry exported="true" kind="lib" path="lib/operaton-xml-model-2.2.3.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/paranamer-2.8.3.jar"/>
-	<classpathentry exported="true" kind="lib" path="lib/scala-library-2.13.18.jar"/>
 	<classpathentry exported="true" kind="lib" path="lib/sourcecode_2.13-0.4.0.jar"/>
-	<classpathentry kind="con" path="org.eclipse.jdt.launching.JRE_CONTAINER/org.eclipse.jdt.internal.debug.ui.launcher.StandardVMType/JavaSE-17"/>
+	<classpathentry kind="con" path="org.eclipse.jdt.launching.JRE_CONTAINER/org.eclipse.jdt.internal.debug.ui.launcher.StandardVMType/JavaSE-25"/>
 	<classpathentry kind="con" path="org.eclipse.pde.core.requiredPlugins"/>
 	<classpathentry kind="src" path="src"/>
 	<classpathentry kind="output" path="bin"/>

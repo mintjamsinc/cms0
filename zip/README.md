@@ -8,7 +8,7 @@ and the runtime loads the ones for the running JVM's `os.arch`.
 ## Requirements
 
 - Linux on x86_64 or arm64 (glibc)
-- A Java 17 or later runtime (JRE is enough), for the machine's architecture
+- A Java 25 or later runtime (JRE is enough), for the machine's architecture
 - bash
 
 ## Layout

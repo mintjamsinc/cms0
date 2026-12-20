@@ -207,7 +207,7 @@ engine's `name` and `state` are repeated across entries that differ only by
 `sourceFile` and the subset of `routes` that file contributed.
 """
 type IntegrationSource {
-  """The integration engine's name (shared across all entries)."""
+  """The integration engine's name, which is the workspace's name (shared across all entries)."""
   name: String!
   """The engine's lifecycle state, or Unknown if unavailable."""
   state: RouteState!

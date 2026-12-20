@@ -23,6 +23,6 @@ Require-Bundle: bcpkix;bundle-version="1.86.0",
  bcprov;bundle-version="1.86.0",
  bcutil;bundle-version="1.86.0"
 Automatic-Module-Name: org.mintjams.cms
-Bundle-RequiredExecutionEnvironment: JavaSE-17
+Bundle-RequiredExecutionEnvironment: JavaSE-25
 Bundle-ActivationPolicy: lazy
 Bundle-ClassPath: .

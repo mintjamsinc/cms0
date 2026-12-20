@@ -24,7 +24,7 @@
 # (see below); noble does not, so every scanner sees the same thing the
 # container runs. Change UBUNTU_CODENAME together with the user handling
 # below when moving to a newer Ubuntu.
-ARG JAVA_VERSION=17
+ARG JAVA_VERSION=25
 ARG UBUNTU_CODENAME=noble
 FROM eclipse-temurin:${JAVA_VERSION}-jre-${UBUNTU_CODENAME} AS runtime
 
@@ -92,7 +92,7 @@ RUN set -e; \
 # file deleted here, so this does not replace pinning the base above.
 RUN rm -rf /usr/bin/pebble /var/lib/pebble
 
-# eclipse-temurin:17-jre-noble ships with a default user at UID/GID 1000
+# eclipse-temurin:25-jre-noble ships with a default user at UID/GID 1000
 # (currently named "ubuntu"). Remove anyone occupying our target UID/GID
 # before creating felix, so file ownership matches typical host filesystems
 # on bind mounts.
@@ -117,13 +117,17 @@ RUN set -e; \
 # and the database live on, and the local services a package may run in this
 # container (the document editor): the runtime works out their share from
 # what the heap leaves (documents/local-services.md, "Memory").
+#
+# --enable-native-access lets the bundles load native code (the JavaScript
+# engine's library, the search index's memory mapping) without the warning
+# Java prints for every first use of such a method.
 ENV FELIX_HOME=/opt/felix \
     CMS_REPOSITORY_PATH=/data/repository \
     CMS_NODE_LOCAL_PATH=/data/local \
     CMS_SEARCH_INDEX_PATH=/data/index \
     MINTJAMS_CMS_SECRET_KEY_PATH=/data/secrets/secret-key.yml \
     MINTJAMS_CMS_SEED_PATH=/opt/cms/seed \
-    CMS_JVM_DEFAULT_OPTS="-XX:+UseG1GC -XX:+UseContainerSupport -XX:MaxRAMPercentage=50.0"
+    CMS_JVM_DEFAULT_OPTS="-XX:+UseG1GC -XX:+UseContainerSupport -XX:MaxRAMPercentage=50.0 --enable-native-access=ALL-UNNAMED"
 
 # All three volumes are empty in the image: entrypoint.sh places the
 # configuration files from the seed, and secret-key.yml is created on first run

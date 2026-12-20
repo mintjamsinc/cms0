@@ -26,7 +26,7 @@ import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.Writer;
-import java.net.URL;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -490,7 +490,9 @@ public class WorkspaceProcessEngineProviderConfiguration {
 		public ExecutableScript createScriptFromResource(String language, String resource) {
 			if (resource.startsWith("jcr:///")) {
 				try {
-					String scriptSource = ResourceLoader.load(getWorkspaceName(), new URL(resource).getPath());
+					// Read as a URI: no URL handler is registered for jcr:, so new URL()
+					// would refuse the address as an unknown protocol.
+					String scriptSource = ResourceLoader.load(getWorkspaceName(), URI.create(resource).getPath());
 					return createScriptFromSource(language, scriptSource);
 				} catch (Throwable ex) {
 					throw Cause.create(ex).wrap(ProcessEngineException.class);

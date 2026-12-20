@@ -9,7 +9,7 @@ Bundle-Description: This is an implementation of the R8.1 OSGi Servlet S
  ication
 Bundle-DocURL: https://www.apache.org/
 Bundle-License: https://www.apache.org/licenses/LICENSE-2.0.txt
-Bundle-RequiredExecutionEnvironment: JavaSE-17
+Bundle-RequiredExecutionEnvironment: JavaSE-25
 Bundle-ClassPath: .,
  lib/org.apache.felix.http.jetty12-2.0.12-with-jetty-websockets.jar
 Bundle-Activator: org.apache.felix.http.jetty.internal.JettyActivator
