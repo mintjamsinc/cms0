@@ -62,11 +62,28 @@ export interface AppWidget {
 	resizable: boolean;
 	multiple: boolean;             // may be placed more than once
 	layer: WidgetLayer;            // layer a new placement starts on
+	arrange: WidgetArrange;        // how a new placement is put
+	cells?: AppWidgetCells | null; // size on the desktop grid; null when not declared
+}
+
+// A widget's size on the desktop grid, in cells (1 to 8 each way), with the
+// range it may be resized within.
+export interface AppWidgetCells {
+	width: number;
+	height: number;
+	minWidth: number;
+	minHeight: number;
+	maxWidth: number;
+	maxHeight: number;
 }
 
 // desktop: above the wallpaper and icons, under every window.
 // pinned: above every window, under the Dock, menus and toasts.
 export type WidgetLayer = 'desktop' | 'pinned';
+
+// free: anywhere on the desktop, sized in pixels.
+// cell: on the desktop grid the icons use, sized in cells.
+export type WidgetArrange = 'free' | 'cell';
 
 export class Application {
 	#data;
@@ -510,18 +527,20 @@ export class ApplicationInstance {
 	 * button). Resolves to the placement id, or null when the widget is not
 	 * declared or the desktop is full. A widget that is not `multiple` and is
 	 * already placed is not placed again: the existing placement is
-	 * highlighted and its id returned.
+	 * highlighted and its id returned. `arrange` puts it on the desktop grid
+	 * (`cell`) or anywhere (`free`); the widget's declaration decides when
+	 * left out.
 	 */
-	addWidget(widgetId: string, options?: { layer?: WidgetLayer }): Promise<string | null> {
+	addWidget(widgetId: string, options?: { layer?: WidgetLayer; arrange?: WidgetArrange }): Promise<string | null> {
 		return new Promise((resolve) => {
 			document.dispatchEvent(new CustomEvent('widget-add', {
-				detail: { appId: this.#app?.id, widgetId, layer: options?.layer, resolve },
+				detail: { appId: this.#app?.id, widgetId, layer: options?.layer, arrange: options?.arrange, resolve },
 			}));
 		});
 	}
 
 	/** This app's placements on the desktop, oldest first. */
-	listWidgets(): Promise<{ id: string; widget: string; layer: WidgetLayer }[]> {
+	listWidgets(): Promise<{ id: string; widget: string; layer: WidgetLayer; arrange: WidgetArrange }[]> {
 		return new Promise((resolve) => {
 			document.dispatchEvent(new CustomEvent('widget-list', {
 				detail: { appId: this.#app?.id, resolve },
@@ -606,21 +625,32 @@ export class ApplicationInstance {
  * across reloads and browsers, so a widget keys its own data by it (e.g. the
  * text of a sticky note). The shell keeps only where the placement is.
  */
+/** How many cells a widget on the desktop grid spans now. */
+export interface WidgetCells {
+	cols: number;
+	rows: number;
+}
+
 export class WidgetInstance {
 	#app: Application;
 	#widget: AppWidget;
 	#id: string;
 	#layer: WidgetLayer;
+	#arrange: WidgetArrange;
+	#cells: WidgetCells | null;
 	#context: WebtopContext;
 	#beforeRemoveCallback: (() => Promise<boolean> | boolean) | null = null;
 	#popup: PopupService;
 	#api: AppScopedApi;
 
-	constructor(app: Application, widget: AppWidget, id: string, layer: WidgetLayer, context: WebtopContext) {
+	constructor(app: Application, widget: AppWidget, id: string, layer: WidgetLayer, context: WebtopContext,
+		arrange: WidgetArrange = 'free', cells: WidgetCells | null = null) {
 		this.#app = app;
 		this.#widget = widget;
 		this.#id = id;
 		this.#layer = layer;
+		this.#arrange = arrange;
+		this.#cells = cells ? { ...cells } : null;
 		this.#context = context;
 		this.#popup = new PopupService(this.#id);
 		this.#api = new AppScopedApi(app);
@@ -650,6 +680,26 @@ export class WidgetInstance {
 	/** Called by the shell when the user moves the placement to another layer. */
 	applyLayer(layer: WidgetLayer): void {
 		this.#layer = layer;
+	}
+
+	/**
+	 * How the placement is put: `cell` on the desktop grid, `free` anywhere.
+	 * A change is also posted to the page as
+	 * `{ type: 'widget-cells-changed', arrange, cells }`.
+	 */
+	get arrange(): WidgetArrange { return this.#arrange; }
+
+	/**
+	 * How many cells the placement spans now, as shown (a screen too small
+	 * for it shows it smaller); null while it is placed freely. A widget can
+	 * draw itself differently at 1 × 1 and at 2 × 2, say.
+	 */
+	get cells(): WidgetCells | null { return this.#cells ? { ...this.#cells } : null; }
+
+	/** Called by the shell when the placement is switched, resized on the grid, or shown at another size. */
+	applyCells(arrange: WidgetArrange, cells: WidgetCells | null): void {
+		this.#arrange = arrange;
+		this.#cells = cells ? { ...cells } : null;
 	}
 
 	notifyLaunched(): void {

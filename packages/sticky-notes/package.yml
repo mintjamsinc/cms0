@@ -7,7 +7,7 @@
 format: cms-package
 formatVersion: 1
 id: jp.mintjams.sticky-notes
-version: 1.1.0
+version: 1.2.0
 title: Sticky Notes
 description: Sticky notes on the Webtop desktop, with a window that lists every note so that one hidden under other windows can be found.
 vendor:

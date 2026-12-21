@@ -103,6 +103,8 @@
 	"webtop.widget.menu": "ウィジェットのメニュー",
 	"webtop.widget.pin": "最前面に固定",
 	"webtop.widget.unpin": "デスクトップに置く",
+	"webtop.widget.arrangeCell": "セルに合わせる",
+	"webtop.widget.arrangeFree": "自由に置く",
 	"webtop.widget.openApp": "アプリを開く",
 	"webtop.widget.remove": "デスクトップから外す",
 	"webtop.widget.launchFailed": "ウィジェットを起動できませんでした。",

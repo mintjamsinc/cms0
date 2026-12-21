@@ -695,30 +695,22 @@ body {
    events on empty space fall through to #desktop-area's drop handler; each
    icon re-enables interactivity for itself.
 
-   Two layouts share one grid: the flow (auto) layout wraps 6rem icons with a
-   0.5rem gap, and the manual layout puts each icon at a cell of the same
-   6.5rem column pitch and a 5.5rem row pitch (services/desktop-layout-store.ts
-   has these numbers too; keep them in step). */
+   Both layouts put each icon at a cell of one grid of square 6.5rem cells
+   (a 6rem icon and a 0.5rem gap) inside 0.75rem of padding; the auto layout
+   only chooses the cells itself (services/desktop-layout-store.ts has these
+   numbers too; keep them in step). An icon not given a cell yet, before the
+   desktop has a size, stays hidden. */
 .desktop-icons {
 	position: absolute;
 	inset: 0;
-	display: flex;
-	flex-wrap: wrap;
-	align-content: flex-start;
-	gap: 0.5rem;
-	padding: 0.75rem;
 	pointer-events: none;
 	user-select: none;
 }
 
-.desktop-icons.manual {
-	display: block;
-}
-
-.desktop-icons.manual .desktop-icon {
+.desktop-icons .desktop-icon {
 	position: absolute;
 	left: calc(0.75rem + var(--col, 0) * 6.5rem);
-	top: calc(0.75rem + var(--row, 0) * 5.5rem);
+	top: calc(0.75rem + var(--row, 0) * 6.5rem);
 }
 
 .desktop-icon {
@@ -859,6 +851,15 @@ body {
 	width: 14px;
 	height: 14px;
 	cursor: nwse-resize;
+}
+
+/* Where a widget on the grid will land while it is moved or resized. */
+.widget-cell-target {
+	position: absolute;
+	border: 2px dashed rgb(255 255 255 / 0.85);
+	border-radius: 0.75rem;
+	background: rgb(255 255 255 / 0.15);
+	pointer-events: none;
 }
 
 /* "Already placed": a widget that is not `multiple` was asked for again. */

@@ -97,15 +97,20 @@
 				@dragover="onDesktopAreaDragOver" @drop="onDesktopAreaDrop"
 				@mousedown="onDesktopAreaMouseDown" @contextmenu="onDesktopAreaContextMenu">
 				<wt-desktop-icons :enabled="hasDesktopFolder" :desktopPath="desktopFolderPath"
-					:selectedIds="desktopSelectedIds" :dragOverItemID="desktopDragOverItemID"></wt-desktop-icons>
+					:selectedIds="desktopSelectedIds" :dragOverItemID="desktopDragOverItemID"
+					:blockedCells="widgetBlockedCells"></wt-desktop-icons>
 				<div v-if="desktopDragSelection.active" class="desktop-selection-rect" :style="desktopSelectionStyle"></div>
 				<!-- Desktop widgets. Not a stacking context: each placement's
 				     z-index puts it in its layer's band, below (desktop) or above
 				     (pinned) #window-layer. See components/wt-widget.ts. -->
 				<div class="desktop-widgets">
+					<!-- Where a widget on the grid will land while it is moved or
+					     resized; before the widgets, so the one moving covers it. -->
+					<div v-if="widgetCellTarget" class="widget-cell-target" :style="widgetCellTargetStyle"></div>
 					<wt-widget v-for="placement in visibleWidgetPlacements" :key="placement.id" :placement="placement"
 						:z="widgetZIndexes[placement.id]" :desktopWidth="desktopSize.width" :desktopHeight="desktopSize.height"
-						:highlighted="highlightedWidgetID === placement.id" :localization="localization"></wt-widget>
+						:highlighted="highlightedWidgetID === placement.id" :localization="localization"
+						:cellArea="widgetCellLayout.areas[placement.id] || null"></wt-widget>
 				</div>
 				<!-- Windows stack inside this layer, so their ever-growing z-index
 				     stays below pinned widgets, the Dock and the menus. -->

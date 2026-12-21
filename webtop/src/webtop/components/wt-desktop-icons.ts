@@ -2,10 +2,10 @@
 //
 // Renders the contents of the user's /home/users/{userID}/Desktop folder as a
 // grid of icons sitting beneath the application windows. In the default
-// `auto` layout the icons flow in name order and positions are not persisted;
-// in the `manual` layout each icon stays in the grid cell the user dropped it
-// in, and those cells are kept in the user's preferences
-// (services/desktop-layout-store.ts). Real-time updates are driven by an
+// `auto` layout the icons flow into the grid's cells in name order and
+// positions are not persisted; in the `manual` layout each icon stays in the
+// grid cell the user dropped it in, and those cells are kept in the user's
+// preferences (services/desktop-layout-store.ts). Real-time updates are driven by an
 // eventHub.watchNode subscription so external changes (e.g. files dropped via
 // Content Browser into the Desktop folder) appear without manual refresh.
 //
@@ -23,6 +23,7 @@ import { readSaveDrag, saveDropAllowedAt } from '../lib/save-drop.js';
 import {
 	DesktopLayoutStore,
 	cellAt,
+	cellKey,
 	computeLayout,
 	flowCells,
 	gridFor,
@@ -47,7 +48,9 @@ interface DesktopItem {
 
 defineComponent('wt-desktop-icons', {
 	template: '#wt-desktop-icons',
-	props: ['enabled', 'desktopPath', 'selectedIds', 'dragOverItemID'],
+	// blockedCells: the cells widgets on the grid use (cellKey form); icons
+	// are never shown there.
+	props: ['enabled', 'desktopPath', 'selectedIds', 'dragOverItemID', 'blockedCells'],
 	emits: ['webtop-desktop-items-changed', 'webtop-desktop-icon-click', 'webtop-desktop-icon-contextmenu', 'webtop-desktop-icon-dragend', 'webtop-desktop-icon-dragover', 'webtop-desktop-icon-dragleave', 'webtop-desktop-icon-drop', 'webtop-desktop-layout-changed'],
 	data() {
 		return {
@@ -63,6 +66,7 @@ defineComponent('wt-desktop-icons', {
 				reloadTimer: null as any,
 				store: null as DesktopLayoutStore | null,
 				resizeHandler: null as (() => void) | null,
+				resizeObserver: null as ResizeObserver | null,
 				resizeTimer: null as any,
 				resyncTimer: null as any,
 				pageHideHandler: null as (() => void) | null,
@@ -70,18 +74,27 @@ defineComponent('wt-desktop-icons', {
 				// pressed one, so a drop on the desktop lands the icon where
 				// the user let go of it rather than snapping its corner there.
 				drag: null as null | { ids: string[]; anchorId: string; grabX: number; grabY: number },
+				// The blockedCells last laid out with, to skip identical updates.
+				blockedKey: '',
 			}),
 		};
 	},
 	watch: {
 		enabled(this: any) { this.refresh(); },
 		desktopPath(this: any) { this.refresh(); },
+		blockedCells(this: any) {
+			const key = (this.blockedCells || []).join(' ');
+			if (key === this._.blockedKey) return;
+			this._.blockedKey = key;
+			this.applyLayout();
+		},
 	},
 	methods: {
 		onMounted() {
 			const vm = this as any;
 			// The grid is as big as the desktop: re-place icons that no longer
-			// fit (or fit again) when the window is resized.
+			// fit (or fit again) when the desktop changes size, and place them
+			// the first time it has one (no icon shows before that).
 			vm._.resizeHandler = () => {
 				if (vm._.resizeTimer) clearTimeout(vm._.resizeTimer);
 				vm._.resizeTimer = setTimeout(() => {
@@ -89,7 +102,13 @@ defineComponent('wt-desktop-icons', {
 					vm.applyLayout();
 				}, 100);
 			};
-			window.addEventListener('resize', vm._.resizeHandler);
+			const root = vm.$refs.root as HTMLElement | undefined;
+			if (root && typeof ResizeObserver === 'function') {
+				vm._.resizeObserver = new ResizeObserver(vm._.resizeHandler);
+				vm._.resizeObserver.observe(root);
+			} else {
+				window.addEventListener('resize', vm._.resizeHandler);
+			}
 			vm._.pageHideHandler = () => { vm._.store?.flush(); };
 			window.addEventListener('pagehide', vm._.pageHideHandler);
 			vm.refresh();
@@ -108,6 +127,10 @@ defineComponent('wt-desktop-icons', {
 			if (vm._.resyncTimer) {
 				clearTimeout(vm._.resyncTimer);
 				vm._.resyncTimer = null;
+			}
+			if (vm._.resizeObserver) {
+				vm._.resizeObserver.disconnect();
+				vm._.resizeObserver = null;
 			}
 			if (vm._.resizeHandler) {
 				window.removeEventListener('resize', vm._.resizeHandler);
@@ -194,24 +217,34 @@ defineComponent('wt-desktop-icons', {
 			return gridFor(root?.clientWidth || 0, root?.clientHeight || 0, remPixels());
 		},
 		/**
-		 * Give every icon its cell for this render. Icons new to the store
-		 * are placed at the first free cell and that cell is stored, so a
-		 * file keeps the spot it first appeared in.
+		 * Give every icon its cell for this render: in auto mode the flow
+		 * order, in manual mode the stored cell. Icons new to the store are
+		 * placed at the first free cell and that cell is stored, so a file
+		 * keeps the spot it first appeared in. Until the desktop has a size
+		 * no icon has a cell, and icons without one stay hidden.
 		 */
 		applyLayout() {
 			const vm = this as any;
-			if (vm.layout.mode !== 'manual') {
+			const grid = vm.measureGrid();
+			if (!grid.measured) {
 				if (Object.keys(vm.cells).length) vm.cells = {};
 				return;
 			}
-			const grid = vm.measureGrid();
 			const ids = vm.items.map((i: DesktopItem) => i.id);
-			const { cells, added } = computeLayout(ids, vm.layout.positions, grid);
+			const blocked = vm.blockedSet();
+			if (vm.layout.mode !== 'manual') {
+				vm.cells = flowCells(ids, grid, blocked);
+				return;
+			}
+			const { cells, added } = computeLayout(ids, vm.layout.positions, grid, blocked);
 			vm.cells = cells;
-			if (grid.measured && Object.keys(added).length > 0) {
+			if (Object.keys(added).length > 0) {
 				Object.assign(vm.layout.positions, added);
 				vm.persistLayout(true);
 			}
+		},
+		blockedSet(): Set<string> {
+			return new Set((this as any).blockedCells || []);
 		},
 		/** Save the layout; `prune` also drops cells of icons that are gone. */
 		persistLayout(prune: boolean) {
@@ -226,9 +259,8 @@ defineComponent('wt-desktop-icons', {
 		},
 		iconStyle(item: DesktopItem) {
 			const vm = this as any;
-			if (vm.layout.mode !== 'manual') return {};
 			const c = vm.cells[item.id];
-			if (!c) return {};
+			if (!c) return { visibility: 'hidden' };
 			return { '--col': String(c.col), '--row': String(c.row) };
 		},
 		// Shell → component: switch the layout. Going manual keeps the icons
@@ -241,7 +273,7 @@ defineComponent('wt-desktop-icons', {
 			if (mode === 'manual') {
 				const grid = vm.measureGrid();
 				const ids = vm.items.map((i: DesktopItem) => i.id);
-				vm.layout = { mode, positions: grid.measured ? flowCells(ids, grid) : {} };
+				vm.layout = { mode, positions: grid.measured ? flowCells(ids, grid, vm.blockedSet()) : {} };
 			} else {
 				vm.layout = { mode, positions: {} };
 			}
@@ -277,7 +309,7 @@ defineComponent('wt-desktop-icons', {
 			const dRow = target.row - anchorCell.row;
 			const moving = drag.ids.filter((id: string) => !!vm.cells[id]);
 			const movingSet = new Set(moving);
-			const taken = new Set<string>();
+			const taken = vm.blockedSet();
 			for (const id of Object.keys(vm.cells)) {
 				if (movingSet.has(id)) continue;
 				const c = vm.cells[id];
@@ -296,6 +328,47 @@ defineComponent('wt-desktop-icons', {
 			vm.layout = { mode: 'manual', positions };
 			vm.applyLayout();
 			vm.persistLayout(true);
+		},
+		// Shell → component: a widget was put on the grid by the user (moved,
+		// resized, switched to cells or added) over `cells`. In manual mode the
+		// icons stored there move to the nearest free cells and stay there;
+		// `blocked` is every cell the widgets now use (the blockedCells prop
+		// may not have caught up yet). In auto mode the flow passes over the
+		// widget once blockedCells arrives.
+		onEvictEvent(event: CustomEvent) {
+			const vm = this as any;
+			if (vm.layout.mode !== 'manual') return;
+			const d = event.detail || {};
+			if (!Array.isArray(d.cells) || !Array.isArray(d.blocked)) return;
+			const grid = vm.measureGrid();
+			if (!grid.measured) return;
+			const evicted = new Set<string>(d.cells);
+			const positions = { ...vm.layout.positions };
+			const moving = vm.items
+				.map((i: DesktopItem) => i.id)
+				.filter((id: string) => positions[id] && evicted.has(cellKey(positions[id])));
+			if (moving.length === 0) return;
+			const movingSet = new Set(moving);
+			const taken = new Set<string>(d.blocked);
+			for (const id of Object.keys(vm.cells)) {
+				if (!movingSet.has(id)) taken.add(cellKey(vm.cells[id]));
+			}
+			for (const id of moving) {
+				const cell = nearestFreeCell(positions[id], taken, grid);
+				taken.add(cellKey(cell));
+				positions[id] = cell;
+			}
+			vm.layout = { mode: 'manual', positions };
+			vm.applyLayout();
+			vm.persistLayout(true);
+		},
+		// Shell → component: the cells the icons are shown in now (cellKey
+		// form), for a new widget to keep clear of them when it can.
+		onIconCellsEvent(event: CustomEvent) {
+			const vm = this as any;
+			const d = event.detail;
+			if (!d || !Array.isArray(d.cells)) return;
+			for (const id of Object.keys(vm.cells)) d.cells.push(cellKey(vm.cells[id]));
 		},
 		// Shell → component: an icon's id changed (a rename of a node whose
 		// id is its path). Carry its cell over so the icon stays put.

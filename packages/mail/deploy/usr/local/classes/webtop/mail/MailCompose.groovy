@@ -365,7 +365,7 @@ class MailCompose {
 						return Transport.Builder.create(MailAccounts.outgoingURI(account)).
 								setUsername(creds.username as String).
 								setPassword(creds.password as String).
-								setProperties(creds.properties as Map).
+								setProperties(creds['properties'] as Map).
 								build();
 					};
 					try {
@@ -492,7 +492,7 @@ class MailCompose {
 			return MailStore.Builder.create(MailAccounts.incomingURI(account)).
 					setUsername(creds.username as String).
 					setPassword(creds.password as String).
-					setProperties(creds.properties as Map).
+					setProperties(creds['properties'] as Map).
 					build();
 		};
 		try {

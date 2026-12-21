@@ -46,10 +46,21 @@ import java.util.regex.Pattern;
  *       minHeight: 120
  *       multiple: true
  *       layer: desktop
+ *       arrange: free      # or cell: put on the desktop grid
+ *       cells:             # size on the grid, in cells
+ *         width: 2
+ *         height: 2
+ *         minWidth: 1
+ *         minHeight: 1
+ *         maxWidth: 4
+ *         maxHeight: 4
  * </pre>
  *
  * An entry without a usable {@code entry} page or size is dropped, so a
- * malformed descriptor never hands the shell a widget it cannot place.
+ * malformed descriptor never hands the shell a widget it cannot place. A
+ * widget that declares {@code cells} may leave out the pixel {@code width}
+ * and {@code height}: they are then the size of those cells on the grid at a
+ * 16px rem, the size the widget gets when placed freely.
  */
 public final class AppWidgets {
 
@@ -60,6 +71,15 @@ public final class AppWidgets {
 	private static final Pattern ENTRY_PATTERN = Pattern.compile("([A-Za-z0-9_-][A-Za-z0-9._-]*/)*[A-Za-z0-9_-][A-Za-z0-9._-]*\\.html");
 	private static final Pattern IDENTIFIER_PATTERN = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_-]*");
 	private static final int MAX_SIZE = 1200;
+	/** The most cells a widget may span either way. */
+	private static final int MAX_CELLS = 8;
+	/**
+	 * The desktop grid in pixels at a 16px rem (webtop
+	 * services/desktop-layout-store.ts DESKTOP_GRID): a 6.5rem cell pitch with
+	 * a 0.5rem gap, so n cells span {@code n * 104 - 8} pixels.
+	 */
+	private static final int CELL_PITCH_PX = 104;
+	private static final int CELL_GAP_PX = 8;
 
 	private AppWidgets() {}
 
@@ -88,8 +108,15 @@ public final class AppWidgets {
 					|| ((String) entryObj).contains("..")) {
 				continue;
 			}
+			Map<String, Object> cells = asCells(value.get("cells"));
 			Integer width = asSize(value.get("width"));
 			Integer height = asSize(value.get("height"));
+			if (width == null && cells != null) {
+				width = cellsToPixels((Integer) cells.get("width"));
+			}
+			if (height == null && cells != null) {
+				height = cellsToPixels((Integer) cells.get("height"));
+			}
 			if (width == null || height == null) {
 				continue;
 			}
@@ -105,9 +132,61 @@ public final class AppWidgets {
 			widget.put("resizable", asBoolean(value.get("resizable")));
 			widget.put("multiple", asBoolean(value.get("multiple")));
 			widget.put("layer", "pinned".equals(value.get("layer")) ? "pinned" : "desktop");
+			widget.put("arrange", "cell".equals(value.get("arrange")) ? "cell" : "free");
+			widget.put("cells", cells);
 			widgets.add(widget);
 		}
 		return widgets;
+	}
+
+	/**
+	 * The {@code cells} map with every field filled in, or null when it has
+	 * no usable width and height. A range bound that is missing, unusable or
+	 * on the wrong side of the size is replaced by the widest range (1 to
+	 * {@link #MAX_CELLS}).
+	 */
+	@SuppressWarnings("unchecked")
+	private static Map<String, Object> asCells(Object cellsObj) {
+		if (!(cellsObj instanceof Map)) {
+			return null;
+		}
+		Map<String, Object> value = (Map<String, Object>) cellsObj;
+		Integer width = asCellCount(value.get("width"));
+		Integer height = asCellCount(value.get("height"));
+		if (width == null || height == null) {
+			return null;
+		}
+		Map<String, Object> cells = new LinkedHashMap<>();
+		cells.put("width", width);
+		cells.put("height", height);
+		cells.put("minWidth", lowerBound(value.get("minWidth"), width));
+		cells.put("minHeight", lowerBound(value.get("minHeight"), height));
+		cells.put("maxWidth", upperBound(value.get("maxWidth"), width));
+		cells.put("maxHeight", upperBound(value.get("maxHeight"), height));
+		return cells;
+	}
+
+	private static int lowerBound(Object value, int size) {
+		Integer bound = asCellCount(value);
+		return bound == null || bound > size ? 1 : bound;
+	}
+
+	private static int upperBound(Object value, int size) {
+		Integer bound = asCellCount(value);
+		return bound == null || bound < size ? MAX_CELLS : bound;
+	}
+
+	/** A cell count: a positive integer, at most {@link #MAX_CELLS}. */
+	private static Integer asCellCount(Object value) {
+		Integer count = asSize(value);
+		if (count == null) {
+			return null;
+		}
+		return Math.min(count, MAX_CELLS);
+	}
+
+	private static int cellsToPixels(int cells) {
+		return cells * CELL_PITCH_PX - CELL_GAP_PX;
 	}
 
 	private static Integer asSize(Object value) {

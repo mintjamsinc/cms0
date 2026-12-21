@@ -1491,6 +1491,22 @@ type AppWidget {
   multiple: Boolean!
   """Layer a new placement starts on: desktop (under windows) or pinned (above them)."""
   layer: String!
+  """How a new placement is put: free (anywhere, sized in pixels) or cell (on the desktop grid)."""
+  arrange: String!
+  """Size on the desktop grid, in cells; null when the app declares none."""
+  cells: AppWidgetCells
+}
+
+"""A widget's size on the desktop grid, in cells (1 to 8 each way)."""
+type AppWidgetCells {
+  width: Int!
+  height: Int!
+  """Smallest size it may be resized to."""
+  minWidth: Int!
+  minHeight: Int!
+  """Largest size it may be resized to."""
+  maxWidth: Int!
+  maxHeight: Int!
 }
 
 type AppAction {

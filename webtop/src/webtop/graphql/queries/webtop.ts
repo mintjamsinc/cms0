@@ -61,6 +61,15 @@ export const WEBTOP_QUERIES = {
               resizable
               multiple
               layer
+              arrange
+              cells {
+                width
+                height
+                minWidth
+                minHeight
+                maxWidth
+                maxHeight
+              }
             }
             extensions {
               kind

@@ -2,9 +2,10 @@
 //
 // The icons of the Desktop folder are laid out in one of two ways: `auto`
 // flows them in name order (the default), `manual` keeps each icon where the
-// user dropped it. A position is a cell of a grid, not a point in pixels, so
-// the layout survives a change of window size: a cell is one icon's footprint
-// (see the .desktop-icon rules in assets/css/style.css).
+// user dropped it. Either way an icon is shown at a cell of one grid of square
+// cells, not at a point in pixels, so the layout survives a change of window
+// size (see the .desktop-icon rules in assets/css/style.css). Only manual
+// cells are stored.
 //
 // The layout is kept in the user's preferences (category `desktop`) as one
 // JSON string property, like widget placements (widget-store.ts), so it
@@ -39,15 +40,15 @@ const SAVE_DELAY_MS = 500;
 const MAX_CELL = 10000;
 
 /**
- * Grid geometry in rem. Must agree with the CSS: an icon is 6rem wide with a
- * 0.5rem gap, the container has 0.75rem padding, and an icon is at most
- * 5.05rem tall, so a 5.5rem row pitch leaves the same gap below it.
+ * Grid geometry in rem. Must agree with the CSS: cells are square, a 6rem box
+ * and a 0.5rem gap, inside 0.75rem of padding. An icon is 6rem wide and at
+ * most 5.05rem tall, and sits at the top of its cell.
  */
 export const DESKTOP_GRID = {
 	padding: 0.75,
 	gap: 0.5,
 	cellWidth: 6.5,
-	cellHeight: 5.5,
+	cellHeight: 6.5,
 };
 
 /** The rem size in pixels, which the grid constants are expressed in. */
@@ -80,7 +81,8 @@ export function cellAt(xPx: number, yPx: number, remPx: number): DesktopCell {
 	};
 }
 
-function key(c: DesktopCell): string {
+/** A cell as a set key; the icons and the widgets on the grid share this form. */
+export function cellKey(c: DesktopCell): string {
 	return `${c.col}:${c.row}`;
 }
 
@@ -97,7 +99,7 @@ export function firstFreeCell(taken: Set<string>, grid: DesktopGrid): DesktopCel
 	for (let col = 0; ; col++) {
 		for (let row = 0; row < grid.rows; row++) {
 			const c = { col, row };
-			if (!taken.has(key(c))) return c;
+			if (!taken.has(cellKey(c))) return c;
 		}
 	}
 }
@@ -112,7 +114,7 @@ export function nearestFreeCell(wanted: DesktopCell, taken: Set<string>, grid: D
 		col: Math.min(wanted.col, grid.cols - 1),
 		row: Math.min(wanted.row, grid.rows - 1),
 	};
-	if (!taken.has(key(target))) return target;
+	if (!taken.has(cellKey(target))) return target;
 	const maxRadius = Math.max(grid.cols, grid.rows);
 	for (let radius = 1; radius <= maxRadius; radius++) {
 		let best: DesktopCell | null = null;
@@ -122,7 +124,7 @@ export function nearestFreeCell(wanted: DesktopCell, taken: Set<string>, grid: D
 				if (Math.max(Math.abs(dc), Math.abs(dr)) !== radius) continue;
 				const c = { col: target.col + dc, row: target.row + dr };
 				if (c.col < 0 || c.row < 0 || !inGrid(c, grid)) continue;
-				if (taken.has(key(c))) continue;
+				if (taken.has(cellKey(c))) continue;
 				const dist = dc * dc + dr * dr;
 				if (dist < bestDist) {
 					best = c;
@@ -135,12 +137,21 @@ export function nearestFreeCell(wanted: DesktopCell, taken: Set<string>, grid: D
 	return firstFreeCell(taken, grid);
 }
 
-/** The cells the flow layout (auto mode) shows the icons in: left to right, then down. */
-export function flowCells(ids: string[], grid: DesktopGrid): Record<string, DesktopCell> {
+/**
+ * The cells the flow layout (auto mode) shows the icons in: left to right,
+ * then down, passing over the blocked cells (those widgets on the grid use).
+ */
+export function flowCells(ids: string[], grid: DesktopGrid, blocked: Set<string> = new Set()): Record<string, DesktopCell> {
 	const out: Record<string, DesktopCell> = {};
-	ids.forEach((id, i) => {
-		out[id] = { col: i % grid.cols, row: Math.floor(i / grid.cols) };
-	});
+	let i = 0;
+	for (const id of ids) {
+		let c: DesktopCell;
+		do {
+			c = { col: i % grid.cols, row: Math.floor(i / grid.cols) };
+			i++;
+		} while (blocked.has(cellKey(c)));
+		out[id] = c;
+	}
 	return out;
 }
 
@@ -153,21 +164,22 @@ export interface ComputedLayout {
 
 /**
  * Where each icon goes in manual mode. An icon keeps its stored cell while
- * that cell is inside the grid and not already shown by another icon;
- * otherwise (new file, desktop shrunk, two tabs placed icons at once) it is
- * shown at the first free cell. A stored cell that merely fell outside the
- * grid is kept in the store, so the icon returns there when the desktop grows.
+ * that cell is inside the grid, not blocked by a widget on the grid and not
+ * already shown by another icon; otherwise (new file, desktop shrunk, a
+ * widget put there, two tabs placed icons at once) it is shown at the first
+ * free cell. A stored cell that merely cannot be used now is kept in the
+ * store, so the icon returns there when there is room again.
  */
-export function computeLayout(ids: string[], positions: Record<string, DesktopCell>, grid: DesktopGrid): ComputedLayout {
-	const taken = new Set<string>();
+export function computeLayout(ids: string[], positions: Record<string, DesktopCell>, grid: DesktopGrid, blocked: Set<string> = new Set()): ComputedLayout {
+	const taken = new Set<string>(blocked);
 	const cells: Record<string, DesktopCell> = {};
 	const added: Record<string, DesktopCell> = {};
 	const pending: string[] = [];
 	for (const id of ids) {
 		const p = positions[id];
-		if (p && inGrid(p, grid) && !taken.has(key(p))) {
+		if (p && inGrid(p, grid) && !taken.has(cellKey(p))) {
 			cells[id] = { col: p.col, row: p.row };
-			taken.add(key(p));
+			taken.add(cellKey(p));
 		} else {
 			pending.push(id);
 		}
@@ -175,7 +187,7 @@ export function computeLayout(ids: string[], positions: Record<string, DesktopCe
 	for (const id of pending) {
 		const c = firstFreeCell(taken, grid);
 		cells[id] = c;
-		taken.add(key(c));
+		taken.add(cellKey(c));
 		if (!positions[id]) added[id] = c;
 	}
 	return { cells, added };

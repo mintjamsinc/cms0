@@ -138,7 +138,7 @@ class MailApi {
 				return MailStore.Builder.create(MailAccounts.incomingURI(probe)).
 						setUsername(creds.username as String).
 						setPassword(creds.password as String).
-						setProperties(creds.properties as Map).
+						setProperties(creds['properties'] as Map).
 						build();
 			};
 			def store = oauth ? accounts.signIn(probe, 'incoming', connect) :
@@ -173,7 +173,7 @@ class MailApi {
 				return Transport.Builder.create(MailAccounts.outgoingURI(probe)).
 						setUsername(creds.username as String).
 						setPassword(creds.password as String).
-						setProperties(creds.properties as Map).
+						setProperties(creds['properties'] as Map).
 						build();
 			};
 			def transport;

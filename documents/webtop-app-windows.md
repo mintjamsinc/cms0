@@ -198,6 +198,27 @@ the browser (the Webtop's local database), and used the next time — the
 size it had before it was maximized, not the maximized one. A window is
 never opened larger than the desktop. New windows are placed in a cascade.
 
+**A widget** (`extensions.widgets` in `app.yml`) is placed in one of two
+ways, chosen for each placement: anywhere on the desktop, sized in pixels
+(`free`), or on the grid the desktop icons use (`cell`). The grid's cells
+are square, 6.5rem apart, and widgets side by side keep 0.5rem between
+them; icons stay out of the cells a widget uses. The user switches a
+placement with its menu ("Snap to Grid", "Place Freely").
+
+| `extensions.widgets.<id>` in `app.yml` | |
+|---|---|
+| `width`, `height` | the size in pixels when placed freely; may be left out when `cells` is given (the size of those cells is used) |
+| `arrange` | how a new placement is put: `free` (the default) or `cell` |
+| `cells` | `width`, `height`: the size on the grid, in cells (1 to 8); `minWidth`, `minHeight`, `maxWidth`, `maxHeight`: the range it may be resized within (1 and 8 when left out). Without `cells`, the pixel size is rounded to cells |
+
+`instance.addWidget(widgetId, { layer?, arrange? })` places a widget from
+the app's window, as declared unless `arrange` says otherwise, and
+`instance.listWidgets()` gives each placement's `arrange`. In the widget's
+page, `widget.arrange` and `widget.cells` (`{ cols, rows }`, or null when
+placed freely) say how it is placed now: the cells it is shown at, which a
+screen too small for it makes fewer. A widget can draw itself differently
+at 1 × 1 and at 2 × 2, say; a change arrives as a message (below).
+
 ## Controls, moving and closing
 
 The shell draws no title bar and no buttons of its own: the page fills the
@@ -338,6 +359,7 @@ The shell tells the app, as messages from `window.parent` (an app checks
 | `{ type: 'localization-changed', settings }` | the user's language, time zone, number format or currency changed: `settings` is `{ locale, timezone, numberFormat, currency }` |
 | `{ type: 'i18n-bundles-updated' }` | the texts of an app were changed on the server |
 | `{ type: 'widget-layer-changed', layer }` | to a widget's page: the user moved it to another layer |
+| `{ type: 'widget-cells-changed', arrange, cells }` | to a widget's page: it was switched between the grid and free placing, or the cells it is shown at changed (resized, or a screen of another size); `cells` is `{ cols, rows }`, or null when placed freely |
 
 The UI kit follows the first three by itself (`handleLocalizationMessage`).
 What changes on the server — the user's profile and photo, files, notices —

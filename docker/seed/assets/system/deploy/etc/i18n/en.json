@@ -103,6 +103,8 @@
 	"webtop.widget.menu": "Widget menu",
 	"webtop.widget.pin": "Keep on Top",
 	"webtop.widget.unpin": "Put on Desktop",
+	"webtop.widget.arrangeCell": "Snap to Grid",
+	"webtop.widget.arrangeFree": "Place Freely",
 	"webtop.widget.openApp": "Open App",
 	"webtop.widget.remove": "Remove from Desktop",
 	"webtop.widget.launchFailed": "The widget could not be started.",

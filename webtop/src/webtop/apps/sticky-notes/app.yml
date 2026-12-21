@@ -28,3 +28,13 @@ extensions:
       minHeight: 120
       multiple: true
       layer: desktop
+      # Placed freely unless the user snaps it to the grid ("Snap to Grid");
+      # there it starts at 2 x 2 cells and can be resized from 1 x 1 to 4 x 4.
+      arrange: free
+      cells:
+        width: 2
+        height: 2
+        minWidth: 1
+        minHeight: 1
+        maxWidth: 4
+        maxHeight: 4

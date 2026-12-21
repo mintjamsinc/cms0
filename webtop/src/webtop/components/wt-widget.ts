@@ -9,23 +9,44 @@
 // Layers are z-index bands, not containers: an iframe moved to another parent
 // reloads, so switching a placement between desktop and pinned only changes
 // the z-index the shell passes in (`z`).
+//
+// A placement on the grid (`arrange: cell`) is drawn at the cells the shell
+// works out for it (`cellArea`). While it is moved or resized it follows the
+// pointer in pixels and reports each step (`widget-cell-preview`), so the
+// shell can show where it will land; the shell snaps it there when the
+// gesture ends (`widget-moved`). When the cells it spans change (switched,
+// resized, or shown smaller on a small screen) the page is told
+// (`widget-cells-changed`).
 import { defineComponent } from '@mintjamsinc/ichigojs';
 import { translate, createLocalizationSnapshot } from '../composables/use-localization.js';
 import { attachFrameDragRegion } from '../lib/frame-drag.js';
-import { WidgetInstance, type Application, type AppWidget, type WidgetLayer } from '../services/webtop-service.js';
-import { placementRect, type WidgetRect } from '../services/widget-store.js';
+import { WidgetInstance, type Application, type AppWidget, type WidgetCells, type WidgetLayer } from '../services/webtop-service.js';
+import { cellAreaRect, placementRect, type CellArea, type WidgetRect } from '../services/widget-store.js';
+import { remPixels } from '../services/desktop-layout-store.js';
+
+/** What the page is told about its cells: the arrangement and the size on the grid. */
+function cellsOf(area: CellArea | null | undefined): WidgetCells | null {
+	return area ? { cols: area.cols, rows: area.rows } : null;
+}
+
+function cellsKey(area: CellArea | null | undefined): string {
+	return area ? `${area.cols}x${area.rows}` : 'free';
+}
 
 const FALLBACK_MIN_SIZE = 80;
 
 defineComponent('wt-widget', {
 	template: '#wt-widget',
-	props: ['placement', 'z', 'desktopWidth', 'desktopHeight', 'highlighted', 'localization'],
-	emits: ['widget-activated', 'widget-moved', 'widget-removed', 'webtop-widget-menu'],
+	props: ['placement', 'z', 'desktopWidth', 'desktopHeight', 'highlighted', 'localization', 'cellArea'],
+	emits: ['widget-activated', 'widget-moved', 'widget-cell-preview', 'widget-removed', 'webtop-widget-menu'],
 	data(this: any) {
 		const p = this.placement;
 		const app: Application | undefined = (window.Webtop?.apps || []).find((a: Application) => a.id === p?.appId);
 		const def: AppWidget | undefined = app?.widgets.find((w) => w.identifier === p?.widget);
-		const instance = app && def ? new WidgetInstance(app, def, p.id, p.layer, window.Webtop) : null;
+		const area: CellArea | null = this.cellArea || null;
+		const instance = app && def
+			? new WidgetInstance(app, def, p.id, p.layer, window.Webtop, area ? 'cell' : 'free', cellsOf(area))
+			: null;
 		return {
 			_: this.$markRaw({
 				instance,
@@ -40,6 +61,10 @@ defineComponent('wt-widget', {
 				dragOverlay: null as HTMLElement | null,
 				overlayMove: null as ((e: MouseEvent) => void) | null,
 				overlayUp: null as (() => void) | null,
+				// The gesture under way: 'move' or 'resize'.
+				gesture: 'move' as 'move' | 'resize',
+				// The cells the page was last told of (cellsKey).
+				cellsKey: cellsKey(area),
 			}),
 			// While the user moves or resizes, the live rectangle; the
 			// placement itself changes only when the gesture ends.
@@ -49,10 +74,17 @@ defineComponent('wt-widget', {
 			theme: document.documentElement.dataset.theme || 'light',
 		};
 	},
+	watch: {
+		cellArea(this: any) {
+			this.notifyCells();
+		},
+	},
 	computed: {
 		rect(): WidgetRect {
 			const vm = this as any;
-			return vm.liveRect || placementRect(vm.placement, vm.desktopWidth || 0, vm.desktopHeight || 0);
+			if (vm.liveRect) return vm.liveRect;
+			if (vm.cellArea) return cellAreaRect(vm.cellArea, remPixels());
+			return placementRect(vm.placement, vm.desktopWidth || 0, vm.desktopHeight || 0);
 		},
 		widgetStyle() {
 			const vm = this as any;
@@ -129,17 +161,26 @@ defineComponent('wt-widget', {
 			const vm = this as any;
 			const maxX = Math.max(0, (vm.desktopWidth || 0) - start.width);
 			const maxY = Math.max(0, (vm.desktopHeight || 0) - start.height);
-			vm.liveRect = {
+			vm.setLiveRect({
 				...start,
 				x: Math.max(0, Math.min(start.x + dx, maxX)),
 				y: Math.max(0, Math.min(start.y + dy, maxY)),
-			};
+			});
+		},
+		// The rectangle while moving or resizing; a placement on the grid also
+		// tells the shell, which shows the cells it would land in.
+		setLiveRect(r: WidgetRect) {
+			const vm = this as any;
+			vm.liveRect = r;
+			if (vm.placement.arrange === 'cell') {
+				vm.$emit('widget-cell-preview', { id: vm.placement.id, rect: { ...r }, gesture: vm._.gesture }, { target: document });
+			}
 		},
 		finishGesture() {
 			const vm = this as any;
 			const r = vm.liveRect;
 			if (!r) return;
-			vm.$emit('widget-moved', { id: vm.placement.id, rect: { ...r } }, { target: document });
+			vm.$emit('widget-moved', { id: vm.placement.id, rect: { ...r }, gesture: vm._.gesture }, { target: document });
 			// The shell updates the placement synchronously; drop the live
 			// rectangle afterwards so the widget does not jump back meanwhile.
 			vm.liveRect = null;
@@ -151,6 +192,7 @@ defineComponent('wt-widget', {
 			const start = { ...vm.rect };
 			const sx = event.clientX;
 			const sy = event.clientY;
+			vm._.gesture = 'move';
 			vm.liveRect = start;
 			vm.withOverlay('grabbing',
 				(e: MouseEvent) => vm.moveTo(start, e.clientX - sx, e.clientY - sy),
@@ -166,15 +208,16 @@ defineComponent('wt-widget', {
 			const start = { ...vm.rect };
 			const sx = event.clientX;
 			const sy = event.clientY;
+			vm._.gesture = 'resize';
 			vm.liveRect = start;
 			vm.withOverlay('nwse-resize', (e: MouseEvent) => {
 				const maxW = Math.max(minW, (vm.desktopWidth || 0) - start.x);
 				const maxH = Math.max(minH, (vm.desktopHeight || 0) - start.y);
-				vm.liveRect = {
+				vm.setLiveRect({
 					...start,
 					width: Math.max(minW, Math.min(start.width + e.clientX - sx, maxW)),
 					height: Math.max(minH, Math.min(start.height + e.clientY - sy, maxH)),
-				};
+				});
 			}, () => vm.finishGesture());
 		},
 		onMounted($ctx: any) {
@@ -229,6 +272,7 @@ defineComponent('wt-widget', {
 						onStart: () => {
 							vm.activate();
 							start = { ...vm.rect };
+							vm._.gesture = 'move';
 							vm.liveRect = start;
 						},
 						onMove: (dx: number, dy: number) => vm.moveTo(start, dx, dy),
@@ -290,6 +334,20 @@ defineComponent('wt-widget', {
 			const instance: WidgetInstance | null = vm._.instance;
 			if (instance && !(await instance.canRemove())) return;
 			vm.$emit('widget-removed', { id: vm.placement.id }, { target: document });
+		},
+		// The cells shown changed: tell the instance and the page, once per change.
+		notifyCells() {
+			const vm = this as any;
+			const area: CellArea | null = vm.cellArea || null;
+			const key = cellsKey(area);
+			if (key === vm._.cellsKey) return;
+			vm._.cellsKey = key;
+			const arrange = area ? 'cell' : 'free';
+			const cells = cellsOf(area);
+			vm._.instance?.applyCells(arrange, cells);
+			try {
+				vm._.frame?.contentWindow?.postMessage({ type: 'widget-cells-changed', arrange, cells }, window.location.origin);
+			} catch (_) { /* ignore */ }
 		},
 		onLayerApplied(e: CustomEvent) {
 			const vm = this as any;

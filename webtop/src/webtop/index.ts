@@ -3,17 +3,30 @@ import { VDOM } from '@mintjamsinc/ichigojs';
 import { WebtopAPI } from './services/webtop-api.js';
 import { User } from './services/user-service.js';
 import { forgetAvatar } from './services/avatars.js';
-import { Application, ApplicationInstance, CLOCK_TICK_EVENT, type AppWidget, type WidgetLayer } from './services/webtop-service.js';
+import { Application, ApplicationInstance, CLOCK_TICK_EVENT, type AppWidget, type WidgetArrange, type WidgetLayer } from './services/webtop-service.js';
 import type { ListAppsResult } from './services/webtop-service-graphql.js';
 import {
 	WidgetStore,
 	MAX_WIDGET_PLACEMENTS,
 	anchorRect,
+	areaCells,
+	areaFree,
+	cellAreaRect,
+	cellPlacementFields,
+	cellsForPixels,
+	clampArea,
+	clampCells,
+	nearestFreeArea,
 	parsePlacements,
 	placementRect,
+	resolveCellPlacements,
+	widgetCellRange,
+	type CellArea,
+	type ResolvedCells,
 	type WidgetPlacement,
 	type WidgetRect,
 } from './services/widget-store.js';
+import { DESKTOP_GRID, gridFor, remPixels, type DesktopGrid } from './services/desktop-layout-store.js';
 import type { SessionData, SessionEntry } from './services/session-manager.js';
 import { WebtopUtil } from './services/webtop-util.js';
 import './components/wt-window.js';
@@ -279,6 +292,9 @@ const WtDesktop = {
 			highlightedWidgetID: null as string | null,
 			revealedWidgetID: null as string | null,
 			desktopSize: { width: 0, height: 0 },
+			// While a widget on the grid is moved or resized: the box of the
+			// cells it will land in (#desktop-area pixels).
+			widgetCellTarget: null as { id: string; rect: WidgetRect } | null,
 			// "Add Widget" dialog. `at` is where the desktop was right-clicked,
 			// in #desktop-area coordinates.
 			widgetPicker: {
@@ -465,6 +481,40 @@ const WtDesktop = {
 				const app = apps.find((a) => a.id === p.appId);
 				return !!app && app.widgets.some((w) => w.identifier === p.widget);
 			});
+		},
+		// The grid the icons and the widgets on it share, as big as the desktop.
+		desktopGrid(): DesktopGrid {
+			const vm = this as any;
+			return gridFor(vm.desktopSize.width, vm.desktopSize.height, remPixels());
+		},
+		// Where the widgets on the grid are shown, and the cells they use.
+		widgetCellLayout(): ResolvedCells {
+			const vm = this as any;
+			return resolveCellPlacements(vm.visibleWidgetPlacements, vm.desktopGrid);
+		},
+		widgetBlockedCells(): string[] {
+			return (this as any).widgetCellLayout.blocked;
+		},
+		// Placement id → its box in #desktop-area pixels, for the widgets on the grid.
+		widgetCellRects(): Record<string, WidgetRect> {
+			const vm = this as any;
+			const rem = remPixels();
+			const out: Record<string, WidgetRect> = {};
+			const areas = vm.widgetCellLayout.areas;
+			for (const id of Object.keys(areas)) out[id] = cellAreaRect(areas[id], rem);
+			return out;
+		},
+		widgetCellTargetStyle() {
+			const vm = this as any;
+			const t = vm.widgetCellTarget;
+			if (!t) return {};
+			return {
+				left: t.rect.x + 'px',
+				top: t.rect.y + 'px',
+				width: t.rect.width + 'px',
+				height: t.rect.height + 'px',
+				'z-index': String(vm.widgetZIndexes[t.id] || 0),
+			};
 		},
 		// z-index per placement: its layer's band plus its rank in that layer.
 		widgetZIndexes() {
@@ -717,7 +767,7 @@ const WtDesktop = {
 			// subscription (webtop-api.ts) talk to the shell through these.
 			document.addEventListener('widget-add', (e: Event) => {
 				const d = (e as CustomEvent).detail || {};
-				vm.addWidget(d.appId, d.widgetId, { layer: d.layer })
+				vm.addWidget(d.appId, d.widgetId, { layer: d.layer, arrange: d.arrange })
 					.then((id: string | null) => { if (typeof d.resolve === 'function') d.resolve(id); });
 			});
 			document.addEventListener('widget-activated', (e: Event) => {
@@ -725,7 +775,11 @@ const WtDesktop = {
 			});
 			document.addEventListener('widget-moved', (e: Event) => {
 				const d = (e as CustomEvent).detail || {};
-				vm.onWidgetMoved(d.id, d.rect);
+				vm.onWidgetMoved(d.id, d.rect, d.gesture);
+			});
+			document.addEventListener('widget-cell-preview', (e: Event) => {
+				const d = (e as CustomEvent).detail || {};
+				vm.onWidgetCellPreview(d.id, d.rect, d.gesture);
 			});
 			document.addEventListener('widget-removed', (e: Event) => {
 				vm.removeWidgetPlacement((e as CustomEvent).detail?.id);
@@ -739,7 +793,7 @@ const WtDesktop = {
 				if (typeof d.resolve !== 'function') return;
 				d.resolve(vm.widgetPlacements
 					.filter((p: WidgetPlacement) => p.appId === d.appId)
-					.map((p: WidgetPlacement) => ({ id: p.id, widget: p.widget, layer: p.layer })));
+					.map((p: WidgetPlacement) => ({ id: p.id, widget: p.widget, layer: p.layer, arrange: p.arrange })));
 			});
 			document.addEventListener('widget-reveal', (e: Event) => {
 				const d = (e as CustomEvent).detail || {};
@@ -3464,8 +3518,13 @@ const WtDesktop = {
 			const vm = this as any;
 			const user = window.Webtop.currentUser;
 			if (!user?.id || user.isAnonymous) return;
-			widgetStore = new WidgetStore(window.Webtop.api, user.id);
-			vm.reconcileWidgets(await widgetStore.load());
+			// The store is handed out only once the saved list is in: a widget
+			// added while it loads would be dropped by the reconcile below, so
+			// until then addWidget answers null, as before sign-in.
+			const store = new WidgetStore(window.Webtop.api, user.id);
+			const list = await store.load();
+			widgetStore = store;
+			vm.reconcileWidgets(list);
 		},
 		/**
 		 * Bring the shown placements in line with a stored list. In place:
@@ -3489,8 +3548,11 @@ const WtDesktop = {
 					continue;
 				}
 				const layerChanged = current.layer !== p.layer;
-				for (const key of ['layer', 'anchor', 'dx', 'dy', 'width', 'height'] as const) {
+				for (const key of ['layer', 'anchor', 'dx', 'dy', 'width', 'height', 'arrange'] as const) {
 					if (current[key] !== p[key]) (current as any)[key] = p[key];
+				}
+				if (JSON.stringify(current.cell ?? null) !== JSON.stringify(p.cell ?? null)) {
+					current.cell = p.cell ? { ...p.cell } : null;
 				}
 				if (layerChanged) vm.applyWidgetLayer(p.id, p.layer);
 			}
@@ -3550,8 +3612,11 @@ const WtDesktop = {
 		 * Place a widget. `at` is a point in #desktop-area coordinates (the
 		 * right-click of "Add Widget"); without it the widget goes to the
 		 * top-right corner, stepping down past placements already there.
+		 * `arrange` (else the widget's declaration) puts it on the grid: at
+		 * the free cells nearest that place, clear of the icons when there is
+		 * room, else moving them aside.
 		 */
-		async addWidget(appId: string, widgetId: string, options?: { layer?: WidgetLayer; at?: { x: number; y: number } | null }): Promise<string | null> {
+		async addWidget(appId: string, widgetId: string, options?: { layer?: WidgetLayer; arrange?: WidgetArrange; at?: { x: number; y: number } | null }): Promise<string | null> {
 			const vm = this as any;
 			const app: Application | undefined = (window.Webtop.apps || []).find((a: Application) => a.id === appId);
 			const def = app?.widgets.find((w) => w.identifier === widgetId);
@@ -3570,8 +3635,18 @@ const WtDesktop = {
 			vm.measureDesktop();
 			const areaW = vm.desktopSize.width;
 			const areaH = vm.desktopSize.height;
-			const width = Math.min(def.width, areaW);
-			const height = Math.min(def.height, areaH);
+			const arrange: WidgetArrange = options?.arrange === 'cell' || options?.arrange === 'free' ? options.arrange : def.arrange;
+			const rem = remPixels();
+			const grid = gridFor(areaW, areaH, rem);
+			// On the grid: the declared size in cells, cut to the grid.
+			let cellSize: { cols: number; rows: number } | null = null;
+			if (arrange === 'cell' && grid.measured) {
+				const range = widgetCellRange(def, rem);
+				cellSize = { cols: Math.min(range.width, grid.cols), rows: Math.min(range.height, grid.rows) };
+			}
+			const box = cellSize ? cellAreaRect({ col: 0, row: 0, ...cellSize }, rem) : null;
+			const width = Math.min(box ? box.width : def.width, areaW);
+			const height = Math.min(box ? box.height : def.height, areaH);
 			const rect: WidgetRect = options?.at
 				? {
 					x: Math.max(0, Math.min(options.at.x, areaW - width)),
@@ -3588,11 +3663,154 @@ const WtDesktop = {
 				...anchorRect(rect, areaW, areaH),
 				width,
 				height,
+				arrange: 'free',
 			};
+			let area: CellArea | null = null;
+			if (cellSize) {
+				const wanted = options?.at ? vm.cellUnder(options.at.x, options.at.y) : vm.cellNear(rect.x, rect.y);
+				const blocked = new Set<string>(vm.widgetCellLayout.blocked);
+				const clear = new Set<string>([...blocked, ...vm.desktopIconCells()]);
+				area = nearestFreeArea(wanted, cellSize.cols, cellSize.rows, clear, grid)
+					|| nearestFreeArea(wanted, cellSize.cols, cellSize.rows, blocked, grid)
+					|| clampArea({ ...wanted, ...cellSize }, grid);
+				Object.assign(placement, cellPlacementFields(area, grid, areaW, areaH, rem));
+			}
 			vm.widgetPlacements.push(placement);
 			vm.widgetZ = { ...vm.widgetZ, [placement.id]: ++widgetZSeed };
+			if (area) vm.evictIconsFrom(area);
 			vm.saveWidgets();
 			return placement.id;
+		},
+		// ---- Widgets on the grid ----------------------------------------
+		/** The cell whose top-left corner is nearest to a point (#desktop-area pixels). */
+		cellNear(x: number, y: number): { col: number; row: number } {
+			const g = DESKTOP_GRID;
+			const rem = remPixels();
+			return {
+				col: Math.max(0, Math.round((x / rem - g.padding) / g.cellWidth)),
+				row: Math.max(0, Math.round((y / rem - g.padding) / g.cellHeight)),
+			};
+		},
+		/** The cell a point lies in. */
+		cellUnder(x: number, y: number): { col: number; row: number } {
+			const g = DESKTOP_GRID;
+			const rem = remPixels();
+			return {
+				col: Math.max(0, Math.floor((x / rem - g.padding) / g.cellWidth)),
+				row: Math.max(0, Math.floor((y / rem - g.padding) / g.cellHeight)),
+			};
+		},
+		/** The cells the desktop icons are shown in now (wt-desktop-icons answers). */
+		desktopIconCells(): string[] {
+			const detail = { cells: [] as string[] };
+			document.dispatchEvent(new CustomEvent('webtop-desktop-icon-cells', { detail }));
+			return detail.cells;
+		},
+		/** The cells the other widgets on the grid are shown in. */
+		cellsTakenByOthers(id: string): Set<string> {
+			const vm = this as any;
+			const areas: Record<string, CellArea> = vm.widgetCellLayout.areas;
+			const taken = new Set<string>();
+			for (const other of Object.keys(areas)) {
+				if (other !== id) for (const k of areaCells(areas[other])) taken.add(k);
+			}
+			return taken;
+		},
+		/**
+		 * The cells a widget on the grid lands in for a rectangle it was moved
+		 * or resized to. A move goes to the free place nearest the
+		 * rectangle's top-left; a resize keeps the top-left cell and takes the
+		 * largest size, up to the rectangle's, within the widget's range and
+		 * the grid that covers no other widget. Null when the placement is not
+		 * on the grid (or the desktop has no size).
+		 */
+		cellTargetFor(id: string, rect: WidgetRect, gesture: 'move' | 'resize'): CellArea | null {
+			const vm = this as any;
+			const placement = vm.widgetPlacements.find((p: WidgetPlacement) => p.id === id);
+			if (!placement || placement.arrange !== 'cell' || !rect) return null;
+			const grid: DesktopGrid = vm.desktopGrid;
+			const current: CellArea | undefined = vm.widgetCellLayout.areas[id];
+			if (!grid.measured || !current) return null;
+			const taken = vm.cellsTakenByOthers(id);
+			if (gesture === 'resize') {
+				const rem = remPixels();
+				const def = vm.widgetDefinition(placement);
+				const range = def ? widgetCellRange(def, rem) : widgetCellRange({ width: rect.width, height: rect.height, cells: null }, rem);
+				const want = clampCells(cellsForPixels(rect.width, rem), cellsForPixels(rect.height, rem), range);
+				let best: CellArea | null = null;
+				for (let cols = Math.min(want.cols, grid.cols - current.col); cols >= range.minWidth; cols--) {
+					for (let rows = Math.min(want.rows, grid.rows - current.row); rows >= range.minHeight; rows--) {
+						const a = { col: current.col, row: current.row, cols, rows };
+						if (best && cols * rows <= best.cols * best.rows) continue;
+						if (areaFree(a, taken)) best = a;
+					}
+				}
+				return best || current;
+			}
+			const wanted = vm.cellNear(rect.x, rect.y);
+			return nearestFreeArea(wanted, current.cols, current.rows, taken, grid) || current;
+		},
+		widgetDefinition(placement: WidgetPlacement): AppWidget | undefined {
+			const app = (window.Webtop.apps || []).find((a: Application) => a.id === placement.appId);
+			return app?.widgets.find((w: AppWidget) => w.identifier === placement.widget);
+		},
+		onWidgetCellPreview(id: string, rect: WidgetRect, gesture: 'move' | 'resize') {
+			const vm = this as any;
+			const area = vm.cellTargetFor(id, rect, gesture === 'resize' ? 'resize' : 'move');
+			vm.widgetCellTarget = area ? { id, rect: cellAreaRect(area, remPixels()) } : null;
+		},
+		/** Put a placement at cells, as the user's choice: icons there move aside. */
+		putWidgetInCells(placement: WidgetPlacement, area: CellArea) {
+			const vm = this as any;
+			const grid: DesktopGrid = vm.desktopGrid;
+			Object.assign(placement, cellPlacementFields(area, grid, vm.desktopSize.width, vm.desktopSize.height, remPixels()));
+			vm.evictIconsFrom(area);
+		},
+		/**
+		 * Ask the desktop icons stored in these cells to move to free ones
+		 * (wt-desktop-icons). `blocked` is every cell the widgets on the grid
+		 * use, this area's included.
+		 */
+		evictIconsFrom(area: CellArea) {
+			const vm = this as any;
+			const cells = areaCells(area);
+			const blocked = new Set<string>(resolveCellPlacements(vm.visibleWidgetPlacements, vm.desktopGrid).blocked);
+			for (const k of cells) blocked.add(k);
+			document.dispatchEvent(new CustomEvent('webtop-desktop-evict', { detail: { cells, blocked: [...blocked] } }));
+		},
+		/**
+		 * Switch a placement between the grid and free placing, without moving
+		 * it: to the grid it goes to the free cells nearest its box, at the
+		 * size its box rounds to (within the widget's range); to free it keeps
+		 * the box of the cells it is shown in.
+		 */
+		setWidgetArrange(id: string, arrange: WidgetArrange) {
+			const vm = this as any;
+			const placement = vm.widgetPlacements.find((p: WidgetPlacement) => p.id === id);
+			if (!placement || placement.arrange === arrange) return;
+			const areaW = vm.desktopSize.width;
+			const areaH = vm.desktopSize.height;
+			if (arrange === 'free') {
+				const box: WidgetRect = vm.widgetCellRects[id] || placementRect(placement, areaW, areaH);
+				const rect = { x: Math.round(box.x), y: Math.round(box.y), width: Math.round(box.width), height: Math.round(box.height) };
+				Object.assign(placement, anchorRect(rect, areaW, areaH), { width: rect.width, height: rect.height, arrange: 'free', cell: null });
+			} else {
+				const grid: DesktopGrid = vm.desktopGrid;
+				if (!grid.measured) return;
+				const rem = remPixels();
+				const box = placementRect(placement, areaW, areaH);
+				const def = vm.widgetDefinition(placement);
+				const range = def ? widgetCellRange(def, rem) : widgetCellRange({ width: box.width, height: box.height, cells: null }, rem);
+				const size = clampCells(cellsForPixels(box.width, rem), cellsForPixels(box.height, rem), range);
+				size.cols = Math.min(size.cols, grid.cols);
+				size.rows = Math.min(size.rows, grid.rows);
+				const wanted = vm.cellNear(box.x, box.y);
+				const area = nearestFreeArea(wanted, size.cols, size.rows, vm.cellsTakenByOthers(id), grid)
+					|| clampArea({ ...wanted, ...size }, grid);
+				vm.putWidgetInCells(placement, area);
+			}
+			vm.raiseWidget(id);
+			vm.saveWidgets();
 		},
 		defaultWidgetRect(width: number, height: number): WidgetRect {
 			const vm = this as any;
@@ -3610,10 +3828,19 @@ const WtDesktop = {
 			}
 			return { x, y, width, height };
 		},
-		onWidgetMoved(id: string, rect: WidgetRect) {
+		onWidgetMoved(id: string, rect: WidgetRect, gesture?: 'move' | 'resize') {
 			const vm = this as any;
+			vm.widgetCellTarget = null;
 			const placement = vm.widgetPlacements.find((p: WidgetPlacement) => p.id === id);
 			if (!placement || !rect) return;
+			if (placement.arrange === 'cell') {
+				const area = vm.cellTargetFor(id, rect, gesture === 'resize' ? 'resize' : 'move');
+				if (area) {
+					vm.putWidgetInCells(placement, area);
+					vm.saveWidgets();
+					return;
+				}
+			}
 			const { anchor, dx, dy } = anchorRect(rect, vm.desktopSize.width, vm.desktopSize.height);
 			placement.anchor = anchor;
 			placement.dx = dx;
@@ -3675,6 +3902,9 @@ const WtDesktop = {
 				pinned
 					? { id: 'unpin', label: vm.t('webtop.widget.unpin', undefined, 'Put on Desktop'), icon: 'bi-pin' }
 					: { id: 'pin', label: vm.t('webtop.widget.pin', undefined, 'Keep on Top'), icon: 'bi-pin-angle' },
+				placement.arrange === 'cell'
+					? { id: 'arrange-free', label: vm.t('webtop.widget.arrangeFree', undefined, 'Place Freely'), icon: 'bi-arrows-move' }
+					: { id: 'arrange-cell', label: vm.t('webtop.widget.arrangeCell', undefined, 'Snap to Grid'), icon: 'bi-grid-3x3' },
 				...(app?.hasWindow ? [{ id: 'open-app', label: vm.t('webtop.widget.openApp', undefined, 'Open App'), icon: 'bi-box-arrow-up-right' }] : []),
 				{ type: 'separator', id: '', label: '' },
 				{ id: 'remove', label: vm.t('webtop.widget.remove', undefined, 'Remove from Desktop'), icon: 'bi-x-lg', danger: true },
@@ -3685,6 +3915,8 @@ const WtDesktop = {
 					switch (action) {
 						case 'pin': vm.setWidgetLayer(id, 'pinned'); break;
 						case 'unpin': vm.setWidgetLayer(id, 'desktop'); break;
+						case 'arrange-cell': vm.setWidgetArrange(id, 'cell'); break;
+						case 'arrange-free': vm.setWidgetArrange(id, 'free'); break;
 						case 'open-app': vm.openAppWithOptions({ appId: placement.appId }); break;
 						case 'remove': vm.requestRemoveWidget(id); break;
 					}
