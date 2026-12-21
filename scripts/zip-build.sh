@@ -129,6 +129,8 @@ for f in felix-dist/DEPENDENCIES felix-dist/LICENSE* felix-dist/NOTICE; do
     fi
 done
 cp docker/THIRD_PARTY_LICENSES.md "${ROOT}/felix/THIRD_PARTY_LICENSES.md"
+# The ZIP's settings: every setting of the CMS is a line of config.properties.
+cat zip/conf/config.properties.cms >> "${ROOT}/felix/conf/config.properties"
 
 # --- Seed, with VERSION and MANIFEST generated as the Dockerfile does ---
 
@@ -145,14 +147,10 @@ find "${ROOT}" \( -name .git -o -name .gitignore -o -name .DS_Store -o -name Thu
     find assets -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > MANIFEST
 )
 
-# --- Launchers: the image's entrypoint and tools, driven by bin/ ---
+# --- Launchers: java -jar bin/felix.jar and the tools ---
 
-mkdir -p "${ROOT}/libexec"
-cp docker/entrypoint.sh "${ROOT}/libexec/entrypoint.sh"
-cp docker/cms-encrypt.sh "${ROOT}/libexec/cms-encrypt.sh"
-cp docker/cms-migrate-db.sh "${ROOT}/libexec/cms-migrate-db.sh"
 cp -R zip/bin "${ROOT}/bin"
-cp zip/README.md zip/cms.env.example "${ROOT}/"
+cp zip/README.md "${ROOT}/"
 cp LICENSE "${ROOT}/LICENSE"
 
 cat > "${ROOT}/BUILD-INFO" <<EOF
@@ -162,7 +160,7 @@ created=${CREATED}
 EOF
 
 chmod -R a+rX,go-w "${ROOT}"
-chmod 0755 "${ROOT}"/bin/* "${ROOT}"/libexec/*
+chmod 0755 "${ROOT}"/bin/*
 
 # --- Archive ---
 

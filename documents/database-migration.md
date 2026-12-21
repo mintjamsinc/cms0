@@ -150,8 +150,8 @@ has no BPM database to move.
 
    ```yaml
    datasource:
-       jdbcURL: jdbc:postgresql://${env.CMS_DB_HOST}:${env.CMS_DB_PORT:-5432}/jcr_${workspace.name}
-       username: ${env.CMS_DB_USER}
+       jdbcURL: jdbc:postgresql://${org.mintjams.db.host}:${org.mintjams.db.port:-5432}/jcr_${workspace.name}
+       username: ${org.mintjams.db.user}
        password: ${secrets.DB_PASSWORD}
        driverClassName: org.postgresql.Driver
    ```
@@ -160,8 +160,8 @@ has no BPM database to move.
    (`enabled`, `history`):
 
    ```yaml
-   jdbcURL: jdbc:postgresql://${env.CMS_DB_HOST}:${env.CMS_DB_PORT:-5432}/bpm_${workspace.name}
-   username: ${env.CMS_DB_USER}
+   jdbcURL: jdbc:postgresql://${org.mintjams.db.host}:${org.mintjams.db.port:-5432}/bpm_${workspace.name}
+   username: ${org.mintjams.db.user}
    password: ${secrets.DB_PASSWORD}
    driverClassName: org.postgresql.Driver
    ```
@@ -169,7 +169,9 @@ has no BPM database to move.
    Put the password in `etc/secrets.yml` as `DB_PASSWORD: ...`. The server
    encrypts it in place on its next start (see `documents/secrets.md`). Add
    `CMS_DB_HOST` and `CMS_DB_USER` (and `CMS_DB_PORT` when it is not 5432)
-   to the `environment:` of the `cms` service in the compose file.
+   to the `environment:` of the `cms` service in the compose file; the image
+   passes them on as the properties `org.mintjams.db.host`, `.user` and
+   `.port`.
 
 3. **Rehearse.** `--dry-run` does the whole copy and then rolls it back, so
    it shows every problem the real run would hit and leaves the databases

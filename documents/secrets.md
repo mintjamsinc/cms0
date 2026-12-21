@@ -135,7 +135,7 @@ not exist. Where it is depends on the distribution:
 | Distribution | Key file | Set with |
 |---|---|---|
 | Docker image | `/data/secrets/secret.key`, on its own volume | the `/data/secrets` mount ([configuration-docker.md](configuration-docker.md#volumes)) |
-| ZIP | `${CMS_DATA_DIR}/secrets/secret.key` | `MINTJAMS_CMS_SECRET_KEY_PATH` or `CMS_DATA_DIR` ([configuration-zip.md](configuration-zip.md#where-the-data-lives)) |
+| ZIP | `../data/secrets/secret.key` as `config.properties` ships (relative to `felix/`) | `mintjams.cms.secret-key.path` in `felix/conf/config.properties` ([configuration-zip.md](configuration-zip.md#where-the-data-lives)) |
 
 Every key file ends in `.key`, so that a backup can leave all of them out
 with one pattern (see *Backups*). A file still named `secret-key.yml` in the

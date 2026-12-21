@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
-# Moves the workspace databases from H2 to PostgreSQL, with the CMS stopped
-# (see libexec/cms-migrate-db.sh and documents/database-migration.md):
+# Moves the workspace databases from the embedded H2 files to PostgreSQL,
+# into the databases jcr.yml / bpm.yml name. Run it with the CMS stopped:
 #
 #   bin/cms-migrate-db --dry-run
 #   bin/cms-migrate-db
+#
+# The repository, the secret key and the properties jcr.yml / bpm.yml refer to
+# are read from felix/conf/config.properties, as the server reads them. See
+# documents/database-migration.md.
 
 set -euo pipefail
 
@@ -11,4 +15,7 @@ set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/cms-env.sh"
 cms_require_java
 
-exec "${CMS_HOME}/libexec/cms-migrate-db.sh" "$@"
+classpath="$(cms_tool_classpath)"
+# Relative paths of config.properties are relative to felix/, as for the server.
+cd "${FELIX_HOME}"
+exec java -cp "${classpath}" org.mintjams.cms.tools.DatabaseMigrationTool --felix-home "${FELIX_HOME}" "$@"

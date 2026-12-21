@@ -42,7 +42,8 @@ import javax.management.ObjectName;
  *                          384 MB) for what a JVM takes beside the heap
  * </pre>
  *
- * <p>{@value #VARIABLE} on the node states the figure instead (a number of
+ * <p>The framework property {@value #PROPERTY} (a line of the node's
+ * {@code config.properties}) states the figure instead (a number of
  * bytes, or with a suffix: {@code 1536m}, {@code 2g}). Nothing is worked out
  * where the node's memory cannot be read: the services are then not limited.
  *
@@ -51,8 +52,8 @@ import javax.management.ObjectName;
  */
 public final class LocalServiceMemory {
 
-	/** The environment variable that states the figure instead of having it worked out. */
-	public static final String VARIABLE = "CMS_LOCAL_SERVICES_MEMORY";
+	/** The framework property that states the figure instead of having it worked out. */
+	public static final String PROPERTY = "org.mintjams.cms.localServices.memory";
 
 	private static final long MB = 1024L * 1024L;
 	private static final long MIN_JVM_OVERHEAD = 384 * MB;
@@ -76,7 +77,7 @@ public final class LocalServiceMemory {
 	public static LocalServiceMemory get() {
 		LocalServiceMemory instance = fInstance;
 		if (instance == null) {
-			instance = read(System.getenv(VARIABLE));
+			instance = read(org.mintjams.cms.config.FrameworkProperties.get(PROPERTY));
 			fInstance = instance;
 		}
 		return instance;
@@ -92,7 +93,7 @@ public final class LocalServiceMemory {
 				return new LocalServiceMemory(node, jvm, bytes, true);
 			}
 			LocalServiceSupervisor.Log.warn("{}={} is not a size (a number of bytes, or 1536m, 2g); it is worked out instead.",
-					VARIABLE, configured);
+					PROPERTY, configured);
 		}
 		long total = (node <= 0 || jvm < 0) ? -1 : Math.max(0, node - jvm);
 		return new LocalServiceMemory(node, jvm, total, false);
@@ -170,7 +171,7 @@ public final class LocalServiceMemory {
 			return "not limited (the node's memory cannot be read)";
 		}
 		if (fConfigured) {
-			return (fTotal / MB) + " MB (" + VARIABLE + ")";
+			return (fTotal / MB) + " MB (" + PROPERTY + ")";
 		}
 		return (fTotal / MB) + " MB (the node's " + (fNode / MB) + " MB less " + (fJvm / MB) + " MB for the JVM)";
 	}

@@ -1,0 +1,47 @@
+
+#
+# ----------------------------------------------------------------------------
+# MintJams CMS (ZIP distribution)
+#
+# Every setting of the CMS is a line of this file, whichever way it runs
+# (standalone or clustered; bin/cms-start.sh or systemd). JVM options (heap
+# size and the like) are arguments of the java command instead. Relative paths
+# are relative to the felix/ directory, the working directory of the server.
+# All settings: documents/configuration-zip.md.
+#
+# Keep these settings above as they are unless there is a reason to change
+# them: org.apache.felix.proxy.load.balancer.connection.enable,
+# org.apache.felix.jetty.relativeredirectallowed and
+# org.eclipse.jetty.UriComplianceMode.
+# ----------------------------------------------------------------------------
+
+# The seed: the Webtop, the bundled packages and the configuration files
+# placed on the first start. Required.
+mintjams.cms.seed.path=../seed
+
+# The URL users open the CMS at. The sign-in (SAML) addresses are built from it.
+org.mintjams.cms.publicBaseUrl=http://localhost:8080
+
+# Where the data lives. Put it outside the installation directory (absolute
+# paths), so that a new version unpacked beside this one uses the same data.
+#   rootdir    the content, the configuration files (etc/) and the keystores;
+#              back it up
+#   localdir   this node's search indexes and temporary files; rebuilt when
+#              empty, never shared between nodes
+#   secret-key the key of every ENC[...] value and of etc/secrets.yml; back it
+#              up on its own. Without the line: <rootdir>/etc/secret.key
+org.mintjams.jcr.repository.rootdir=../data/repository
+org.mintjams.jcr.repository.localdir=../data/local
+mintjams.cms.secret-key.path=../data/secrets/secret.key
+
+# Cluster (documents/clustering.md). The shared database is named by the
+# org.mintjams.db.* properties; its password is DB_PASSWORD of
+# <rootdir>/etc/secrets.yml.
+#org.mintjams.jcr.cluster.enabled=true
+#org.apache.felix.http.session.store.require=true
+#org.mintjams.jcr.cluster.nodeId=node-1
+#org.mintjams.jcr.cluster.port=9080
+#org.mintjams.jcr.cluster.advertiseAddress=node-1.example.org
+#org.mintjams.db.host=db.example.org
+#org.mintjams.db.port=5432
+#org.mintjams.db.user=cms

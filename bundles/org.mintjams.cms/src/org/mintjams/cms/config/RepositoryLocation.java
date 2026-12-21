@@ -59,8 +59,8 @@ public final class RepositoryLocation {
 		if (path != null) {
 			return path;
 		}
-		String value = System.getProperty(SYSTEM_PROPERTY);
-		return Path.of((value == null || value.isBlank()) ? DEFAULT_DIRECTORY : value.trim()).normalize();
+		String value = FrameworkProperties.get(SYSTEM_PROPERTY);
+		return Path.of((value == null) ? DEFAULT_DIRECTORY : value).normalize();
 	}
 
 	/** {@code <repository>/etc}: the shared configuration and identity files. */

@@ -156,7 +156,7 @@ public class LoginApiServlet extends HttpServlet {
 			return;
 		}
 		if (policy.isPasswordAllowedByOverride()) {
-			LOG.warn("Password accepted for user {} although signIn.password is false: {} is set.", username, SignInPolicyImpl.ENV_ALLOW_PASSWORD);
+			LOG.warn("Password accepted for user {} although signIn.password is false: {} is set.", username, SignInPolicyImpl.PROPERTY_ALLOW_PASSWORD);
 		}
 
 		continueAfterFirstFactor(request, response, user, AuthnFlow.FIRST_FACTOR_PASSWORD, SamlResponseBuilder.AUTHN_CONTEXT_PASSWORD);

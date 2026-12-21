@@ -396,9 +396,6 @@ public final class LocalServices {
 		} catch (Throwable ignore) {
 		}
 		if (value == null || value.isBlank()) {
-			value = System.getenv("CMS_NODE_LOCAL_PATH");
-		}
-		if (value == null || value.isBlank()) {
 			value = "repository-local";
 		}
 		return Path.of(value.trim()).toAbsolutePath().normalize();

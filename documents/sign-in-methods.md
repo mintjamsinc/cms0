@@ -66,18 +66,20 @@ At start-up the server counts the administrators with a confirmed address;
 when passwords are off and there are none, it warns:
 
 ```
-WARN  Passwords are disabled, but no administrator has a verified email address. If administrators cannot sign in, start with CMS_IDP_ALLOW_PASSWORD=true, repair the addresses, and restart without it.
+WARN  Passwords are disabled, but no administrator has a verified email address. If administrators cannot sign in, start with org.mintjams.idp.allowPassword=true, repair the addresses, and restart without it.
 ```
 
 ### Locked out
 
 If passwords are off and the administrator's own address turns out to be
-wrong, start the server once with the environment variable
-`CMS_IDP_ALLOW_PASSWORD=true` (or the system property
-`-Dcms.idp.allowPassword=true`). Passwords are accepted again for that run,
+wrong, start the server once with the property
+`org.mintjams.idp.allowPassword=true`: a line of `conf/config.properties` in
+the ZIP distribution, `-Dorg.mintjams.idp.allowPassword=true` on the `java`
+command line, or `CMS_IDP_ALLOW_PASSWORD=true` in the container image.
+Passwords are accepted again for that run,
 every such sign-in is logged as a warning, and nothing in `idp.yml` is
 changed. Sign in, repair the address (Identity Manager, or Preferences ›
-Profile with its confirmation code), and restart without the variable.
+Profile with its confirmation code), and restart without the setting.
 
 A user who cannot get a code because their address is wrong is helped by an
 administrator, who corrects the address in the Identity Manager. The

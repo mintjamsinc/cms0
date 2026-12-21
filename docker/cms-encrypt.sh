@@ -25,4 +25,6 @@ for jar in "${FELIX_HOME}"/bundle/org.mintjams.cms_*.jar "${FELIX_HOME}"/bundle/
 	classpath="${classpath:+${classpath}:}${jar}"
 done
 
-exec java -cp "${classpath}" org.mintjams.cms.security.EncryptTool "$@"
+# The key the server uses (the entrypoint passes the same path to it).
+exec java -cp "${classpath}" -Dmintjams.cms.secret-key.path="${MINTJAMS_CMS_SECRET_KEY_PATH:-/data/secrets/secret.key}" \
+	org.mintjams.cms.security.EncryptTool "$@"

@@ -2,20 +2,22 @@
 # Container entrypoint for the MintJams CMS Felix runtime.
 #
 # Responsibilities:
-#  1. Ensure the persistent state directories exist with correct ownership.
+#  1. Ensure the persistent state directories exist and that this container's
+#     user can write to them: a host directory or an NFS export mounted there
+#     must belong to that user (the image's felix, UID 1000).
 #  2. Fail fast if CMS_PUBLIC_BASE_URL is missing — without it the SP/IdP
 #     would bind to http://localhost:8080 which is rarely what you want in a
 #     container.
-#  3. Place the configuration files of the seed into the repository — only
-#     the ones that do not exist yet, so an operator's edits are never
-#     overwritten. CMS_CLUSTER_ENABLED selects the standalone or the clustered
-#     files and, when set, is passed on to the runtime. (The seed's bundled
-#     assets are not copied: the runtime applies them from the seed itself.)
-#  4. Lock down the secret-key file so the AES key is not world-readable.
-#  5. Assemble JAVA_TOOL_OPTIONS, so that the paths the runtime reads always
-#     agree with the paths this script writes to, and so that a deployment can
-#     add JVM flags (CMS_JAVA_OPTS) without restating the image's own.
-#  6. Hand off to the supplied command (typically `java -jar bin/felix.jar`).
+#  3. Lock down the secret-key file so the AES key is not world-readable.
+#  4. Assemble JAVA_TOOL_OPTIONS: the image's variables become the properties
+#     the runtime reads (the lines of config.properties in the ZIP
+#     distribution), and a deployment can add JVM flags (CMS_JAVA_OPTS)
+#     without restating the image's own.
+#  5. Hand off to the supplied command (typically `java -jar bin/felix.jar`).
+#
+# The runtime itself places the seed's configuration files into the
+# repository on start, only those that do not exist yet: files written there
+# before the first start (etc/secrets.yml, a jcr.yml of one's own) are kept.
 
 set -euo pipefail
 
@@ -25,7 +27,14 @@ SECRETS_DIR="$(dirname "${SECRET_KEY_PATH}")"
 SEED_DIR="${MINTJAMS_CMS_SEED_PATH:-/opt/cms/seed}"
 LOCAL_DIR="${CMS_NODE_LOCAL_PATH:-/data/local}"
 
-mkdir -p "${REPOSITORY_DIR}" "${SECRETS_DIR}" "${LOCAL_DIR}"
+for dir in "${REPOSITORY_DIR}" "${SECRETS_DIR}" "${LOCAL_DIR}"; do
+	if ! mkdir -p "${dir}" 2>/dev/null || [[ ! -w "${dir}" ]]; then
+		echo "ERROR: ${dir} is not writable by this container's user (UID $(id -u), GID $(id -g))." >&2
+		echo "       A host directory or an NFS export mounted there must belong to that user:" >&2
+		echo "       chown -R $(id -u):$(id -g) <the directory on the host or the export>" >&2
+		exit 1
+	fi
+done
 
 if [[ -z "${CMS_PUBLIC_BASE_URL:-}" ]]; then
 	echo "ERROR: CMS_PUBLIC_BASE_URL is not set." >&2
@@ -35,11 +44,7 @@ if [[ -z "${CMS_PUBLIC_BASE_URL:-}" ]]; then
 fi
 
 case "${CMS_CLUSTER_ENABLED:-}" in
-	""|false)
-		CONFIG_VARIANT=standalone
-		;;
-	true)
-		CONFIG_VARIANT=cluster
+	""|true|false)
 		;;
 	*)
 		echo "ERROR: CMS_CLUSTER_ENABLED must be \"true\" or \"false\" (got \"${CMS_CLUSTER_ENABLED}\")." >&2
@@ -47,38 +52,42 @@ case "${CMS_CLUSTER_ENABLED:-}" in
 		;;
 esac
 
-# Copies every file under the given directory into the repository, unless a
-# file already exists at the same path.
-place_missing_files() {
-	local source_dir="$1"
-	local relative_path
-	if [[ ! -d "${source_dir}" ]]; then
-		return 0
-	fi
-
-	while IFS= read -r -d '' relative_path; do
-		relative_path="${relative_path#./}"
-		if [[ ! -e "${REPOSITORY_DIR}/${relative_path}" ]]; then
-			mkdir -p "$(dirname "${REPOSITORY_DIR}/${relative_path}")"
-			cp "${source_dir}/${relative_path}" "${REPOSITORY_DIR}/${relative_path}"
-		fi
-	done < <(cd "${source_dir}" && find . -type f -print0)
-}
-
-# The variant goes first so that it wins over a common file of the same path.
-place_missing_files "${SEED_DIR}/config/${CONFIG_VARIANT}"
-place_missing_files "${SEED_DIR}/config/common"
-
-# The repository path is passed to the runtime from the same variable this
-# script used above, so the seed can never be placed somewhere the runtime
-# does not read. Everything the image needs comes first; CMS_JAVA_OPTS is
+# The paths are passed to the runtime from the same variables this script
+# used above, so the runtime never reads a directory other than the one
+# prepared here. Everything the image needs comes first; CMS_JAVA_OPTS is
 # appended last so a deployment can override an earlier flag.
 #
 # Never put a secret here: the JVM echoes JAVA_TOOL_OPTIONS to stderr on every
 # start, so it would land in the container log. Passwords reach the
-# configuration through ${env....}, a *_FILE variable, or an ENC[...] value.
+# configuration through ${secrets....} (etc/secrets.yml), a *_FILE variable,
+# or an ENC[...] value.
 JAVA_TOOL_OPTIONS="-Dorg.mintjams.jcr.repository.rootdir=${REPOSITORY_DIR}"
 JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS} -Dmintjams.cms.secret-key.path=${SECRET_KEY_PATH}"
+JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS} -Dorg.mintjams.jcr.repository.localdir=${LOCAL_DIR}"
+JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS} -Dmintjams.cms.seed.path=${SEED_DIR}"
+JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS} -Dorg.mintjams.cms.publicBaseUrl=${CMS_PUBLIC_BASE_URL}"
+
+# The runtime reads its settings as framework properties only (the lines of
+# config.properties in the ZIP distribution); the image's variables are
+# passed on as the properties they stand for. Only values that are no secret
+# go here, and none of them may contain a space.
+add_property() {
+	local property="$1" variable="$2"
+	if [[ -n "${!variable:-}" ]]; then
+		JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS} -D${property}=${!variable}"
+	fi
+}
+add_property org.mintjams.jcr.cluster.nodeId CMS_CLUSTER_NODE_ID
+add_property org.mintjams.jcr.cluster.port CMS_CLUSTER_PORT
+add_property org.mintjams.jcr.cluster.bindAddress CMS_CLUSTER_BIND_ADDRESS
+add_property org.mintjams.jcr.cluster.advertiseAddress CMS_CLUSTER_ADVERTISE_ADDRESS
+add_property org.mintjams.jcr.cluster.secretKeyPath CMS_CLUSTER_SECRET_KEY_PATH
+add_property org.mintjams.cms.localServices.memory CMS_LOCAL_SERVICES_MEMORY
+add_property org.mintjams.idp.allowPassword CMS_IDP_ALLOW_PASSWORD
+# The shared database of a cluster, as the clustered jcr.yml / bpm.yml name it.
+add_property org.mintjams.db.host CMS_DB_HOST
+add_property org.mintjams.db.port CMS_DB_PORT
+add_property org.mintjams.db.user CMS_DB_USER
 if [[ -n "${CMS_CLUSTER_ENABLED:-}" ]]; then
 	JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS} -Dorg.mintjams.jcr.cluster.enabled=${CMS_CLUSTER_ENABLED}"
 	# A clustered node keeps its HTTP sessions in the cluster's replicated

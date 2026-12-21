@@ -66,6 +66,7 @@ public class JcrRepositoryConfiguration implements Adaptable {
 		if (!Files.exists(etcPath)) {
 			Files.createDirectories(etcPath);
 		}
+		placeSeedConfiguration();
 		Path repositoryPath = etcPath.resolve("repository.yml");
 		if (!Files.exists(repositoryPath)) {
 			try (OutputStream out = new BufferedOutputStream(Files.newOutputStream(repositoryPath))) {
@@ -105,15 +106,14 @@ public class JcrRepositoryConfiguration implements Adaptable {
 	 * directory and the search indexes. It is the counterpart of the
 	 * repository directory, which holds the data to keep (and, in a cluster,
 	 * the data every node shares). Resolved from the framework property
-	 * {@code org.mintjams.jcr.repository.localdir}, then the environment
-	 * variable {@code CMS_NODE_LOCAL_PATH}; defaults to
+	 * {@code org.mintjams.jcr.repository.localdir}; defaults to
 	 * {@code repository-local} under the working directory, next to the
 	 * default repository directory, {@code felix-cache} and the logs. Like the
 	 * node id it differs per node and never comes from the shared
 	 * configuration, and it must not be on storage another node uses.
 	 */
 	public Path getLocalPath() {
-		String value = getNodeSetting("org.mintjams.jcr.repository.localdir", "CMS_NODE_LOCAL_PATH");
+		String value = getNodeSetting("org.mintjams.jcr.repository.localdir");
 		return Path.of(Strings.defaultIfEmpty(value, "repository-local")).normalize();
 	}
 
@@ -444,8 +444,7 @@ public class JcrRepositoryConfiguration implements Adaptable {
 	/**
 	 * Returns the identifier under which this node appears in the cluster.
 	 * Resolved from the framework property
-	 * {@code org.mintjams.jcr.cluster.nodeId}, the environment variable
-	 * {@code CMS_CLUSTER_NODE_ID}, or {@code repository.yml#cluster.nodeId};
+	 * {@code org.mintjams.jcr.cluster.nodeId}, or {@code repository.yml#cluster.nodeId};
 	 * when none of these is set, the host name is used, with a random
 	 * identifier as the last resort. The identifier must be unique per node;
 	 * give every node an explicit identifier when host names are not unique.
@@ -455,13 +454,7 @@ public class JcrRepositoryConfiguration implements Adaptable {
 			return fClusterNodeId;
 		}
 
-		BundleContext bc = Activator.getDefault().getBundleContext();
-		String value = bc.getProperty("org.mintjams.jcr.cluster.nodeId");
-		if (Strings.isEmpty(value)) {
-			try {
-				value = System.getenv("CMS_CLUSTER_NODE_ID");
-			} catch (Throwable ignore) {}
-		}
+		String value = getNodeSetting("org.mintjams.jcr.cluster.nodeId");
 		if (Strings.isEmpty(value)) {
 			try {
 				value = ExpressionContext.create().setVariable("config", fConfig).defaultString("config.cluster.nodeId", null);
@@ -486,12 +479,11 @@ public class JcrRepositoryConfiguration implements Adaptable {
 	/**
 	 * Returns the port on which this node accepts connections from the other
 	 * cluster nodes. Resolved from the framework property
-	 * {@code org.mintjams.jcr.cluster.port}, then the environment variable
-	 * {@code CMS_CLUSTER_PORT}; defaults to {@value #DEFAULT_CLUSTER_PORT}.
+	 * {@code org.mintjams.jcr.cluster.port}; defaults to {@value #DEFAULT_CLUSTER_PORT}.
 	 * Give each node on the same host its own port.
 	 */
 	public int getClusterPort() {
-		String value = getNodeSetting("org.mintjams.jcr.cluster.port", "CMS_CLUSTER_PORT");
+		String value = getNodeSetting("org.mintjams.jcr.cluster.port");
 		if (Strings.isEmpty(value)) {
 			return DEFAULT_CLUSTER_PORT;
 		}
@@ -502,30 +494,27 @@ public class JcrRepositoryConfiguration implements Adaptable {
 	 * Returns the address of the interface on which this node accepts
 	 * connections from the other cluster nodes — the management network's —
 	 * or {@code null} when none is configured. Resolved from the framework
-	 * property {@code org.mintjams.jcr.cluster.bindAddress}, then the
-	 * environment variable {@code CMS_CLUSTER_BIND_ADDRESS}.
+	 * property {@code org.mintjams.jcr.cluster.bindAddress}.
 	 */
 	public String getClusterBindAddress() {
-		return getNodeSetting("org.mintjams.jcr.cluster.bindAddress", "CMS_CLUSTER_BIND_ADDRESS");
+		return getNodeSetting("org.mintjams.jcr.cluster.bindAddress");
 	}
 
 	/**
 	 * Returns the address ({@code host} or {@code host:port}) under which the
 	 * other nodes reach this one, or {@code null} when none is configured.
 	 * Resolved from the framework property
-	 * {@code org.mintjams.jcr.cluster.advertiseAddress}, then the environment
-	 * variable {@code CMS_CLUSTER_ADVERTISE_ADDRESS}. Like the node id, it
+	 * {@code org.mintjams.jcr.cluster.advertiseAddress}. Like the node id, it
 	 * differs per node and never comes from the shared configuration.
 	 */
 	public String getClusterAdvertiseAddress() {
-		return getNodeSetting("org.mintjams.jcr.cluster.advertiseAddress", "CMS_CLUSTER_ADVERTISE_ADDRESS");
+		return getNodeSetting("org.mintjams.jcr.cluster.advertiseAddress");
 	}
 
 	/**
 	 * Returns the file holding the key that signs the frames between the
 	 * cluster nodes. Resolved from the framework property
-	 * {@code org.mintjams.jcr.cluster.secretKeyPath}, then the environment
-	 * variable {@code CMS_CLUSTER_SECRET_KEY_PATH}; defaults to
+	 * {@code org.mintjams.jcr.cluster.secretKeyPath}; defaults to
 	 * {@code <repository>/etc/cluster-secret.key}, which every node shares
 	 * when the repository directory is on shared storage. The name the file
 	 * had before, {@code cluster-secret-key.yml}, is still read when it is
@@ -534,7 +523,7 @@ public class JcrRepositoryConfiguration implements Adaptable {
 	 * {@code etc/*.key}.
 	 */
 	public Path getClusterSecretKeyPath() {
-		String value = getNodeSetting("org.mintjams.jcr.cluster.secretKeyPath", "CMS_CLUSTER_SECRET_KEY_PATH");
+		String value = getNodeSetting("org.mintjams.jcr.cluster.secretKeyPath");
 		if (Strings.isNotEmpty(value)) {
 			return Path.of(value).normalize();
 		}
@@ -562,14 +551,9 @@ public class JcrRepositoryConfiguration implements Adaptable {
 
 	private static final java.util.concurrent.atomic.AtomicBoolean fWarnedAboutClusterKeyName = new java.util.concurrent.atomic.AtomicBoolean();
 
-	private String getNodeSetting(String propertyName, String environmentVariable) {
+	private String getNodeSetting(String propertyName) {
 		BundleContext bc = Activator.getDefault().getBundleContext();
 		String value = bc.getProperty(propertyName);
-		if (Strings.isEmpty(value)) {
-			try {
-				value = System.getenv(environmentVariable);
-			} catch (Throwable ignore) {}
-		}
 		if (Strings.isEmpty(value) || value.trim().isEmpty()) {
 			return null;
 		}
@@ -581,6 +565,95 @@ public class JcrRepositoryConfiguration implements Adaptable {
 		if (Files.exists(repositoryPath)) {
 			if (!Files.isDirectory(repositoryPath)) {
 				throw new IllegalStateException("Path is not a directory: " + repositoryPath.toString());
+			}
+		}
+
+		// Settings that only work together: refuse to start rather than run
+		// a node that silently behaves otherwise than configured.
+		String clusterEnabled = getNodeSetting(CLUSTER_ENABLED_PROPERTY);
+		if (clusterEnabled != null && !"true".equalsIgnoreCase(clusterEnabled)
+				&& !"false".equalsIgnoreCase(clusterEnabled)) {
+			throw new IllegalStateException(CLUSTER_ENABLED_PROPERTY + " must be true or false (got \""
+					+ clusterEnabled + "\").");
+		}
+		if (isClusterEnabled()) {
+			if (!"true".equalsIgnoreCase(getNodeSetting(SESSION_STORE_REQUIRE_PROPERTY))) {
+				throw new IllegalStateException("Clustering is on, but " + SESSION_STORE_REQUIRE_PROPERTY
+						+ " is not true: each node would keep its own HTTP sessions, and a user would be"
+						+ " signed out whenever a request reaches another node. Set "
+						+ SESSION_STORE_REQUIRE_PROPERTY + "=true in conf/config.properties.");
+			}
+			String advertise = getClusterAdvertiseAddress();
+			if (advertise != null && isLoopback(advertise)) {
+				Activator.getDefault().getLogger(getClass()).warn("org.mintjams.jcr.cluster.advertiseAddress is "
+						+ advertise + ", a loopback address: only nodes on this host can reach this node.");
+			}
+		}
+	}
+
+	/** The framework property that turns clustering on, the switch of the seed's configuration as well. */
+	public static final String CLUSTER_ENABLED_PROPERTY = "org.mintjams.jcr.cluster.enabled";
+
+	/** The framework property of the HTTP service that makes Jetty wait for the cluster's session store. */
+	public static final String SESSION_STORE_REQUIRE_PROPERTY = "org.apache.felix.http.session.store.require";
+
+	/** The framework property naming the seed directory (see the CMS's SeedDeployer). */
+	public static final String SEED_PATH_PROPERTY = "mintjams.cms.seed.path";
+
+	private static boolean isLoopback(String address) {
+		String host = address.trim();
+		if (host.startsWith("[")) {
+			int end = host.indexOf(']');
+			host = (end > 0) ? host.substring(1, end) : host;
+		} else if (host.indexOf(':') == host.lastIndexOf(':') && host.indexOf(':') > 0) {
+			host = host.substring(0, host.indexOf(':'));
+		}
+		return host.equalsIgnoreCase("localhost") || host.startsWith("127.") || host.equals("::1");
+	}
+
+	/**
+	 * Places the configuration files of the seed ({@code <seed>/config}) that
+	 * the repository does not have yet: those of the clustered or the
+	 * standalone deployment, as {@value #CLUSTER_ENABLED_PROPERTY} says, then
+	 * the common ones. A file that exists is never replaced, so an operator's
+	 * edits — or files placed before the first start, such as
+	 * {@code etc/secrets.yml} or a {@code jcr.yml} of their own — are kept.
+	 * Nothing happens without a seed ({@value #SEED_PATH_PROPERTY}).
+	 */
+	private void placeSeedConfiguration() throws IOException {
+		String seed = getNodeSetting(SEED_PATH_PROPERTY);
+		if (seed == null) {
+			return;
+		}
+		Path configPath = Path.of(seed).resolve("config").normalize();
+		if (!Files.isDirectory(configPath)) {
+			return;
+		}
+
+		// The variant goes first so that it wins over a common file of the same path.
+		String variant = "true".equalsIgnoreCase(getNodeSetting(CLUSTER_ENABLED_PROPERTY)) ? "cluster" : "standalone";
+		placeMissingFiles(configPath.resolve(variant), getRepositoryPath());
+		placeMissingFiles(configPath.resolve("common"), getRepositoryPath());
+	}
+
+	private static void placeMissingFiles(Path sourcePath, Path targetPath) throws IOException {
+		if (!Files.isDirectory(sourcePath)) {
+			return;
+		}
+		List<Path> files;
+		try (java.util.stream.Stream<Path> stream = Files.walk(sourcePath)) {
+			files = stream.filter(Files::isRegularFile).toList();
+		}
+		for (Path file : files) {
+			Path target = targetPath.resolve(sourcePath.relativize(file).toString()).normalize();
+			if (Files.exists(target)) {
+				continue;
+			}
+			Files.createDirectories(target.getParent());
+			try {
+				Files.copy(file, target);
+			} catch (java.nio.file.FileAlreadyExistsException ignore) {
+				// Another node placed it in the meantime.
 			}
 		}
 	}

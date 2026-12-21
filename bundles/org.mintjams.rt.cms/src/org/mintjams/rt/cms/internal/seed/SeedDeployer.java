@@ -62,8 +62,8 @@ import org.mintjams.tools.lang.Strings;
  */
 public class SeedDeployer {
 
+	/** The framework property (a line of {@code config.properties}) naming the seed directory. */
 	public static final String SEED_PATH_PROPERTY = "mintjams.cms.seed.path";
-	public static final String SEED_PATH_ENV_VARIABLE = "MINTJAMS_CMS_SEED_PATH";
 
 	public static final String APPLIED_MANIFEST_PATH = "/var/seed/MANIFEST";
 	public static final String APPLIED_VERSION_PATH = "/var/seed/VERSION";
@@ -102,14 +102,11 @@ public class SeedDeployer {
 	 */
 	public static Path getSeedPath() {
 		String value = CmsService.getDefault().getBundleContext().getProperty(SEED_PATH_PROPERTY);
-		if (Strings.isEmpty(value)) {
-			value = System.getenv(SEED_PATH_ENV_VARIABLE);
-		}
-		if (Strings.isEmpty(value)) {
+		if (Strings.isEmpty(value) || value.isBlank()) {
 			return null;
 		}
 
-		return Path.of(value).toAbsolutePath();
+		return Path.of(value.trim()).toAbsolutePath();
 	}
 
 	/**

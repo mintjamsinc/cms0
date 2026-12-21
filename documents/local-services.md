@@ -229,12 +229,13 @@ and the service's status shows that number beside the workers that run
 (**Status**, below). The CMS does not hold the service to it: a service
 that takes on work decides for itself whether there is room.
 
-**Stating the figure.** `CMS_LOCAL_SERVICES_MEMORY` in the node's
-environment replaces the figure worked out: a number of bytes, or with a
-suffix (`1536m`, `2g`). It is the node's own value, like the node's other
-`CMS_` variables, and applies when the CMS starts. The JVM's share is set by
-its own options (`CMS_JAVA_OPTS` in the container image, see
-`docker/README.md`); the two are sized together with the container.
+**Stating the figure.** The property `org.mintjams.cms.localServices.memory`
+replaces the figure worked out: a number of bytes, or with a suffix
+(`1536m`, `2g`). It is the node's own value — a line of the node's
+`conf/config.properties` in the ZIP distribution, `CMS_LOCAL_SERVICES_MEMORY`
+in the container image — and applies when the CMS starts. The JVM's share is
+set by its own options (the `java` command line; `CMS_JAVA_OPTS` in the
+container image, see `docker/README.md`); the two are sized together.
 
 Where the node's memory cannot be read, nothing is worked out and the
 services are not limited.

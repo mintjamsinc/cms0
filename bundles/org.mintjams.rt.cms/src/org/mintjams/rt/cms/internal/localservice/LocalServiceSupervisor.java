@@ -639,7 +639,7 @@ public class LocalServiceSupervisor {
 			env.put("CMS_SERVICE_MOUNT", fService.getMountPath());
 			env.put("CMS_SERVICE_HOME", home.toString());
 			env.put("CMS_SERVICE_WORK", work().toString());
-			String publicBaseUrl = System.getenv("CMS_PUBLIC_BASE_URL");
+			String publicBaseUrl = org.mintjams.cms.config.PublicBaseUrl.get();
 			env.put("CMS_PUBLIC_BASE_URL", (publicBaseUrl == null) ? "http://localhost:" + httpPort() : publicBaseUrl);
 			env.put("CMS_CALLBACK_URL", (fService.getCallbackUrl() != null) ? fService.getCallbackUrl()
 					: "http://127.0.0.1:" + httpPort());

@@ -25,4 +25,5 @@ done
 # The repository path is passed the way the entrypoint passes it to the
 # server, so ${secrets.KEY} reads the same etc/secrets.yml.
 exec java -cp "${classpath}" -Dorg.mintjams.jcr.repository.rootdir="${REPOSITORY_DIR}" \
+	-Dmintjams.cms.secret-key.path="${MINTJAMS_CMS_SECRET_KEY_PATH:-/data/secrets/secret.key}" \
 	org.mintjams.cms.tools.DatabaseMigrationTool --felix-home "${FELIX_HOME}" "$@"

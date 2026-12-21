@@ -25,6 +25,9 @@ package org.mintjams.cms.security;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+
+import org.mintjams.cms.config.FrameworkProperties;
 
 /**
  * Turns a value read from standard input into the {@code ENC[...]} form that
@@ -69,6 +72,19 @@ public final class EncryptTool {
 		if (value == null || value.isEmpty()) {
 			System.err.println("No value was given on standard input.");
 			System.exit(2);
+			return;
+		}
+
+		try {
+			// The key is found where the server finds it: the settings of
+			// FELIX_HOME/conf/config.properties (the working directory when
+			// FELIX_HOME is unset), unless -D flags give them.
+			String felixHome = System.getenv("FELIX_HOME");
+			FrameworkProperties.loadConfigProperties(Path.of((felixHome == null || felixHome.isBlank())
+					? "." : felixHome.trim()).resolve("conf/config.properties"));
+		} catch (Throwable ex) {
+			System.err.println("Could not read conf/config.properties: " + ex);
+			System.exit(1);
 			return;
 		}
 

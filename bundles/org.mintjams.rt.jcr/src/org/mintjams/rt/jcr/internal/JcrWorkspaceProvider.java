@@ -1493,6 +1493,14 @@ public class JcrWorkspaceProvider implements Closeable, Adaptable {
 			// in the middle of reading or writing it. Without it the JDK closes
 			// the file for every connection, and the database fails every
 			// request ("Reading from file ... failed") until it is opened again.
+			if (!fConfig.hasDatasourceJdbcUrl() && fRepository.getConfiguration().isClusterEnabled()) {
+				// Without it every node would open its own embedded database
+				// and take its locks there: the nodes would not see each
+				// other's content, and each would think itself the only one.
+				throw new IllegalStateException("Clustering is on, but the jcr.yml of workspace '"
+						+ getWorkspaceName() + "' names no datasource.jdbcURL: every node would use its own"
+						+ " embedded database. Point datasource.jdbcURL at the database the nodes share.");
+			}
 			String jdbcUrl = fConfig.getDatasourceJdbcUrl("jdbc:h2:retry:" + getJcrDataPath().resolve("data").toAbsolutePath()
 					+ ";DB_CLOSE_DELAY=-1;CACHE_SIZE=" + cacheSizeKb);
 			String username = fConfig.getDatasourceUsername("sa");

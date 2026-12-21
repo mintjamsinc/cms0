@@ -1,9 +1,15 @@
 #!/usr/bin/env bash
-# Encrypts a value for a configuration file (see libexec/cms-encrypt.sh):
+# Encrypts a value for a configuration file, so that a password never has to
+# be written into a shared jcr.yml / bpm.yml in the clear:
 #
 #   bin/cms-encrypt
 #   <the value, on one line>
 #   ENC[v1:...]
+#
+# The value is read from standard input, never from an argument. The secret
+# key is the one felix/conf/config.properties names (mintjams.cms.secret-key.path,
+# else <repository>/etc/secret.key); it is created when it does not exist yet,
+# so this also works before the first start.
 
 set -euo pipefail
 
@@ -11,4 +17,7 @@ set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/cms-env.sh"
 cms_require_java
 
-exec "${CMS_HOME}/libexec/cms-encrypt.sh" "$@"
+classpath="$(cms_tool_classpath)"
+# Relative paths of config.properties are relative to felix/, as for the server.
+cd "${FELIX_HOME}"
+exec java -cp "${classpath}" org.mintjams.cms.security.EncryptTool "$@"

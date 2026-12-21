@@ -3,43 +3,71 @@
 How to configure the ZIP distribution (`mintjams-cms-<version>.zip`). For
 the Docker image, see [configuration-docker.md](configuration-docker.md).
 
-## cms.env
+## config.properties
 
-The settings go into `cms.env` in the installation directory (copy
-`cms.env.example`). Every command in `bin/` reads it.
+Every setting of the CMS is a line of `felix/conf/config.properties`, the
+configuration file of the Felix runtime. It is the same file whether the CMS
+runs standalone or as a cluster node, and whether it is started with
+`bin/cms-start.sh` or by systemd. No environment variable is read.
 
-- It is read by bash: one `NAME=value` per line. Quote a value that contains
-  spaces: `CMS_JAVA_OPTS="-Xmx4g -Duser.timezone=Asia/Tokyo"`.
-- A variable that is already set in the environment wins over `cms.env`.
-- A systemd service reads `cms.env` with systemd's own rules, not bash's
-  (see the ZIP's `README.md`, *systemd*).
-- An unquoted `~` at the start of a value becomes the home directory of the
-  user running the command. Run the CMS and the `bin/` commands as the same
-  user, or write absolute paths.
-- Do not write these settings into `felix/conf/config.properties`. A value
-  there wins over `cms.env`, and the file is replaced by the next version.
+- One `name=value` per line (Java properties). `#` starts a comment.
+- A relative path is relative to `felix/`, the working directory of the
+  server and of the `bin/` commands.
+- `${name}` in a value is replaced by another property of the file (or a
+  system property); an unknown one becomes empty. Do not write
+  `${secrets.KEY}` here: write it into the configuration file under `etc/`
+  that needs the value (see *Values in configuration files*).
+- `-Dname=value` on the `java` command line sets a property too, and wins
+  over the file.
+- JVM options (heap size and the like) are not properties: they are
+  arguments of the `java` command (see *Java and memory*).
+
+The ZIP's `config.properties` ends with a section of the CMS's settings,
+with the ones that are commented out showing what can be set.
+
+### Settings to keep as they are
+
+The file starts with the settings of the runtime. Keep these as the ZIP
+ships them unless there is a reason to change them:
+
+| Property | Value | Why |
+|---|---|---|
+| `org.apache.felix.proxy.load.balancer.connection.enable` | `true` | The CMS reads the forwarding headers of a trusted reverse proxy. Without it every request counts as plain HTTP on the CMS's own port, and redirects lead to the wrong address. |
+| `org.apache.felix.jetty.relativeredirectallowed` | `false` | Redirects carry the public URL. A relative one reaches visitors behind a reverse proxy as the internal `/bin/cms.cgi/...` path. |
+| `org.eclipse.jetty.UriComplianceMode` | `LEGACY` | A path containing `%2F` (and other ambiguous forms) is accepted instead of refused with "400 Ambiguous URI path separator". |
+
+## Upgrading
+
+A new version unpacks into a folder of its own (`mintjams-cms-<version>`),
+so nothing of the old one is overwritten. Carry `felix/conf/config.properties`
+over: copy it from the old folder, copy the lines you changed into the new
+file, or keep your own file elsewhere and make `felix/conf/config.properties`
+a symbolic link to it. Compare it with the new version's file, which may add
+settings. Keep the data outside the installation folder (*Where the data
+lives*) so that both versions use the same data.
 
 ## Required
 
-| Variable | Value |
+| Property | Value |
 |---|---|
-| `CMS_PUBLIC_BASE_URL` | The URL users open the CMS at, e.g. `https://cms.example.org`. The sign-in (SAML) addresses are built from it. The CMS does not start without it. |
+| `mintjams.cms.seed.path` | The seed: the Webtop, the bundled packages and the configuration files placed on the first start. The ZIP ships `../seed`, its own `seed/`. Without it the CMS starts without the Webtop. |
+| `org.mintjams.cms.publicBaseUrl` | The URL users open the CMS at, e.g. `https://cms.example.org`. The sign-in (SAML) addresses are built from it. The ZIP ships `http://localhost:8080`. |
 
 ## Where the data lives
 
-| Variable | Default | What it holds | Back up |
+| Property | ZIP's value | What it holds | Back up |
 |---|---|---|---|
-| `CMS_DATA_DIR` | `<installation>/data` | The parent of the three below, unless they are set themselves. | |
-| `CMS_REPOSITORY_PATH` | `${CMS_DATA_DIR}/repository` | The content, the configuration files (`etc/`) and the keystores. | Yes |
-| `MINTJAMS_CMS_SECRET_KEY_PATH` | `${CMS_DATA_DIR}/secrets/secret.key` | The key of every `ENC[...]` value and of `etc/secrets.yml`. Created on the first start when the file does not exist. **Losing it makes those values unreadable.** | Yes, on its own schedule |
-| `CMS_NODE_LOCAL_PATH` | `${CMS_DATA_DIR}/local` | This node's search indexes and temporary files. Rebuilt from the repository when empty. Never shared between nodes. | No |
+| `org.mintjams.jcr.repository.rootdir` | `../data/repository` | The content, the configuration files (`etc/`) and the keystores. | Yes |
+| `mintjams.cms.secret-key.path` | `../data/secrets/secret.key` | The key of every `ENC[...]` value and of `etc/secrets.yml`. Created on the first start when the file does not exist. Without the line: `<rootdir>/etc/secret.key`. **Losing it makes those values unreadable.** | Yes, on its own schedule |
+| `org.mintjams.jcr.repository.localdir` | `../data/local` | This node's search indexes and temporary files. Rebuilt from the repository when empty. Never shared between nodes. | No |
 
-Keep the data outside the installation directory, so that a new version can
-be unpacked beside the old one and use the same data: set `CMS_DATA_DIR`, or
-set all three paths.
+The ZIP's values put the data under the installation folder. Change them to
+absolute paths outside it, so that a new version can use the same data:
 
-```bash
-CMS_DATA_DIR=/var/lib/mintjams-cms
+```properties
+org.mintjams.jcr.repository.rootdir=/var/lib/mintjams-cms/repository
+org.mintjams.jcr.repository.localdir=/var/lib/mintjams-cms/local
+mintjams.cms.secret-key.path=/var/lib/mintjams-cms/secrets/secret.key
 ```
 
 Set the key's path before the first start, and keep it there. A start that
@@ -48,103 +76,126 @@ old one can no longer be read.
 
 ## First start
 
-These are read only when the repository is created, on the first start.
+On the first start the CMS places the configuration files of the seed
+(`<seed>/config`) into the repository: the standalone or the clustered ones,
+as `org.mintjams.jcr.cluster.enabled` says, and the common ones. A file that
+already exists is never replaced. Since you choose where the repository is,
+you can place files there before the first start — `etc/secrets.yml` with the
+secrets the configuration refers to, or a `jcr.yml` of your own under
+`etc/workspace-template/etc/jcr/` — and they are used from the first start
+on. The server encrypts `etc/secrets.yml` as soon as it runs.
 
-| Variable | Value |
-|---|---|
-| `CMS_INITIAL_ADMIN_PASSWORD` | The password of the built-in `admin` user. Unset: a random password is written to `${CMS_REPOSITORY_PATH}/INITIAL_PASSWORD.txt` (mode `0600`). |
-| `CMS_SP_KEYSTORE_PASSWORD` | The password of the sign-in service's keystore (`etc/sp-keystore.p12`). Unset: a random one is written to `${CMS_REPOSITORY_PATH}/SP_KEYSTORE_PASSWORD.txt`. Kept encrypted in `etc/saml2.yml` either way. |
-| `CMS_IDP_KEYSTORE_PASSWORD` | The password of the identity provider's keystore (`etc/idp-keystore.p12`). Unset: a random one is written to `${CMS_REPOSITORY_PATH}/IDP_KEYSTORE_PASSWORD.txt`. Kept encrypted in `etc/idp.yml` either way. |
-
-The three `*.txt` files hold passwords in plain text. Read them, then delete
-them.
+The repository is created with random passwords for the built-in `admin`
+user and for the two keystores, written to `<rootdir>/INITIAL_PASSWORD.txt`,
+`SP_KEYSTORE_PASSWORD.txt` and `IDP_KEYSTORE_PASSWORD.txt` (mode `0600`). The
+keystore passwords are kept encrypted in `etc/saml2.yml` and `etc/idp.yml`.
+The three files hold passwords in plain text. Read them, then delete them.
 
 ## Reverse proxy
 
-| Variable | Value |
+| Property | Value |
 |---|---|
-| `CMS_TRUSTED_PROXIES` | The proxies whose forwarding headers (`X-Forwarded-*`, `Forwarded`) count: addresses and CIDR ranges separated by commas, e.g. `127.0.0.1`. Unset: the loopback and private networks (`127.0.0.0/8, ::1, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, fc00::/7`). Set but empty: no one. |
+| `org.mintjams.http.proxy.trusted` | The proxies whose forwarding headers (`X-Forwarded-*`, `Forwarded`) count: addresses and CIDR ranges separated by commas, e.g. `127.0.0.1`. Unset: the loopback and private networks (`127.0.0.0/8, ::1, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, fc00::/7`). Set but empty: no one. |
 
 See *Behind a reverse proxy* in the [README](../README.md#behind-a-reverse-proxy).
 
 ## Java and memory
 
-| Variable | Value |
-|---|---|
-| `JAVA_HOME` | The Java runtime (Java 25 or later). Unset: `java` on the `PATH`. |
-| `CMS_JAVA_OPTS` | Extra JVM flags, e.g. `"-Xmx4g"`. They come last, so they win over the defaults. |
-| `CMS_LOCAL_SERVICES_MEMORY` | What the local services of this node may use together: bytes, or with a suffix (`1536m`, `2g`). Unset: worked out from the memory the JVM leaves (below). |
+`bin/cms-start.sh` runs `java` from `JAVA_HOME` when it is set, otherwise
+the one on the `PATH` (Java 25 or later). Its arguments are JVM options,
+added after its defaults (`-XX:+UseG1GC -XX:MaxRAMPercentage=50.0
+--enable-native-access=ALL-UNNAMED`), so they win:
 
-Do not set `JAVA_TOOL_OPTIONS`: `bin/cms-start.sh` builds it from the paths
-above and `CMS_JAVA_OPTS`, and setting it replaces all of that. Never put a
-secret into `CMS_JAVA_OPTS`; the JVM prints its flags at every start.
+```sh
+bin/cms-start.sh -Xmx4g -Duser.timezone=Asia/Tokyo
+```
+
+A systemd service states the same options on its `java` command line (see
+the ZIP's `README.md`, *systemd*).
 
 **Memory.** The heap may grow to half of the machine's memory. The other
 half is for what the JVM uses beside the heap, the file cache, local
 services, and anything else the machine runs. To divide it otherwise, give
-the heap in `CMS_JAVA_OPTS`: `-XX:MaxRAMPercentage=30.0`, or a fixed size
-such as `-Xmx3g`.
+the heap as a JVM option: `-XX:MaxRAMPercentage=30.0`, or a fixed size such
+as `-Xmx3g`.
 
 A package's local service (see [local-services.md](local-services.md)) runs
 beside the JVM. It may use the machine's memory less the maximum heap and a
-quarter of it again (at least 384 MB). The Dashboard of the `system`
-workspace shows the figures of each node on the *Document editor* card.
+quarter of it again (at least 384 MB), unless this says otherwise:
+
+| Property | Value |
+|---|---|
+| `org.mintjams.cms.localServices.memory` | What the local services of this node may use together: bytes, or with a suffix (`1536m`, `2g`). |
+
+The Dashboard of the `system` workspace shows the figures of each node on
+the *Document editor* card.
 
 ### Repository settings
-
-These are JVM system properties, given in `CMS_JAVA_OPTS`:
 
 | Property | Value |
 |---|---|
 | `org.mintjams.jcr.workspace.maxSessions` | The repository sessions a workspace keeps open at once (each holds one database connection). Default `128`; a smaller value counts as `32`. |
 | `org.mintjams.jcr.workspace.cacheSizeMB` | The database page cache of a workspace, in MB. Default: 15% of the maximum heap, between 16 and 256. |
 
-```bash
-CMS_JAVA_OPTS="-Dorg.mintjams.jcr.workspace.maxSessions=32 -Dorg.mintjams.jcr.workspace.cacheSizeMB=64"
-```
-
 ## Cluster
 
-| Variable | Value |
+| Property | Value |
 |---|---|
-| `CMS_CLUSTER_ENABLED` | `true` or `false` (default). `true` places the clustered configuration files on the first start and turns clustering on. |
-| `CMS_CLUSTER_NODE_ID` | This node's identifier. Unique per node. |
-| `CMS_CLUSTER_PORT` | The port the node accepts the other nodes on. Default `9080`. Keep it off the public network. |
-| `CMS_CLUSTER_BIND_ADDRESS` | The interface that port listens on (the management network's). |
-| `CMS_CLUSTER_ADVERTISE_ADDRESS` | Where the other nodes reach this one, `host` or `host:port`. Needed when the machine has more than one site-local address. |
-| `CMS_CLUSTER_SECRET_KEY_PATH` | The key that signs the traffic between the nodes. Default `${CMS_REPOSITORY_PATH}/etc/cluster-secret.key`, created on the first start. |
-| `CMS_DB_HOST` | The shared PostgreSQL server. Required with `CMS_CLUSTER_ENABLED=true`. |
-| `CMS_DB_PORT` | Its port. Default `5432`. |
-| `CMS_DB_USER` | The database user. Required with `CMS_CLUSTER_ENABLED=true`. |
-| `CMS_DB_PASSWORD`, `CMS_DB_PASSWORD_FILE` | The password, or a file holding it. Not needed when the password is written into the configuration file as `ENC[...]`. |
+| `org.mintjams.jcr.cluster.enabled` | `true` or `false` (default). `true` places the clustered configuration files on the first start and turns clustering on. |
+| `org.apache.felix.http.session.store.require` | `true` with clustering: the HTTP sessions are kept in the cluster's shared table, and the HTTP service waits for it. The CMS does not start with clustering on and this not `true`. |
+| `org.mintjams.jcr.cluster.nodeId` | This node's identifier. Unique per node. Unset: the host name. |
+| `org.mintjams.jcr.cluster.port` | The port the node accepts the other nodes on. Default `9080`. Give each node on the same host its own. Keep it off the public network. |
+| `org.mintjams.jcr.cluster.bindAddress` | The interface that port listens on (the management network's). |
+| `org.mintjams.jcr.cluster.advertiseAddress` | Where the other nodes reach this one, `host` or `host:port`. Needed when the machine has more than one site-local address. A loopback address (`127.0.0.1`) works only for nodes on the same host; the log warns about it. |
+| `org.mintjams.jcr.cluster.secretKeyPath` | The key that signs the traffic between the nodes. Default `<rootdir>/etc/cluster-secret.key`, created on the first start. |
+| `org.mintjams.db.host` | The shared PostgreSQL server, named by the clustered `jcr.yml` and `bpm.yml`. |
+| `org.mintjams.db.port` | Its port. Default `5432`. |
+| `org.mintjams.db.user` | The database user. |
 
-Every node mounts the same repository directory and uses the same key file;
-`CMS_NODE_LOCAL_PATH` is each node's own. See [clustering.md](clustering.md).
+The password of the database is `DB_PASSWORD` of `<rootdir>/etc/secrets.yml`.
+Write it there in the clear before the first start; the server encrypts it:
+
+```yaml
+# <rootdir>/etc/secrets.yml
+DB_PASSWORD: "the password"
+```
+
+To keep the server and the user in `etc/secrets.yml` as well, place your own
+`etc/workspace-template/etc/jcr/jcr.yml` and `etc/bpm/bpm.yml` (and those of
+`workspaces/system/etc/`) before the first start, copied from
+`seed/config/cluster/`, with `${secrets.DB_HOST}` and the like in place of the
+properties.
+
+The CMS does not start a workspace whose `jcr.yml` names no
+`datasource.jdbcURL` while clustering is on: every node would use its own
+embedded database.
+
+Every node uses the same repository directory and the same key file;
+`org.mintjams.jcr.repository.localdir` is each node's own. See
+[clustering.md](clustering.md).
 
 ## Recovery
 
-| Variable | Value |
+| Property | Value |
 |---|---|
-| `CMS_IDP_ALLOW_PASSWORD` | `true` turns password sign-in back on for this run, when it was turned off and no one can sign in otherwise. Remove it once the problem is fixed. See [sign-in-methods.md](sign-in-methods.md). |
+| `org.mintjams.idp.allowPassword` | `true` turns password sign-in back on for this run, when it was turned off and no one can sign in otherwise. Remove it once the problem is fixed. See [sign-in-methods.md](sign-in-methods.md). |
 
 ## Values in configuration files
 
-A configuration file under `etc/` can take a value from the environment
-instead of carrying it:
+A configuration file under `etc/` can take a value from elsewhere instead of
+carrying it:
 
 | Written as | Value |
 |---|---|
-| `${env.NAME}` | The variable `NAME`. |
-| `${env.NAME:-default}` | The variable `NAME`, or `default` when it is unset or empty. |
-| `${env.NAME}` with `NAME_FILE` set | The contents of the file `NAME_FILE` names (one trailing line break removed). It wins over `NAME`. |
 | `${secrets.KEY}` | The value `KEY` of `etc/secrets.yml`, which the server keeps encrypted. See [secrets.md](secrets.md). |
+| `${name}`, `${name:-default}` | The property `name` of `config.properties` (in `jcr.yml` and `bpm.yml`), or `default` when it is unset or empty. |
 | `ENC[v1:...]` | A value encrypted with this installation's key (`bin/cms-encrypt`). |
 
 ## Port and logs
 
-The CMS listens on port `8080` (HTTP). Terminate TLS at a reverse proxy and
-forward to this port. Logs are written under `felix/log/`. `bin/cms-start.sh`
-runs the CMS in the background, prints its Java process ID and sends the
-console output to `felix/log/console.log`; with `--foreground` as the first
-argument it stays in the foreground and writes to the terminal. A systemd
-service runs Java directly instead; see the ZIP's `README.md`, *systemd*.
+The CMS listens on port `8080` (HTTP; `org.osgi.service.http.port`).
+Terminate TLS at a reverse proxy and forward to this port. Logs are written
+under `felix/log/`. `bin/cms-start.sh` runs the CMS in the background, prints
+its Java process ID and sends the console output to `felix/log/console.log`;
+with `--foreground` as the first argument it stays in the foreground and
+writes to the terminal.

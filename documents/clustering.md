@@ -429,9 +429,9 @@ by the other containers).
 
 ```yaml
 datasource:
-  jdbcURL: jdbc:postgresql://${env.CMS_DB_HOST}:${env.CMS_DB_PORT:-5432}/jcr_${workspace.name}
-  username: ${env.CMS_DB_USER}
-  password: ${env.CMS_DB_PASSWORD}
+  jdbcURL: jdbc:postgresql://${org.mintjams.db.host}:${org.mintjams.db.port:-5432}/jcr_${workspace.name}
+  username: ${org.mintjams.db.user}
+  password: ${secrets.DB_PASSWORD}
   driverClassName: org.postgresql.Driver
 
 blobstore:
@@ -453,9 +453,17 @@ this file for the whole cluster, so anything that differs between
 deployments or between nodes is named in the file and supplied from
 outside:
 
-- `${env.NAME}` reads the environment variable `NAME`, and
-  `${env.NAME:-default}` falls back to a default when it is unset or
-  empty — the `:-` of a shell, spelled the same way.
+- `${NAME}` reads the property `NAME`: a line of `conf/config.properties`
+  in the ZIP distribution, or a `-D` option. The container image passes
+  its variables on as these properties (`CMS_DB_HOST` becomes
+  `org.mintjams.db.host`, and so on; see
+  [configuration-docker.md](configuration-docker.md#cluster)).
+  `${NAME:-default}` falls back to a default when it is unset or empty —
+  the `:-` of a shell, spelled the same way.
+- `${secrets.KEY}` reads the key `KEY` of `etc/secrets.yml` (see
+  *Secrets* below).
+- `${env.NAME}` reads the environment variable `NAME`, with
+  `${env.NAME:-default}` as above.
 - When the environment variable `NAME_FILE` is set, the value is read
   from the file it names instead, with one trailing line terminator
   removed. This is how a Docker secret or a mounted Kubernetes Secret
@@ -469,16 +477,19 @@ field:
 
 | Form | Where the secret lives |
 |---|---|
-| `password: ${secrets.DB_PASSWORD}` | `<repository>/etc/secrets.yml`, which the server keeps encrypted (see [secrets.md](secrets.md)) |
-| `password: ${env.CMS_DB_PASSWORD}` | the environment of the process |
-| `password: ${env.CMS_DB_PASSWORD}` with `CMS_DB_PASSWORD_FILE=/run/secrets/…` | a file, e.g. a Docker secret |
+| `password: ${secrets.DB_PASSWORD}` | `<repository>/etc/secrets.yml`, which the server keeps encrypted (see [secrets.md](secrets.md)). The placed files use this form. |
+| `password: ${env.DB_PASSWORD}` | the environment of the process |
+| `password: ${env.DB_PASSWORD}` with `DB_PASSWORD_FILE=/run/secrets/…` | a file, e.g. a Docker secret |
 | `password: ENC[v1:…]` | this file, encrypted with the installation's secret key |
 
 `${secrets.KEY}` is the simplest: write the password in the clear into
 `etc/secrets.yml` (shared by every node like the rest of `etc/`) and the
 first node that starts encrypts it in place within seconds. The value is
 readable before that too, so this works for a password that `jcr.yml` needs
-at the very first start.
+at the very first start: write the file into the repository directory before
+that start (with the container image, into the host directory or the NFS
+export mounted at `/data/repository`; see
+[configuration-docker.md](configuration-docker.md#before-the-first-start)).
 
 `ENC[...]` values written into a configuration file directly are produced by
 the `cms-encrypt` tool of the container image, which reads the value from
@@ -518,13 +529,13 @@ Notes:
 ### `<workspace>/etc/bpm/bpm.yml` (per workspace)
 
 ```yaml
-jdbcURL: jdbc:postgresql://${env.CMS_DB_HOST}:${env.CMS_DB_PORT:-5432}/bpm_${workspace.name}
-username: ${env.CMS_DB_USER}
-password: ${env.CMS_DB_PASSWORD}
+jdbcURL: jdbc:postgresql://${org.mintjams.db.host}:${org.mintjams.db.port:-5432}/bpm_${workspace.name}
+username: ${org.mintjams.db.user}
+password: ${secrets.DB_PASSWORD}
 driverClassName: org.postgresql.Driver
 ```
 
-The same variables, `NAME_FILE` files and `ENC[...]` values as in
+The same variables, secrets, `NAME_FILE` files and `ENC[...]` values as in
 `jcr.yml` apply here.
 
 The BPM engine handles distributed job execution and locking by itself once all
@@ -1006,7 +1017,7 @@ its own — which must never happen for the second and later nodes.
 
 | File | Why it must be identical |
 |------|--------------------------|
-| `etc/secret.key` | Encryption key for stored secrets: every `ENC[v1:…]` value — `etc/secrets.yml`, the keystore passwords in `idp.yml` / `saml2.yml`, mail account passwords and linked-account tokens in content. A node with a different key cannot decrypt shared configuration and data. The container image and the ZIP keep it outside `etc/` (`/data/secrets/secret.key`, `${CMS_DATA_DIR}/secrets/secret.key`); see [secrets.md](secrets.md), *The key*. |
+| `etc/secret.key` | Encryption key for stored secrets: every `ENC[v1:…]` value — `etc/secrets.yml`, the keystore passwords in `idp.yml` / `saml2.yml`, mail account passwords and linked-account tokens in content. A node with a different key cannot decrypt shared configuration and data. The container image keeps it outside `etc/` (`/data/secrets/secret.key`), and so does the ZIP's `config.properties` as shipped (`mintjams.cms.secret-key.path`); see [secrets.md](secrets.md), *The key*. |
 | `etc/boot.id` | Despite the name, a persistent repository identifier, not a per-boot or per-node one: it salts the PBKDF2 key derivation of the script-facing `Mask` and Crypto APIs, i.e. of every masked property stored in content (`setProperty(name, value, mask)`). A node with a different `boot.id` cannot unmask values masked by the others. |
 | `etc/idp-keystore.p12` | Signing certificate of the built-in IdP. Service providers validate assertion signatures against the certificate published in the IdP metadata; assertions signed by a different per-node certificate fail validation. |
 | `etc/sp-keystore.p12` | SP signing/encryption keys. The IdP holds the SP metadata; a node with different keys cannot sign AuthnRequests or decrypt assertions. |
@@ -1019,7 +1030,8 @@ layout), `etc/` is shared automatically and nothing needs to be done.
 With node-local repository directories, start the first node once, let
 it generate these files, and copy `repository/etc` to the other nodes
 **before** their first start (and the key file too, when
-`MINTJAMS_CMS_SECRET_KEY_PATH` keeps it elsewhere).
+`mintjams.cms.secret-key.path` — `MINTJAMS_CMS_SECRET_KEY_PATH` in the
+container image — keeps it elsewhere).
 
 **Backups:** the two key files end in `.key` so that a backup of the
 repository can leave them out with one pattern, `etc/*.key`. Do that, and
@@ -1192,9 +1204,11 @@ the `Logout API:` line.
    (the default, `repository-local` under the working directory, is right as long as
    the working directory is not shared). With the shared configuration
    these are written once, and
-   the per-deployment values come from the environment
-   (`${env.CMS_DB_HOST}` and friends). To keep the database password out
-   of the environment as well, refer to it as `${secrets.DB_PASSWORD}`
+   the per-deployment values come from outside, as the properties
+   `${org.mintjams.db.host}` and friends: lines of
+   `conf/config.properties` in the ZIP distribution, `CMS_DB_HOST` and
+   friends in the container image. To keep the database password out of
+   both, refer to it as `${secrets.DB_PASSWORD}`
    and write it into `etc/secrets.yml` in the clear: the first node
    reads it as it is and encrypts it in place (see *Secrets* above).
 5. Ensure all nodes share the identity files (see above); on first boot,
@@ -1202,15 +1216,20 @@ the `Logout API:` line.
    at a time, each after the log of the one before shows that it is up
    (see *Starting and restarting nodes*).
 6. Enable `cluster.enabled` and give each node a unique `nodeId`
-   (e.g. via `CMS_CLUSTER_NODE_ID`); keep node clocks NTP-synchronized.
-   With the container image, `CMS_CLUSTER_ENABLED=true` does the former
-   and also places the clustered configuration files on first start.
+   (`org.mintjams.jcr.cluster.enabled=true` and
+   `org.mintjams.jcr.cluster.nodeId` in `conf/config.properties`;
+   `CMS_CLUSTER_ENABLED=true` and `CMS_CLUSTER_NODE_ID` in the container
+   image); keep node clocks NTP-synchronized. Turning clustering on also
+   places the clustered configuration files on first start.
 7. Let the nodes reach each other on the cluster port (default `9080`;
    one port per node on a shared host) over the management network, and
    keep it closed to everything else: bind it to the management
-   interface (`CMS_CLUSTER_BIND_ADDRESS`), leave it out of `ports:` and of
-   public Services, and where there is no management network firewall it
-   to the cluster's nodes. Set `CMS_CLUSTER_ADVERTISE_ADDRESS` when a node
+   interface (`org.mintjams.jcr.cluster.bindAddress`;
+   `CMS_CLUSTER_BIND_ADDRESS` in the container image), leave it out of
+   `ports:` and of public Services, and where there is no management
+   network firewall it to the cluster's nodes. Set
+   `org.mintjams.jcr.cluster.advertiseAddress`
+   (`CMS_CLUSTER_ADVERTISE_ADDRESS`) when a node
    has more than one site-local address; without a bind address the port is
    then opened on the advertised address, not on every interface. A node
    that cannot determine or open its own address does not start (the error
@@ -1222,7 +1241,8 @@ the `Logout API:` line.
 8. Outside the container image, set
    `org.apache.felix.http.session.store.require=true` in
    `conf/config.properties` of every clustered node, so that Jetty starts
-   with the cluster's session store.
+   with the cluster's session store. A node with clustering on and this
+   not `true` refuses to start.
 9. Put the nodes behind a load balancer; sticky sessions are optional
    (see *Sticky sessions*). Verify membership in `jcr_cluster_nodes`,
    consumption progress in `jcr_journal_offsets`, and the connections on

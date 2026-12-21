@@ -36,6 +36,8 @@ services:
       # Optional: set the initial admin password explicitly instead of having
       # one generated. When unset, a random password is generated on first boot
       # and written to /data/repository/INITIAL_PASSWORD.txt (mode 0600).
+      # CMS_INITIAL_ADMIN_PASSWORD_FILE names a file holding it instead (a
+      # Docker secret), and so do the *_FILE forms of the two below.
       # CMS_INITIAL_ADMIN_PASSWORD: "change-me-on-first-login"
       # Optional: pin the SP / IdP keystore passwords. When unset, random
       # passwords are generated on first boot and written to
@@ -54,8 +56,8 @@ services:
       #
       # Clustered deployment (CMS_CLUSTER_ENABLED=true) additionally needs the
       # shared database, which the placed jcr.yml / bpm.yml name as variables.
-      # cms-repository and cms-secrets are then shared storage mounted by every
-      # node, while cms-local stays node-local:
+      # The repository and the secret key are then shared storage mounted by
+      # every node (see volumes: below), while cms-local stays node-local:
       # CMS_CLUSTER_ENABLED: "true"
       # CMS_CLUSTER_NODE_ID: node-1
       # The nodes also connect to each other directly on the cluster port
@@ -64,18 +66,29 @@ services:
       # CMS_CLUSTER_ADVERTISE_ADDRESS: node-1:9080
       # CMS_DB_HOST: db
       # CMS_DB_USER: jcr
-      # CMS_DB_PASSWORD_FILE: /run/secrets/cms_db_password
-      #
-      # The password can instead be written into jcr.yml / bpm.yml as
-      # ENC[v1:...]; see docker/README.md, "Encrypting a value".
+      # The database password is DB_PASSWORD of etc/secrets.yml, written into
+      # the repository before the first start; see
+      # documents/configuration-docker.md, "Before the first start".
     ports:
       - "8080:8080"
     volumes:
       - cms-repository:/data/repository
       - cms-secrets:/data/secrets
       - cms-local:/data/local
+      # To write files into the repository before the first start
+      # (etc/secrets.yml), mount directories of the host instead, owned by
+      # UID 1000 (chown -R 1000:1000 /srv/cms):
+      # - /srv/cms/repository:/data/repository
+      # - /srv/cms/secrets:/data/secrets
 
 volumes:
   cms-repository:
+  # Or shared storage of a cluster, on NFS:
+  # cms-repository:
+  #   driver: local
+  #   driver_opts:
+  #     type: nfs
+  #     o: addr=nfs.example.org,rw,nfsvers=4.1
+  #     device: ":/export/cms/repository"
   cms-secrets:
   cms-local:

@@ -12,32 +12,31 @@ defaultNodes:
 # This file is read by every node of the cluster — with the repository
 # directory on shared storage there is only one copy of it. Values that differ
 # per deployment or per node are therefore named here and supplied from
-# outside: ${env.NAME} reads the environment variable NAME, and
-# ${env.NAME:-default} falls back to a default when it is unset.
-# See documents/clustering.md.
+# outside: ${NAME} reads the property NAME (a line of conf/config.properties in
+# the ZIP distribution; the container image passes its CMS_* variables on as
+# these properties), and ${NAME:-default} falls back to a default when it is
+# unset. See documents/clustering.md.
 
 # Workspace database. Every node must point at the same database, and each
 # workspace needs its own (the operator creates it; the platform only creates
 # the tables). The PostgreSQL driver bundle has to be installed for
 # driverClassName to load.
 #
-# The password has four interchangeable forms — use whichever the deployment
-# is set up for:
-#   password: ${secrets.DB_PASSWORD}     a key of <repository>/etc/secrets.yml,
-#                                         written there in the clear; the server
-#                                         encrypts it in place (documents/secrets.md)
-#   password: ${env.CMS_DB_PASSWORD}      the environment variable itself
-#   CMS_DB_PASSWORD_FILE=/run/secrets/…   a Docker secret or a mounted
-#                                         Kubernetes Secret, which keeps the
-#                                         value out of `docker inspect`
-#   password: ENC[v1:…]                   encrypted with this installation's
-#                                         secret key, written straight into
-#                                         this file:
-#                                           docker exec -i cms cms-encrypt
+# The server, port and user are the properties org.mintjams.db.host,
+# org.mintjams.db.port (default 5432) and org.mintjams.db.user
+# (CMS_DB_HOST, CMS_DB_PORT and CMS_DB_USER in the container image). The
+# password is DB_PASSWORD of <repository>/etc/secrets.yml, written there in the
+# clear before the first start; the server encrypts it in place
+# (documents/secrets.md).
+#
+# Any value may come from etc/secrets.yml instead, e.g.
+#   jdbcURL: jdbc:postgresql://${secrets.DB_HOST}:${secrets.DB_PORT}/jcr_${workspace.name}
+# or be written here as ENC[v1:…] (bin/cms-encrypt in the ZIP distribution,
+# docker exec -i <container> cms-encrypt with the image).
 datasource:
-    jdbcURL: jdbc:postgresql://${env.CMS_DB_HOST}:${env.CMS_DB_PORT:-5432}/jcr_${workspace.name}
-    username: ${env.CMS_DB_USER}
-    password: ${env.CMS_DB_PASSWORD}
+    jdbcURL: jdbc:postgresql://${org.mintjams.db.host}:${org.mintjams.db.port:-5432}/jcr_${workspace.name}
+    username: ${org.mintjams.db.user}
+    password: ${secrets.DB_PASSWORD}
     driverClassName: org.postgresql.Driver
 
 # Binary (blob) storage. Without a directory, blobs are stored as files under
@@ -52,7 +51,8 @@ search:
         propertyKeys: mi:suggestions
     # The full-text search index is node-local data: every node keeps its own
     # in its node-local directory (workspaces/<workspace>/search under
-    # CMS_NODE_LOCAL_PATH, the image's /data/local volume), never on the
+    # org.mintjams.jcr.repository.localdir, the image's /data/local volume),
+    # never on the
     # shared storage, and a node that starts without one builds it from the
     # repository content. Set indexPath only to put it somewhere else.
     #indexPath: /var/lib/cms/search/${workspace.name}

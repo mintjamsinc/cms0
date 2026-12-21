@@ -45,10 +45,14 @@ import org.mintjams.cms.security.Encryptors;
  *
  * <pre>
  * datasource:
- *     jdbcURL: jdbc:postgresql://${env.CMS_DB_HOST}:${env.CMS_DB_PORT:-5432}/jcr_${workspace.name}
- *     username: ${env.CMS_DB_USER}
- *     password: ${env.CMS_DB_PASSWORD}
+ *     jdbcURL: jdbc:postgresql://${org.mintjams.db.host}:${org.mintjams.db.port:-5432}/jcr_${workspace.name}
+ *     username: ${org.mintjams.db.user}
+ *     password: ${secrets.DB_PASSWORD}
  * </pre>
+ *
+ * <p>A name without a prefix is a framework property (a line of
+ * {@code conf/config.properties}, or {@code -D}), {@code env.NAME} an
+ * environment variable.
  *
  * <p>Secrets have four interchangeable forms, all ending up in the same
  * field: the environment variable itself, a file named by {@code NAME_FILE}
@@ -160,6 +164,37 @@ public final class ConfigValues {
 	}
 
 	/**
+	 * Resolves {@code NAME} or {@code NAME:-default}, a framework property
+	 * (a line of {@code conf/config.properties}) or a system property, with
+	 * the given lookup: the value of {@code NAME}, or the default when
+	 * {@code NAME} is unset or empty and a default is written. Returns
+	 * {@code null} when neither supplies a value, so that the caller can
+	 * report the variable as undefined.
+	 *
+	 * <pre>
+	 * jdbcURL: jdbc:postgresql://${org.mintjams.db.host}:${org.mintjams.db.port:-5432}/jcr_${workspace.name}
+	 * </pre>
+	 */
+	public static String getProperty(String name, Function<String, String> lookup) {
+		String propertyName = name.trim();
+		String defaultValue = null;
+		int separator = propertyName.indexOf(DEFAULT_SEPARATOR);
+		if (separator >= 0) {
+			defaultValue = propertyName.substring(separator + DEFAULT_SEPARATOR.length());
+			propertyName = propertyName.substring(0, separator).trim();
+		}
+		if (propertyName.isEmpty()) {
+			return null;
+		}
+
+		String value = lookup.apply(propertyName);
+		if (value != null && !(value.isEmpty() && defaultValue != null)) {
+			return value;
+		}
+		return defaultValue;
+	}
+
+	/**
 	 * Resolves {@code env.NAME} or {@code env.NAME:-default} in this order:
 	 * <ol>
 	 *   <li>the file named by the environment variable {@code NAME_FILE},
@@ -202,6 +237,23 @@ public final class ConfigValues {
 		throw new IllegalArgumentException("The environment variable " + variableName + " is not set."
 				+ " Set it, or set " + variableName + FILE_SUFFIX + " to a file holding the value,"
 				+ " or write a default as ${" + ENVIRONMENT_PREFIX + variableName + DEFAULT_SEPARATOR + "...}.");
+	}
+
+	/**
+	 * Reads an optional value from the environment: the file named by
+	 * {@code NAME_FILE} (a Docker secret or a mounted Kubernetes Secret), with
+	 * one trailing line terminator removed, or else the variable {@code NAME}.
+	 *
+	 * @param variableName the variable's name, without {@code env.}
+	 * @return the value, or {@code null} when neither is set or the value is empty
+	 * @throws IllegalArgumentException when {@code NAME_FILE} names a file that cannot be read
+	 */
+	public static String findEnvironmentVariable(String variableName) {
+		String path = System.getenv(variableName + FILE_SUFFIX);
+		String value = (path != null && !path.isBlank())
+				? readValueFile(variableName, path.trim())
+				: System.getenv(variableName);
+		return (value == null || value.isEmpty()) ? null : value;
 	}
 
 	/**

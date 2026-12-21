@@ -1,32 +1,10 @@
-# Sourced by the commands in bin/: the paths and settings the Docker image
-# sets in its Dockerfile, here relative to the installation directory.
-#
-# Every variable can be set beforehand (environment, systemd unit) or in
-# ${CMS_HOME}/cms.env, which this file reads first; what is set already wins.
+# Sourced by the commands in bin/: where the installation is and which Java
+# runs it. The settings of the CMS are not here: they are the lines of
+# felix/conf/config.properties, which the server and the tools read.
 
 CMS_HOME="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export CMS_HOME
-
-if [[ -f "${CMS_HOME}/cms.env" ]]; then
-	set -a
-	# shellcheck disable=SC1091
-	. "${CMS_HOME}/cms.env"
-	set +a
-fi
-
-# Data lives under data/ by default. Point CMS_DATA_DIR elsewhere (e.g.
-# /var/lib/mintjams-cms) so that a new version can be unpacked beside the old
-# one and use the same data.
-export CMS_DATA_DIR="${CMS_DATA_DIR:-${CMS_HOME}/data}"
-
 export FELIX_HOME="${CMS_HOME}/felix"
-export CMS_REPOSITORY_PATH="${CMS_REPOSITORY_PATH:-${CMS_DATA_DIR}/repository}"
-export CMS_NODE_LOCAL_PATH="${CMS_NODE_LOCAL_PATH:-${CMS_DATA_DIR}/local}"
-export MINTJAMS_CMS_SECRET_KEY_PATH="${MINTJAMS_CMS_SECRET_KEY_PATH:-${CMS_DATA_DIR}/secrets/secret.key}"
-export MINTJAMS_CMS_SEED_PATH="${MINTJAMS_CMS_SEED_PATH:-${CMS_HOME}/seed}"
-# The image's defaults, without -XX:+UseContainerSupport: outside a container
-# MaxRAMPercentage is a share of the host's memory, not of a container limit.
-export CMS_JVM_DEFAULT_OPTS="${CMS_JVM_DEFAULT_OPTS:--XX:+UseG1GC -XX:MaxRAMPercentage=50.0 --enable-native-access=ALL-UNNAMED}"
 
 # The Java runtime: JAVA_HOME when set, otherwise java on the PATH.
 if [[ -n "${JAVA_HOME:-}" ]]; then
@@ -47,4 +25,18 @@ cms_require_java() {
 		echo "ERROR: Java 25 or later is required ($(command -v java) is ${version:-unknown})." >&2
 		exit 1
 	fi
+}
+
+# The class path of the command-line tools: the CMS API bundle and the YAML
+# library it reads the configuration files with.
+cms_tool_classpath() {
+	local classpath="" jar
+	for jar in "${FELIX_HOME}"/bundle/org.mintjams.cms_*.jar "${FELIX_HOME}"/bundle/snakeyaml-engine-*.jar; do
+		if [[ ! -f "${jar}" ]]; then
+			echo "ERROR: ${jar} not found." >&2
+			exit 1
+		fi
+		classpath="${classpath:+${classpath}:}${jar}"
+	done
+	printf '%s' "${classpath}"
 }

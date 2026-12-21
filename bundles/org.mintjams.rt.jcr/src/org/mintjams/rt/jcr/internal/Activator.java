@@ -34,6 +34,7 @@ import java.util.Map;
 
 import javax.jcr.RepositoryException;
 
+import org.mintjams.cms.config.FrameworkProperties;
 import org.mintjams.cms.config.RepositoryLocation;
 import org.mintjams.jcr.security.EveryonePrincipal;
 import org.mintjams.jcr.security.Group;
@@ -107,6 +108,7 @@ public class Activator implements BundleActivator {
 		// The API bundle reads etc/secret.key and etc/secrets.yml without an
 		// OSGi context; it learns where the repository is from the first
 		// bundle that knows, before the first jcr.yml value is resolved.
+		FrameworkProperties.setSource(bc::getProperty);
 		RepositoryLocation.set(Path.of(Strings.defaultIfEmpty(
 				bc.getProperty(RepositoryLocation.SYSTEM_PROPERTY), "repository")));
 
@@ -147,6 +149,7 @@ public class Activator implements BundleActivator {
 	@Override
 	public void stop(BundleContext bc) throws Exception {
 		close();
+		FrameworkProperties.setSource(null);
 		fActivator = null;
 		fBundleContext = null;
 	}

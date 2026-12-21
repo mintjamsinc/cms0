@@ -9,53 +9,74 @@ and the runtime loads the ones for the running JVM's `os.arch`.
 
 - Linux on x86_64 or arm64 (glibc)
 - A Java 25 or later runtime (JRE is enough), for the machine's architecture
-- bash
+- bash, for the commands in `bin/`
 
 ## Layout
 
 | Path | What |
 |---|---|
-| `bin/cms-start.sh` | starts the CMS in the background and prints its Java process ID (`--foreground` keeps it in the foreground) |
-| `bin/cms-encrypt`, `bin/cms-migrate-db` | the image's `cms-encrypt` / `cms-migrate-db` |
-| `cms.env.example` | settings; copy to `cms.env` (see [Configuration](#configuration)) |
-| `felix/` | the Felix runtime (the image's `/opt/felix`) |
+| `felix/` | the Felix runtime (the image's `/opt/felix`); the server runs in this directory |
+| `felix/conf/config.properties` | **every setting of the CMS** (see [Configuration](#configuration)) |
 | `seed/` | bundled assets and configuration (the image's `/opt/cms/seed`), read-only |
-| `libexec/` | the image's entrypoint and tools, used by `bin/` |
-| `data/` | the default place of the data (`CMS_DATA_DIR`): repository, secret key, node-local data |
+| `bin/cms-start.sh` | runs `java -jar bin/felix.jar` in `felix/`: in the background, printing the Java process ID, or in the foreground with `--foreground` |
+| `bin/cms-encrypt`, `bin/cms-migrate-db` | the image's `cms-encrypt` / `cms-migrate-db` |
+| `data/` | where the data lives as the ZIP ships `config.properties`: repository, secret key, node-local data |
 
 ## Start
 
 ```sh
 unzip mintjams-cms-<version>.zip
 cd mintjams-cms-<version>
-cp cms.env.example cms.env     # set CMS_PUBLIC_BASE_URL
-bin/cms-start.sh               # prints the Java process ID
+vi felix/conf/config.properties   # org.mintjams.cms.publicBaseUrl, where the data lives
+bin/cms-start.sh                  # prints the Java process ID
 ```
 
 It listens on port 8080. Logs are written under `felix/log/`; the console
-output, including a start that fails before Java runs, goes to
-`felix/log/console.log`. To stop the CMS, send the process `TERM`
-(`kill <pid>`) and wait for it to exit.
+output goes to `felix/log/console.log`. To stop the CMS, send the process
+`TERM` (`kill <pid>`) and wait for it to exit.
+
+`bin/cms-start.sh` is a shortcut, not a requirement: it runs `java` from
+`JAVA_HOME` (or the `PATH`) with the default JVM options below, plus the
+arguments you give it (`bin/cms-start.sh -Xmx4g`):
+
+```sh
+cd felix
+java -XX:+UseG1GC -XX:MaxRAMPercentage=50.0 --enable-native-access=ALL-UNNAMED -jar bin/felix.jar
+```
 
 ## Configuration
 
-The settings in `cms.env`, where the data lives and what each variable
-takes are described in
+Every setting is a line of `felix/conf/config.properties`, whether the CMS
+runs standalone or as a cluster node, and whether it is started by
+`bin/cms-start.sh` or by systemd. JVM options (the heap size and the like)
+are arguments of the `java` command. The CMS reads no environment variable.
+
+The file ends with the CMS's section: the seed, the public URL, where the
+data lives, and the cluster settings, commented out. Every property is
+described in
 [`documents/configuration-zip.md`](https://github.com/mintjamsinc/cms0/blob/main/documents/configuration-zip.md).
+
+Keep these lines at the top of the file as they are unless there is a
+reason to change them: `org.apache.felix.proxy.load.balancer.connection.enable`,
+`org.apache.felix.jetty.relativeredirectallowed` and
+`org.eclipse.jetty.UriComplianceMode`.
 
 ## Upgrading
 
-Keep the data outside the installation directory (`CMS_DATA_DIR` in
-`cms.env`), unpack the new version beside the old one, copy `cms.env` over,
-and start the new one. The seed's assets are applied to every workspace on
-start, as in the image.
+Keep the data outside the installation directory (absolute paths in
+`config.properties`). Unpack the new version beside the old one — it gets a
+folder of its own, `mintjams-cms-<version>` — and carry `config.properties`
+over: copy it from the old folder, copy the lines you changed, or keep your
+own file elsewhere and make `felix/conf/config.properties` a symbolic link to
+it. Compare it with the new version's file, which may add settings. Then
+stop the old version and start the new one. The seed's assets are applied to
+every workspace on start, as in the image.
 
 ## systemd
 
-The service runs Java directly. Before it, `ExecStartPre` runs the
-entrypoint with `/bin/true` as its command: it creates the data directories
-and places the seed's configuration files that are missing, as
-`bin/cms-start.sh` does, and exits.
+The service runs the same `java` command in `felix/`. Everything else comes
+from `config.properties`, so the unit is the same for a standalone server
+and a cluster node.
 
 ```ini
 # /etc/systemd/system/mintjams-cms.service
@@ -68,13 +89,8 @@ Wants=network-online.target
 User=cms
 Group=cms
 WorkingDirectory=/opt/mintjams-cms/felix
-EnvironmentFile=/opt/mintjams-cms/cms.env
-Environment=MINTJAMS_CMS_SEED_PATH=/opt/mintjams-cms/seed
-ExecStartPre=/opt/mintjams-cms/libexec/entrypoint.sh /bin/true
 ExecStart=/usr/bin/java \
-    -Dorg.mintjams.jcr.repository.rootdir=${CMS_REPOSITORY_PATH} \
     -XX:+UseG1GC -XX:MaxRAMPercentage=50.0 --enable-native-access=ALL-UNNAMED \
-    $CMS_JAVA_OPTS \
     -jar bin/felix.jar
 SuccessExitStatus=143
 Restart=on-failure
@@ -85,22 +101,10 @@ WantedBy=multi-user.target
 ```
 
 - `/usr/bin/java` stands for the absolute path of a Java 25 or later runtime.
-- systemd reads `cms.env` itself, not through bash: write absolute paths,
-  without `~` or `${...}`, and set `CMS_REPOSITORY_PATH`,
-  `MINTJAMS_CMS_SECRET_KEY_PATH` and `CMS_NODE_LOCAL_PATH` each, since
-  `CMS_DATA_DIR` does not fill them in here. Written so, the file gives the
-  `bin/` commands the same values.
-- `${CMS_REPOSITORY_PATH}` passes the repository path to Java;
-  `$CMS_JAVA_OPTS` adds the JVM options of `cms.env`, split at spaces. The
-  flags between them are the defaults `bin/cms-start.sh` uses.
-- `bin/cms-start.sh` turns two more settings into JVM flags, which the unit
-  has to state itself: with `CMS_CLUSTER_ENABLED=true`, add
-  `-Dorg.mintjams.jcr.cluster.enabled=true
-  -Dorg.apache.felix.http.session.store.require=true`; with
-  `CMS_TRUSTED_PROXIES`, add `-Dorg.mintjams.http.proxy.trusted=` and the
-  list without spaces.
-- Do not set `JAVA_TOOL_OPTIONS`.
+- `/opt/mintjams-cms` stands for the installation directory, or a symbolic
+  link to the current version's folder.
+- Add JVM options (`-Xmx4g`, `-Duser.timezone=Asia/Tokyo`) before `-jar`.
 - The console output goes to the journal (`journalctl -u mintjams-cms`).
 
 The service user needs write access to `felix/` (Felix's cache and logs) and
-to the data directory.
+to the directories of the data.

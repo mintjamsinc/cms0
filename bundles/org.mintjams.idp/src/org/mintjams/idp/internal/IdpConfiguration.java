@@ -40,6 +40,8 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
+import org.mintjams.cms.config.ConfigValues;
+import org.mintjams.cms.config.PublicBaseUrl;
 import org.mintjams.cms.security.PasswordGenerator;
 import org.mintjams.cms.security.saml2.LocalServiceProvider;
 import org.mintjams.jcr.util.ExpressionContext;
@@ -59,12 +61,6 @@ public class IdpConfiguration {
 	public static final String DEFAULT_BASE_URL = "https://localhost:8443";
 	public static final String DEFAULT_CONTEXT_PATH = "/idp";
 
-	/**
-	 * Environment variable consulted when {@code baseUrl} is left blank in
-	 * {@code idp.yml}. Sharing this with the SP side keeps the public host name
-	 * configured in a single place across the product.
-	 */
-	public static final String ENV_PUBLIC_BASE_URL = "CMS_PUBLIC_BASE_URL";
 	public static final String DEFAULT_ROLE_ATTRIBUTE = "Role";
 	public static final String DEFAULT_KEYSTORE_TYPE = "PKCS12";
 	public static final String DEFAULT_KEYSTORE_PASSWORD = "changeit";
@@ -89,8 +85,9 @@ public class IdpConfiguration {
 				// Resolve initial IdP keystore password: env var > -D > random generation.
 				// Avoiding the legacy "changeit" default closes the well-known weak-default hole
 				// when the image is distributed publicly.
-				String operatorIdpKeystorePassword = System.getenv("CMS_IDP_KEYSTORE_PASSWORD");
-				if (operatorIdpKeystorePassword == null || operatorIdpKeystorePassword.isEmpty()) {
+				// CMS_IDP_KEYSTORE_PASSWORD_FILE names a file holding it (a Docker secret).
+				String operatorIdpKeystorePassword = ConfigValues.findEnvironmentVariable("CMS_IDP_KEYSTORE_PASSWORD");
+				if (operatorIdpKeystorePassword == null) {
 					operatorIdpKeystorePassword = System.getProperty("cms.idp.keystore.password");
 				}
 				boolean idpKeystorePasswordGenerated = (operatorIdpKeystorePassword == null || operatorIdpKeystorePassword.isEmpty());
@@ -105,8 +102,8 @@ public class IdpConfiguration {
 							.setDefaultFlowStyle(FlowStyle.BLOCK)
 							.build()).dumpToString(Map.ofEntries(
 							// Blank baseUrl/entityId on first boot so getBaseURL() falls
-							// through to the CMS_PUBLIC_BASE_URL env var. The container
-							// is the only source of truth for the external host name.
+							// through to the org.mintjams.cms.publicBaseUrl property, the
+							// one place the external host name is configured.
 							Map.entry("entityId", ""),
 							Map.entry("baseUrl", ""),
 							Map.entry("contextPath", DEFAULT_CONTEXT_PATH), // Servlet context path (default: /idp)
@@ -188,9 +185,12 @@ public class IdpConfiguration {
 		} catch (Throwable ex) {
 			log.warn("The baseUrl parameter is invalid. Default values will be used instead.");
 		}
-		String fromEnv = System.getenv(ENV_PUBLIC_BASE_URL);
-		if (Strings.isNotEmpty(fromEnv)) {
-			return stripTrailingSlash(fromEnv);
+		// When baseUrl is blank in idp.yml: the public URL of the CMS
+		// (config.properties), shared with the SP side so that the public
+		// host name is configured in one place across the product.
+		String fromProperty = PublicBaseUrl.get();
+		if (Strings.isNotEmpty(fromProperty)) {
+			return fromProperty;
 		}
 		return DEFAULT_BASE_URL;
 	}

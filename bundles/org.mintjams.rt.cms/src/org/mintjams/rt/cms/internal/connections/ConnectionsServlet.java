@@ -77,7 +77,7 @@ import com.google.gson.JsonObject;
  * page, it shows the result and a link back.
  *
  * <p>The redirect URI the administrator registers with the provider is
- * {@code <CMS_PUBLIC_BASE_URL>}{@value #PATH}/callback.
+ * {@code <org.mintjams.cms.publicBaseUrl>}{@value #PATH}/callback.
  */
 @Component(service = Servlet.class, property = {
 		HttpWhiteboardConstants.HTTP_WHITEBOARD_SERVLET_PATTERN + "=" + ConnectionsServlet.PATH + "/*",
@@ -93,7 +93,6 @@ public class ConnectionsServlet extends CmsServlet {
 	public static final String CHANNEL = "webtop-connections";
 
 	private static final String LOGIN_PATH = "/bin/auth.cgi/saml2/login";
-	private static final String ENV_PUBLIC_BASE_URL = "CMS_PUBLIC_BASE_URL";
 
 	private static final String STATE_PREFIX = "cx_";
 	private static final String STATE_TYPE = "connection-state";
@@ -395,9 +394,9 @@ public class ConnectionsServlet extends CmsServlet {
 		return publicBaseUrl(request) + PATH + "/" + CALLBACK;
 	}
 
-	/** {@code CMS_PUBLIC_BASE_URL} when set, else the origin this request was addressed to. */
+	/** {@code org.mintjams.cms.publicBaseUrl} when set, else the origin this request was addressed to. */
 	static String publicBaseUrl(HttpServletRequest request) {
-		String base = System.getenv(ENV_PUBLIC_BASE_URL);
+		String base = org.mintjams.cms.config.PublicBaseUrl.get();
 		if (base == null || base.isBlank()) {
 			String host = request.getHeader("Host");
 			base = request.getScheme() + "://" + ((host != null && !host.isEmpty()) ? host : request.getServerName());

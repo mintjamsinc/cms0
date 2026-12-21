@@ -122,6 +122,11 @@ public class JcrWorkspaceProviderConfiguration {
 		return resolve(getDatasourceString("driverClassName", null), "jcr.yml#datasource.driverClassName");
 	}
 
+	/** Whether {@code jcr.yml} names a database ({@code datasource.jdbcURL}) instead of the embedded one. */
+	public boolean hasDatasourceJdbcUrl() {
+		return getDatasourceString("jdbcURL", null) != null;
+	}
+
 	private String getDatasourceString(String name, String defaultValue) {
 		try {
 			String value = ExpressionContext.create().setVariable("config", fConfig)
@@ -232,12 +237,9 @@ public class JcrWorkspaceProviderConfiguration {
 				return Activator.getDefault().getRepository().getConfiguration().getClusterNodeId();
 			}
 
-			String value = Activator.getDefault().getBundleContext().getProperty(name);
-			if (value != null) {
-				return value;
-			}
-
-			return System.getProperty(name);
+			// A framework property (a line of config.properties) or a system
+			// property, with an optional default: ${org.mintjams.db.port:-5432}.
+			return ConfigValues.getProperty(name, Activator.getDefault().getBundleContext()::getProperty);
 		}
 	}
 

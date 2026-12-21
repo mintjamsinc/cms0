@@ -91,7 +91,7 @@ the ZIP distribution:
 | Distribution | Settings |
 |---|---|
 | Docker image | [`documents/configuration-docker.md`](documents/configuration-docker.md): environment variables, volumes, port |
-| ZIP | [`documents/configuration-zip.md`](documents/configuration-zip.md): `cms.env`, where the data lives, Java |
+| ZIP | [`documents/configuration-zip.md`](documents/configuration-zip.md): `config.properties`, where the data lives, Java |
 
 ### Behind a reverse proxy
 
@@ -275,7 +275,7 @@ boot):
 
 | Key | Default | Purpose |
 |---|---|---|
-| `signIn.password` | `true` | Offer username and password. `false` is honoured only while a code sent by email can be offered; otherwise passwords stay on and the log says so. `CMS_IDP_ALLOW_PASSWORD=true` (or `-Dcms.idp.allowPassword=true`) turns them back on for one run. |
+| `signIn.password` | `true` | Offer username and password. `false` is honoured only while a code sent by email can be offered; otherwise passwords stay on and the log says so. `org.mintjams.idp.allowPassword=true` (`config.properties` or `-D`; `CMS_IDP_ALLOW_PASSWORD=true` in the container image) turns them back on for one run. |
 | `signIn.emailCode` | `true` | Offer a code sent to the user's email address. Needs `etc/mail.yml`. |
 | `webauthn.rpId` | host of `baseUrl` | The WebAuthn relying-party id. Passkeys are bound to it; changing it invalidates every registered passkey. Leave blank unless the IdP is served under a different host than the one users see. |
 | `webauthn.rpName` | `MintJams` | The name authenticators show when a passkey is created. |
@@ -335,6 +335,54 @@ removal of files the image no longer ships. Configuration files in the
 repository volume (`etc/*.yml`, `<workspace>/etc/**/*.yml`) are written only
 when missing and never overwritten; settings introduced by a later release
 use their defaults until you set them.
+
+### ZIP distribution: settings move from cms.env to config.properties
+
+The ZIP distribution no longer reads `cms.env` or any environment variable,
+and no longer has `libexec/`. Every setting is a line of
+`felix/conf/config.properties`, the same for a standalone server and a
+cluster node and for `bin/cms-start.sh` and systemd; JVM options are
+arguments of the `java` command. Move your settings over:
+
+| `cms.env` | `felix/conf/config.properties` |
+|---|---|
+| `CMS_PUBLIC_BASE_URL` | `org.mintjams.cms.publicBaseUrl` |
+| `CMS_DATA_DIR` | the three paths below, each set itself |
+| `CMS_REPOSITORY_PATH` | `org.mintjams.jcr.repository.rootdir` |
+| `MINTJAMS_CMS_SECRET_KEY_PATH` | `mintjams.cms.secret-key.path` |
+| `CMS_NODE_LOCAL_PATH` | `org.mintjams.jcr.repository.localdir` |
+| `CMS_TRUSTED_PROXIES` | `org.mintjams.http.proxy.trusted` |
+| `CMS_LOCAL_SERVICES_MEMORY` | `org.mintjams.cms.localServices.memory` |
+| `CMS_IDP_ALLOW_PASSWORD` | `org.mintjams.idp.allowPassword` (was `-Dcms.idp.allowPassword`) |
+| `CMS_CLUSTER_ENABLED=true` | `org.mintjams.jcr.cluster.enabled=true` and `org.apache.felix.http.session.store.require=true` |
+| `CMS_CLUSTER_NODE_ID`, `_PORT`, `_BIND_ADDRESS`, `_ADVERTISE_ADDRESS`, `_SECRET_KEY_PATH` | `org.mintjams.jcr.cluster.nodeId`, `.port`, `.bindAddress`, `.advertiseAddress`, `.secretKeyPath` |
+| `CMS_DB_HOST`, `CMS_DB_PORT`, `CMS_DB_USER` | `org.mintjams.db.host`, `.port`, `.user`, for a `jcr.yml` / `bpm.yml` placed from now on; one placed before keeps its `${env.CMS_DB_*}`: change it to `${org.mintjams.db.host}` and the like, or to `${secrets.*}` |
+| `CMS_DB_PASSWORD` | `DB_PASSWORD` in `<repository>/etc/secrets.yml` |
+| `CMS_JAVA_OPTS` | arguments of `bin/cms-start.sh`, or of `java` in the systemd unit |
+
+`mintjams.cms.seed.path=../seed` is required, and the new version's
+`config.properties` has it: start from that file. A node with clustering on
+and `org.apache.felix.http.session.store.require` not `true` no longer
+starts. See [`documents/configuration-zip.md`](documents/configuration-zip.md)
+and the systemd unit in the ZIP's `README.md`.
+
+A Felix runtime of your own reads these properties the same way; the
+environment variables `CMS_PUBLIC_BASE_URL` and `MINTJAMS_CMS_SEED_PATH` are
+no longer read there either. The container image is unchanged: its
+variables are passed on as these properties.
+
+### Container image: the database password of a cluster
+
+The clustered `jcr.yml` and `bpm.yml` the image places now name the database
+as properties (`CMS_DB_HOST`, `CMS_DB_PORT` and `CMS_DB_USER` are passed on as
+them) and the password as `${secrets.DB_PASSWORD}`, the same files as the ZIP
+distribution's. Write `DB_PASSWORD` into `etc/secrets.yml` before the first
+start: mount a host directory or an NFS export at `/data/repository` for that
+([configuration-docker.md](documents/configuration-docker.md#before-the-first-start)).
+Files placed by an earlier image are kept as they are, and
+`CMS_DB_PASSWORD` / `CMS_DB_PASSWORD_FILE` keep working for them. The
+container now refuses to start when it cannot write to one of its
+directories.
 
 ### Installations of 0.1.23-beta or earlier
 
@@ -511,7 +559,7 @@ The reference documents live in [`documents/`](documents/).
 | Document | About |
 | --- | --- |
 | [`configuration-docker.md`](documents/configuration-docker.md) | Settings of the Docker image: environment variables, volumes, port |
-| [`configuration-zip.md`](documents/configuration-zip.md) | Settings of the ZIP distribution: `cms.env`, where the data lives, Java |
+| [`configuration-zip.md`](documents/configuration-zip.md) | Settings of the ZIP distribution: `config.properties`, where the data lives, Java |
 | [`workspaces.md`](documents/workspaces.md) | Workspaces: what each one holds, creating, starting, stopping and deleting them, their events |
 | [`clustering.md`](documents/clustering.md) | Running several nodes against a shared repository |
 | [`database-migration.md`](documents/database-migration.md) | Moving the workspace databases from H2 to PostgreSQL (`cms-migrate-db`) |

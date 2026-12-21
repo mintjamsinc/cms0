@@ -46,6 +46,7 @@ import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
 
+import org.mintjams.cms.config.FrameworkProperties;
 import org.mintjams.cms.config.RepositoryLocation;
 import org.snakeyaml.engine.v2.api.Dump;
 import org.snakeyaml.engine.v2.api.DumpSettings;
@@ -58,9 +59,8 @@ import org.snakeyaml.engine.v2.common.FlowStyle;
  * {@code ENC[...]} value is encrypted with. Every node of a cluster uses the
  * same file.
  *
- * <p>The container image keeps it in {@code /data/secrets/secret.key} and the
- * ZIP distribution in {@code <data>/secrets/secret.key}; without a path given,
- * it is {@code <repository>/etc/secret.key}, with the other identity files of
+ * <p>The container image keeps it in {@code /data/secrets/secret.key}; without
+ * a path given, it is {@code <repository>/etc/secret.key}, with the other identity files of
  * the repository. Like every key file it ends in {@code .key}, so that a
  * backup can leave every key out with a single pattern ({@code *.key}) and
  * keep the keys elsewhere, encrypted. See {@link #resolveKeyPath()} for the
@@ -70,8 +70,8 @@ public class FileSecretKeyProvider implements SecretKeyProvider {
 
 	private static final Logger log = System.getLogger(FileSecretKeyProvider.class.getName());
 
+	/** The framework property (a line of {@code config.properties}) naming the key file. */
 	public static final String SYSTEM_PROPERTY = "mintjams.cms.secret-key.path";
-	public static final String ENV_VARIABLE = "MINTJAMS_CMS_SECRET_KEY_PATH";
 
 	/** The file name. */
 	public static final String FILE_NAME = "secret.key";
@@ -115,9 +115,9 @@ public class FileSecretKeyProvider implements SecretKeyProvider {
 	/**
 	 * Resolves the location of the secret key file, in this order:
 	 * <ol>
-	 *   <li>the system property {@code mintjams.cms.secret-key.path};</li>
-	 *   <li>the environment variable {@code MINTJAMS_CMS_SECRET_KEY_PATH};</li>
-	 *   <li>when the path given (1, 2) names a {@code secret.key} that does not
+	 *   <li>the framework property {@code mintjams.cms.secret-key.path}
+	 *       ({@code config.properties}, or a {@code -D} flag);</li>
+	 *   <li>when the path given (1) names a {@code secret.key} that does not
 	 *       exist, {@code secret-key.yml} in the same directory, when it
 	 *       exists (a warning asks for the rename);</li>
 	 *   <li>{@code <repository>/etc/secret.key}, when it exists;</li>
@@ -128,20 +128,17 @@ public class FileSecretKeyProvider implements SecretKeyProvider {
 	 *   <li>otherwise {@code <repository>/etc/secret.key}, which is then
 	 *       created.</li>
 	 * </ol>
-	 * A path given explicitly (1, 2) is used as it is, whatever its name, and
+	 * A path given explicitly (1) is used as it is, whatever its name, and
 	 * is created when missing; it looks nowhere else but for the old name in
-	 * the same directory (3). The fallbacks (3, 5, 6) exist so that an
+	 * the same directory (2). The fallbacks (2, 4, 5) exist so that an
 	 * installation made before the file was renamed or moved keeps reading what
 	 * it encrypted: a new key minted beside an old one would make every
 	 * existing {@code ENC[...]} value unreadable.
 	 */
 	public static Path resolveKeyPath() {
-		String override = System.getProperty(SYSTEM_PROPERTY);
-		if (override == null || override.isBlank()) {
-			override = System.getenv(ENV_VARIABLE);
-		}
-		if (override != null && !override.isBlank()) {
-			Path given = Path.of(override.trim());
+		String override = FrameworkProperties.get(SYSTEM_PROPERTY);
+		if (override != null) {
+			Path given = Path.of(override);
 			if (!Files.exists(given) && given.getFileName() != null &&
 					FILE_NAME.equals(given.getFileName().toString())) {
 				Path renamed = given.resolveSibling(LEGACY_FILE_NAME);

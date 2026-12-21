@@ -63,6 +63,7 @@ import java.util.zip.ZipFile;
 import java.util.zip.ZipInputStream;
 
 import org.mintjams.cms.config.ConfigValues;
+import org.mintjams.cms.config.FrameworkProperties;
 import org.mintjams.cms.config.RepositoryLocation;
 import org.snakeyaml.engine.v2.api.Load;
 import org.snakeyaml.engine.v2.api.LoadSettings;
@@ -106,8 +107,9 @@ public final class DatabaseMigrationTool {
 			"  --repository DIR  the repository directory (default: the",
 			"                    org.mintjams.jcr.repository.rootdir property,",
 			"                    else ./repository)",
-			"  --felix-home DIR  the runtime directory holding bundle/ (default:",
-			"                    $FELIX_HOME, else the current directory)");
+			"  --felix-home DIR  the runtime directory holding bundle/ and",
+			"                    conf/config.properties (default: $FELIX_HOME,",
+			"                    else the current directory)");
 
 	/** Rows of these tables describe the running nodes, not content: never copied. */
 	private static final Set<String> RUNTIME_TABLES = Set.of("jcr_cluster_nodes", "jcr_cluster_locks");
@@ -175,15 +177,24 @@ public final class DatabaseMigrationTool {
 			}
 		}
 
+		if (felixHome == null) {
+			String env = System.getenv("FELIX_HOME");
+			felixHome = Path.of((env == null || env.isBlank()) ? "." : env.trim());
+		}
+		try {
+			// The installation's settings, read as the server reads them:
+			// the repository and key locations and the properties jcr.yml /
+			// bpm.yml refer to. -D flags win.
+			FrameworkProperties.loadConfigProperties(felixHome.resolve("conf/config.properties"));
+		} catch (Throwable ex) {
+			System.err.println("ERROR: Could not read " + felixHome.resolve("conf/config.properties") + ": " + ex);
+			System.exit(1);
+		}
 		if (repositoryPath != null) {
 			// Secrets (etc/secrets.yml) are found through the same location.
 			RepositoryLocation.set(repositoryPath.toAbsolutePath());
 		}
 		repositoryPath = RepositoryLocation.get().toAbsolutePath().normalize();
-		if (felixHome == null) {
-			String env = System.getenv("FELIX_HOME");
-			felixHome = Path.of((env == null || env.isBlank()) ? "." : env.trim());
-		}
 
 		try {
 			DatabaseMigrationTool tool = new DatabaseMigrationTool(repositoryPath, felixHome.toAbsolutePath().normalize(), dryRun);
@@ -371,7 +382,7 @@ public final class DatabaseMigrationTool {
 			case "repository.home":
 				return fRepositoryPath.toString();
 			default:
-				return System.getProperty(name);
+				return ConfigValues.getProperty(name, System::getProperty);
 			}
 		};
 	}
@@ -385,7 +396,7 @@ public final class DatabaseMigrationTool {
 		if (resolved != null && resolved.contains("${")) {
 			throw new MigrationException(source + " uses a variable this tool cannot resolve"
 					+ " (only ${env.*}, ${secrets.*}, ${workspace.name}, ${workspace.home}, ${repository.home}"
-					+ " and system properties are available).");
+					+ " and the properties of conf/config.properties are available).");
 		}
 		return resolved;
 	}

@@ -472,16 +472,14 @@ public class WorkspaceProcessEngineProviderConfiguration {
 				return getWorkspaceName();
 			}
 
-			String value = CmsService.getDefault().getBundleContext().getProperty(name);
-			if (value != null) {
-				return value;
-			}
-
-			if ("osgi.instance.area".equals(name)) {
+			if ("osgi.instance.area".equals(name)
+					&& CmsService.getDefault().getBundleContext().getProperty(name) == null) {
 				return ".";
 			}
 
-			return System.getProperty(name);
+			// A framework property (a line of config.properties) or a system
+			// property, with an optional default: ${org.mintjams.db.port:-5432}.
+			return ConfigValues.getProperty(name, CmsService.getDefault().getBundleContext()::getProperty);
 		}
 	}
 

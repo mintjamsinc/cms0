@@ -42,6 +42,7 @@ import javax.jcr.security.Privilege;
 import jakarta.servlet.Servlet;
 
 import org.mintjams.cms.CmsService;
+import org.mintjams.cms.config.ConfigValues;
 import org.mintjams.cms.mail.MailService;
 import org.mintjams.cms.security.BCrypt;
 import org.mintjams.cms.security.Encryptor;
@@ -491,9 +492,10 @@ public class Activator implements BundleActivator {
 
 	private String resolveConfiguredAdminPassword() {
 		// Env var first — easiest to wire from docker-compose, ECS task defs,
-		// k8s manifests, and CI secret stores.
-		String fromEnv = System.getenv("CMS_INITIAL_ADMIN_PASSWORD");
-		if (fromEnv != null && !fromEnv.isEmpty()) {
+		// k8s manifests, and CI secret stores. CMS_INITIAL_ADMIN_PASSWORD_FILE
+		// names a file holding it (a Docker secret) and wins over the variable.
+		String fromEnv = ConfigValues.findEnvironmentVariable("CMS_INITIAL_ADMIN_PASSWORD");
+		if (fromEnv != null) {
 			return fromEnv;
 		}
 		// -D fallback for operators who prefer JAVA_TOOL_OPTIONS.

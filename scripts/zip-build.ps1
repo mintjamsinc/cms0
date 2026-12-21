@@ -13,7 +13,7 @@
     support").
 
     The ZIP is written the way scripts/zip-build.sh writes it on Linux: its
-    entries carry Unix permissions (bin/ and libexec/ executable), so the ZIP
+    entries carry Unix permissions (bin/ executable), so the ZIP
     built on Windows unpacks on the server ready to run.
 
 .PARAMETER Version
@@ -171,6 +171,10 @@ try {
         Where-Object { $_.Name -eq "DEPENDENCIES" -or $_.Name -eq "NOTICE" -or $_.Name -like "LICENSE*" } |
         Copy-Item -Force -Destination $felix
     Copy-Item -Force "docker/THIRD_PARTY_LICENSES.md" (Join-Path $felix "THIRD_PARTY_LICENSES.md")
+    # The ZIP's settings: every setting of the CMS is a line of config.properties.
+    $configProperties = Join-Path $felix "conf/config.properties"
+    $zipSettings = [System.IO.File]::ReadAllText((Resolve-Path "zip/conf/config.properties.cms").Path, $Utf8)
+    [System.IO.File]::AppendAllText($configProperties, $zipSettings.Replace("`r`n", "`n"), $Utf8)
 
     # --- Seed, with VERSION and MANIFEST generated as the Dockerfile does ---
 
@@ -197,15 +201,10 @@ try {
     }
     Write-LfFile (Join-Path $seed "MANIFEST") $manifest
 
-    # --- Launchers: the image's entrypoint and tools, driven by bin/ ---
+    # --- Launchers: java -jar bin/felix.jar and the tools ---
 
-    $libexec = Join-Path $Root "libexec"
-    New-Item -ItemType Directory -Force $libexec | Out-Null
-    foreach ($script in @("entrypoint.sh", "cms-encrypt.sh", "cms-migrate-db.sh")) {
-        Copy-Item -Force "docker/$script" (Join-Path $libexec $script)
-    }
     Copy-Item -Recurse -Force -Path "zip/bin" -Destination (Join-Path $Root "bin")
-    Copy-Item -Force "zip/README.md", "zip/cms.env.example" -Destination $Root
+    Copy-Item -Force "zip/README.md" -Destination $Root
     Copy-Item -Force "LICENSE" (Join-Path $Root "LICENSE")
 
     Write-LfFile (Join-Path $Root "BUILD-INFO") @(
@@ -215,7 +214,7 @@ try {
     )
 
     # --- Archive ---
-    # Unix modes: directories 0755, bin/ and libexec/ 0755, other files 0644.
+    # Unix modes: directories 0755, bin/ 0755, other files 0644.
 
     if (Test-Path $ZipPath) { Remove-Item -Force $ZipPath }
     if (Test-Path "$ZipPath.sha256") { Remove-Item -Force "$ZipPath.sha256" }
@@ -233,7 +232,7 @@ try {
                 $entry.ExternalAttributes = (0x41ED -shl 16) -bor 0x10   # drwxr-xr-x, MS-DOS directory
             } else {
                 $entry = $zip.CreateEntry($entryName, [System.IO.Compression.CompressionLevel]::Optimal)
-                $mode = if ($entryName -match "^[^/]+/(bin|libexec)/[^/]+$") { 0x81ED } else { 0x81A4 }   # -rwxr-xr-x / -rw-r--r--
+                $mode = if ($entryName -match "^[^/]+/bin/[^/]+$") { 0x81ED } else { 0x81A4 }   # -rwxr-xr-x / -rw-r--r--
                 $entry.ExternalAttributes = $mode -shl 16
                 $entry.LastWriteTime = $item.LastWriteTime
                 $out = $entry.Open()

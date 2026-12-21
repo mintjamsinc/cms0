@@ -24,6 +24,7 @@ package org.mintjams.idp.internal.auth;
 
 import java.util.concurrent.atomic.AtomicReference;
 
+import org.mintjams.cms.config.FrameworkProperties;
 import org.mintjams.cms.security.SignInPolicy;
 import org.mintjams.idp.internal.Activator;
 import org.mintjams.idp.internal.IdpConfiguration;
@@ -37,7 +38,7 @@ import org.slf4j.LoggerFactory;
  *
  * <p>The rules, in order:</p>
  * <ol>
- *   <li>{@code CMS_IDP_ALLOW_PASSWORD=true} (or {@code -Dcms.idp.allowPassword=true})
+ *   <li>{@code org.mintjams.idp.allowPassword=true} (config.properties or {@code -D})
  *       allows passwords for this run whatever the file says: the way back
  *       in for an administrator who disabled passwords and then found that
  *       no one can sign in.</li>
@@ -56,10 +57,11 @@ public class SignInPolicyImpl implements SignInPolicy {
 
 	private static final Logger LOG = LoggerFactory.getLogger(SignInPolicyImpl.class);
 
-	/** Environment variable that re-enables passwords for this run. */
-	public static final String ENV_ALLOW_PASSWORD = "CMS_IDP_ALLOW_PASSWORD";
-	/** System property that re-enables passwords for this run. */
-	public static final String PROPERTY_ALLOW_PASSWORD = "cms.idp.allowPassword";
+	/**
+	 * The framework property (a line of {@code config.properties}, or a
+	 * {@code -D} flag) that re-enables passwords for this run.
+	 */
+	public static final String PROPERTY_ALLOW_PASSWORD = "org.mintjams.idp.allowPassword";
 
 	private final AtomicReference<String> fLastSummary = new AtomicReference<>();
 
@@ -97,11 +99,8 @@ public class SignInPolicyImpl implements SignInPolicy {
 
 	/** Whether the start-up override for passwords is set. */
 	public static boolean isPasswordOverridden() {
-		String value = System.getenv(ENV_ALLOW_PASSWORD);
-		if (value == null || value.isBlank()) {
-			value = System.getProperty(PROPERTY_ALLOW_PASSWORD);
-		}
-		return value != null && "true".equalsIgnoreCase(value.trim());
+		String value = FrameworkProperties.get(PROPERTY_ALLOW_PASSWORD);
+		return value != null && "true".equalsIgnoreCase(value);
 	}
 
 	@Override
@@ -156,7 +155,7 @@ public class SignInPolicyImpl implements SignInPolicy {
 			password = State.AVAILABLE;
 		} else if (isPasswordOverridden()) {
 			password = State.AVAILABLE;
-			note = "signIn.password is false in idp.yml, but " + ENV_ALLOW_PASSWORD + " / -D" + PROPERTY_ALLOW_PASSWORD
+			note = "signIn.password is false in idp.yml, but " + PROPERTY_ALLOW_PASSWORD + "=true"
 					+ " re-enables passwords for this run. Remove it once the sign-in settings are repaired.";
 		} else if (emailCode != State.AVAILABLE) {
 			password = State.AVAILABLE;
@@ -196,7 +195,7 @@ public class SignInPolicyImpl implements SignInPolicy {
 		}
 		if (verified == 0) {
 			LOG.warn("Passwords are disabled, but no administrator has a verified email address."
-					+ " If administrators cannot sign in, start with " + ENV_ALLOW_PASSWORD + "=true, repair the addresses, and restart without it.");
+					+ " If administrators cannot sign in, start with " + PROPERTY_ALLOW_PASSWORD + "=true, repair the addresses, and restart without it.");
 		} else {
 			LOG.info("Passwords are disabled; {} administrator(s) have a verified email address.", verified);
 		}

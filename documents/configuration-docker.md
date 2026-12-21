@@ -21,6 +21,11 @@ These are read only when the repository is created, on the first start.
 | `CMS_SP_KEYSTORE_PASSWORD` | The password of the sign-in service's keystore (`etc/sp-keystore.p12`). Unset: a random one is written to `/data/repository/SP_KEYSTORE_PASSWORD.txt`. Kept encrypted in `etc/saml2.yml` either way. |
 | `CMS_IDP_KEYSTORE_PASSWORD` | The password of the identity provider's keystore (`etc/idp-keystore.p12`). Unset: a random one is written to `/data/repository/IDP_KEYSTORE_PASSWORD.txt`. Kept encrypted in `etc/idp.yml` either way. |
 
+Each of the three may instead be given as a file: `CMS_INITIAL_ADMIN_PASSWORD_FILE`,
+`CMS_SP_KEYSTORE_PASSWORD_FILE` and `CMS_IDP_KEYSTORE_PASSWORD_FILE` name a file
+holding the value (a Docker secret, `/run/secrets/...`), which keeps it out of
+`docker inspect`. The file wins over the variable.
+
 The three `*.txt` files hold passwords in plain text. Read them, then delete
 them.
 
@@ -86,10 +91,23 @@ environment:
 | `CMS_CLUSTER_BIND_ADDRESS` | The interface that port listens on (the management network's). |
 | `CMS_CLUSTER_ADVERTISE_ADDRESS` | Where the other nodes reach this one, `host` or `host:port` (a Compose service name works: `node-1:9080`). Needed when the container has more than one site-local address. |
 | `CMS_CLUSTER_SECRET_KEY_PATH` | The key that signs the traffic between the nodes. Default `/data/repository/etc/cluster-secret.key`, created on the first start. |
-| `CMS_DB_HOST` | The shared PostgreSQL server. Required with `CMS_CLUSTER_ENABLED=true`. |
-| `CMS_DB_PORT` | Its port. Default `5432`. |
-| `CMS_DB_USER` | The database user. Required with `CMS_CLUSTER_ENABLED=true`. |
-| `CMS_DB_PASSWORD`, `CMS_DB_PASSWORD_FILE` | The password, or a file holding it (a Docker secret). Not needed when the password is written into the configuration file as `ENC[...]`. |
+| `CMS_DB_HOST` | The shared PostgreSQL server (the property `org.mintjams.db.host`). Required with `CMS_CLUSTER_ENABLED=true`. |
+| `CMS_DB_PORT` | Its port (`org.mintjams.db.port`). Default `5432`. |
+| `CMS_DB_USER` | The database user (`org.mintjams.db.user`). Required with `CMS_CLUSTER_ENABLED=true`. |
+
+The password is not a variable: it is `DB_PASSWORD` of `etc/secrets.yml`,
+written into the repository before the first start (see
+[Before the first start](#before-the-first-start)):
+
+```yaml
+# /data/repository/etc/secrets.yml
+DB_PASSWORD: "the password"
+```
+
+The clustered `jcr.yml` and `bpm.yml` the image places name the database this
+way. A file placed by an earlier image keeps the `${env.CMS_DB_*}` it was
+written with, and `CMS_DB_PASSWORD` / `CMS_DB_PASSWORD_FILE` keep working for
+it.
 
 See [clustering.md](clustering.md).
 
@@ -106,11 +124,68 @@ instead of carrying it:
 
 | Written as | Value |
 |---|---|
+| `${NAME}` | The property `NAME`. The image passes some of its variables on as properties: `CMS_DB_HOST` is `${org.mintjams.db.host}`, and so on (see [Cluster](#cluster)). |
 | `${env.NAME}` | The variable `NAME`. |
 | `${env.NAME:-default}` | The variable `NAME`, or `default` when it is unset or empty. |
 | `${env.NAME}` with `NAME_FILE` set | The contents of the file `NAME_FILE` names (one trailing line break removed). It wins over `NAME`, so a Docker secret never shows in `docker inspect`. |
 | `${secrets.KEY}` | The value `KEY` of `etc/secrets.yml`, which the server keeps encrypted. See [secrets.md](secrets.md). |
 | `ENC[v1:...]` | A value encrypted with this installation's key (`docker exec -i <container> cms-encrypt`). |
+
+## Before the first start
+
+Some files are best written into the repository before the CMS first starts:
+`etc/secrets.yml` with the passwords the configuration names as
+`${secrets.KEY}` (the database's, a mail server's), or a `jcr.yml` of your
+own. The CMS places its own configuration files only where none exists, and
+encrypts the values of `etc/secrets.yml` in place on start, so both are used
+as written. This is the same as with the ZIP distribution.
+
+For that, mount a directory you can write to at `/data/repository` instead
+of a volume Docker manages:
+
+- **A host directory** (a bind mount):
+
+  ```yaml
+  volumes:
+    - /srv/cms/repository:/data/repository
+    - /srv/cms/secrets:/data/secrets
+    - cms-local:/data/local
+  ```
+
+- **An NFS export**, mounted on the host and bound as above, or as a volume
+  of its own (the shared storage of a cluster):
+
+  ```yaml
+  volumes:
+    cms-repository:
+      driver: local
+      driver_opts:
+        type: nfs
+        o: addr=nfs.example.org,rw,nfsvers=4.1
+        device: ":/export/cms/repository"
+  ```
+
+  The files are then written into the export from any machine that mounts
+  it.
+
+The container runs as UID 1000 (GID 1000), which must be able to write to
+these directories and to the files placed in them: the server rewrites
+`etc/secrets.yml` when it encrypts it.
+
+```sh
+mkdir -p /srv/cms/repository/etc /srv/cms/secrets
+vi /srv/cms/repository/etc/secrets.yml
+chown -R 1000:1000 /srv/cms/repository /srv/cms/secrets
+```
+
+On an NFS export with `root_squash`, a file written as root belongs to
+`nobody`: write the files as UID 1000, or have the export map its users
+to it. The container refuses to start when it cannot write to one of its
+directories, and says which.
+
+Keep `/data/local` on the node's own disk (a volume Docker manages is fine);
+a standalone CMS keeps its workspace databases in the repository directory,
+so put that on NFS only in a cluster, whose databases are in PostgreSQL.
 
 ## Volumes
 
@@ -124,7 +199,8 @@ In a cluster, every node mounts the same `/data/repository` and
 `/data/secrets`; `/data/local` is each node's own.
 
 The paths are fixed by these mounts. Change where the data lives by mounting
-another volume or directory there, not with variables.
+another volume or directory there, not with variables (see
+[Before the first start](#before-the-first-start)).
 
 How to back the volumes up and restore them:
 [`docker/README.md`](../docker/README.md#backup-and-restore).

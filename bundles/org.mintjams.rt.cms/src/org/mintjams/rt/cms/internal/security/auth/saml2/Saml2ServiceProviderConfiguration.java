@@ -46,6 +46,7 @@ import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
+import org.mintjams.cms.config.ConfigValues;
 import org.mintjams.cms.security.PasswordGenerator;
 import org.mintjams.cms.security.saml2.LocalIdentityProvider;
 import org.mintjams.jcr.util.ExpressionContext;
@@ -71,14 +72,6 @@ import org.mintjams.saml2.Saml2SettingsBuilder;
 
 public class Saml2ServiceProviderConfiguration {
 
-	/**
-	 * Environment variable consulted when {@code sp.rootURL} (and indirectly
-	 * {@code sp.entityID}) is left blank in {@code saml2.yml}. This is the
-	 * single source of truth for the public-facing base URL in containerized
-	 * deployments.
-	 */
-	public static final String ENV_PUBLIC_BASE_URL = "CMS_PUBLIC_BASE_URL";
-
 	private Map<String, Object> fConfig = new HashMap<>();
 	private Saml2Settings fSaml2Settings;
 	private SpKeyStoreManager fKeyStoreManager;
@@ -100,8 +93,9 @@ public class Saml2ServiceProviderConfiguration {
 			// Resolve initial SP keystore password: env var > -D > random generation.
 			// Avoiding the legacy "changeit" default closes the well-known weak-default hole
 			// when the image is distributed publicly.
-			String operatorSpKeystorePassword = System.getenv("CMS_SP_KEYSTORE_PASSWORD");
-			if (operatorSpKeystorePassword == null || operatorSpKeystorePassword.isEmpty()) {
+			// CMS_SP_KEYSTORE_PASSWORD_FILE names a file holding it (a Docker secret).
+			String operatorSpKeystorePassword = ConfigValues.findEnvironmentVariable("CMS_SP_KEYSTORE_PASSWORD");
+			if (operatorSpKeystorePassword == null) {
 				operatorSpKeystorePassword = System.getProperty("cms.sp.keystore.password");
 			}
 			boolean spKeystorePasswordGenerated = (operatorSpKeystorePassword == null || operatorSpKeystorePassword.isEmpty());
@@ -370,17 +364,14 @@ public class Saml2ServiceProviderConfiguration {
 
 	/**
 	 * Computes the default SP root URL when {@code sp.rootURL} is blank in
-	 * {@code saml2.yml}. Uses {@code $CMS_PUBLIC_BASE_URL + contextPath} so a
-	 * single environment variable controls the public-facing URL across the
+	 * {@code saml2.yml}. Uses {@code org.mintjams.cms.publicBaseUrl + contextPath}
+	 * so a single property (config.properties) controls the public-facing URL across the
 	 * whole product.
 	 */
 	private String getDefaultRootURL() {
-		String baseUrl = System.getenv(ENV_PUBLIC_BASE_URL);
+		String baseUrl = org.mintjams.cms.config.PublicBaseUrl.get();
 		if (Strings.isEmpty(baseUrl)) {
 			return null;
-		}
-		if (baseUrl.endsWith("/")) {
-			baseUrl = baseUrl.substring(0, baseUrl.length() - 1);
 		}
 		return baseUrl + getContextPath();
 	}
