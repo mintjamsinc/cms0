@@ -20,13 +20,12 @@
 set -euo pipefail
 
 REPOSITORY_DIR="${CMS_REPOSITORY_PATH:-/data/repository}"
-SECRET_KEY_PATH="${MINTJAMS_CMS_SECRET_KEY_PATH:-/data/secrets/secret-key.yml}"
+SECRET_KEY_PATH="${MINTJAMS_CMS_SECRET_KEY_PATH:-/data/secrets/secret.key}"
 SECRETS_DIR="$(dirname "${SECRET_KEY_PATH}")"
 SEED_DIR="${MINTJAMS_CMS_SEED_PATH:-/opt/cms/seed}"
 LOCAL_DIR="${CMS_NODE_LOCAL_PATH:-/data/local}"
-SEARCH_INDEX_DIR="${CMS_SEARCH_INDEX_PATH:-/data/index}"
 
-mkdir -p "${REPOSITORY_DIR}" "${SECRETS_DIR}" "${LOCAL_DIR}" "${SEARCH_INDEX_DIR}"
+mkdir -p "${REPOSITORY_DIR}" "${SECRETS_DIR}" "${LOCAL_DIR}"
 
 if [[ -z "${CMS_PUBLIC_BASE_URL:-}" ]]; then
 	echo "ERROR: CMS_PUBLIC_BASE_URL is not set." >&2
@@ -96,10 +95,14 @@ export JAVA_TOOL_OPTIONS
 
 # The secret key file is created on first start by FileSecretKeyProvider.
 # We pre-create the directory and tighten permissions defensively so it never
-# lives even briefly with a permissive umask.
+# lives even briefly with a permissive umask. An installation made before the
+# key file was renamed has secret-key.yml beside it, which the runtime still
+# reads while there is no secret.key.
 chmod 0700 "${SECRETS_DIR}" || true
-if [[ -f "${SECRET_KEY_PATH}" ]]; then
-	chmod 0600 "${SECRET_KEY_PATH}" || true
-fi
+for key_file in "${SECRET_KEY_PATH}" "${SECRETS_DIR}/secret-key.yml"; do
+	if [[ -f "${key_file}" ]]; then
+		chmod 0600 "${key_file}" || true
+	fi
+done
 
 exec "$@"

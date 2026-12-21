@@ -123,38 +123,39 @@ What this means in practice:
 - To change a secret, overwrite the value in the clear. To remove one, delete
   the line. Encrypted values are never edited by hand.
 - An encrypted value can be decrypted only with this installation's key
-  (`etc/secret.key`). To carry `secrets.yml` to another installation, write
+  (see *The key*). To carry `secrets.yml` to another installation, write
   the values in the clear again and let that server encrypt them.
 
 ## The key
 
 `ENC[v1:...]` values — in `secrets.yml` and anywhere else — are encrypted
-with the key in
+with one key file per installation, created on the first start when it does
+not exist. Where it is depends on the distribution:
 
-```
-<repository>/etc/secret.key
-```
+| Distribution | Key file | Set with |
+|---|---|---|
+| Docker image | `/data/secrets/secret.key`, on its own volume | the `/data/secrets` mount ([configuration-docker.md](configuration-docker.md#volumes)) |
+| ZIP | `${CMS_DATA_DIR}/secrets/secret.key` | `MINTJAMS_CMS_SECRET_KEY_PATH` or `CMS_DATA_DIR` ([configuration-zip.md](configuration-zip.md#where-the-data-lives)) |
 
-which is created on first use. It lives with the other files that every node
-of a cluster must share (see [clustering.md](clustering.md), *Identity
-files*). `MINTJAMS_CMS_SECRET_KEY_PATH` (or the system property
-`mintjams.cms.secret-key.path`) puts it somewhere else; the container image
-does that and keeps it on its own volume, `/data/secrets`.
+Every key file ends in `.key`, so that a backup can leave all of them out
+with one pattern (see *Backups*). A file still named `secret-key.yml` in the
+same folder is read in place of a missing `secret.key`, and the log asks
+for the rename; rename it while the server is stopped.
 
-An installation made before the key moved here keeps working: a key found at
-the old name, `etc/secret-key.yml`, or at the old place,
-`$HOME/.mintjams/cms/secret-key.yml`, is used, and the log asks once for the
-rename or the move. Rename or move the file while the server is stopped; do
-not copy it, so that there is one key. **Never let a server start with a new,
-empty key location while values encrypted with the old key exist**: it would
-mint a fresh key and those values would become unreadable.
+Every node of a cluster uses the same key file (see
+[clustering.md](clustering.md), *Identity files*). **Never let a server
+start with a new, empty key location while values encrypted with the old
+key exist**: it would mint a fresh key and those values would become
+unreadable. Move the file while the server is stopped; do not copy it, so
+that there is one key.
 
 ### Backups
 
 The key is what turns the encrypted values into secrets. Keep it out of the
 repository backup and keep it elsewhere, encrypted:
 
-- Exclude `etc/*.key` from the repository backup — `secret.key` and the
+- Keep the key file out of the repository backup. When it is inside the
+  repository directory, exclude `etc/*.key`: a key placed there and the
   cluster's `cluster-secret.key` end in `.key` for exactly this. Everything
   else in `etc/` (including the encrypted `secrets.yml`, `idp.yml` and
   `saml2.yml`) belongs in the ordinary backup.
@@ -162,8 +163,8 @@ repository backup and keep it elsewhere, encrypted:
   archive, an encryption tool, your organization's secret store), stored
   apart from the repository backup and with tighter access. The key is a few
   dozen bytes and changes only when it is created or rotated.
-- To restore, put the key back into `etc/` **before** the first node starts.
+- To restore, put the key back at its path **before** the first node starts.
   A node that starts without it creates a new key, and the restored
   `ENC[v1:...]` values cannot be read with it. `cluster-secret.key` is
   recoverable (delete it, restart every node, a new one is made);
-  `secret.key` is not.
+  the installation's key is not.

@@ -82,7 +82,7 @@ import org.mintjams.tools.lang.Strings;
  * and dropped when the node is not connected or does not keep up.
  *
  * <p>Every frame is signed with the key derived from
- * {@code cluster-secret-key.yml}; a connection that sends a frame with a
+ * {@code cluster-secret.key}; a connection that sends a frame with a
  * wrong signature, or a time more than 30 seconds off, is dropped, and a
  * connection from an address that is not a live member's is dropped before
  * anything is read. The content is not encrypted: the port belongs on the
@@ -830,7 +830,7 @@ public final class ClusterTransportImpl implements ClusterTransport, Closeable {
 				: address.getHostAddress();
 		if (fWarned.add("rejected:" + ((nodeId != null) ? nodeId : address.getHostAddress()))) {
 			Activator.getDefault().getLogger(getClass()).warn("Dropped the cluster connection from " + who + ": "
-					+ ex.getMessage() + " Check that every node uses the same cluster-secret-key.yml."
+					+ ex.getMessage() + " Check that every node uses the same cluster-secret.key."
 					+ " Until then this node relies on the database polling for that node, and without sticky"
 					+ " routing the sessions and subscription streams of the two nodes are not shared.");
 		}

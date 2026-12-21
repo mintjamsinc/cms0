@@ -28,13 +28,11 @@ services:
     # Optional: the container's memory. The JVM's heap may grow to half of it,
     # and the local services take their share of what is left. Without a
     # limit both are worked out from the machine's memory instead. See
-    # docker/README.md, "JVM options".
+    # documents/configuration-docker.md, "Java and memory".
     # mem_limit: 4g
     environment:
       # External URL — drives SP rootURL, IdP baseUrl, and all derived URLs.
       CMS_PUBLIC_BASE_URL: "http://localhost:8080"
-      # Path to the encryption master key. Keep on a dedicated volume.
-      MINTJAMS_CMS_SECRET_KEY_PATH: "/data/secrets/secret-key.yml"
       # Optional: set the initial admin password explicitly instead of having
       # one generated. When unset, a random password is generated on first boot
       # and written to /data/repository/INITIAL_PASSWORD.txt (mode 0600).

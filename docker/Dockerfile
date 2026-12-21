@@ -11,7 +11,7 @@
 #
 # Three named volumes are expected at runtime:
 #   /data/repository  - JCR repository, etc/*.yml, *.p12 keystores (persistent)
-#   /data/secrets     - secret-key.yml (persistent, restricted permissions)
+#   /data/secrets     - secret.key (persistent, restricted permissions)
 #   /data/local       - this node's own data: search indexes, temporary files
 #                       (node-local, rebuildable)
 #
@@ -124,20 +124,18 @@ RUN set -e; \
 ENV FELIX_HOME=/opt/felix \
     CMS_REPOSITORY_PATH=/data/repository \
     CMS_NODE_LOCAL_PATH=/data/local \
-    CMS_SEARCH_INDEX_PATH=/data/index \
-    MINTJAMS_CMS_SECRET_KEY_PATH=/data/secrets/secret-key.yml \
+    MINTJAMS_CMS_SECRET_KEY_PATH=/data/secrets/secret.key \
     MINTJAMS_CMS_SEED_PATH=/opt/cms/seed \
     CMS_JVM_DEFAULT_OPTS="-XX:+UseG1GC -XX:+UseContainerSupport -XX:MaxRAMPercentage=50.0 --enable-native-access=ALL-UNNAMED"
 
 # All three volumes are empty in the image: entrypoint.sh places the
-# configuration files from the seed, and secret-key.yml is created on first run
+# configuration files from the seed, and secret.key is created on first run
 # by FileSecretKeyProvider. Only the directories need to exist with felix
 # ownership. /data/local holds this node's own data (search indexes, temporary
 # files), which is node-local even in a cluster and must never be put on the
-# shared storage. /data/index is where earlier images kept the search index:
-# a jcr.yml placed by them still names it through CMS_SEARCH_INDEX_PATH.
-RUN mkdir -p /data/repository /data/secrets /data/local /data/index \
- && chown ${FELIX_USER}:${FELIX_USER} /data /data/repository /data/secrets /data/local /data/index
+# shared storage.
+RUN mkdir -p /data/repository /data/secrets /data/local \
+ && chown ${FELIX_USER}:${FELIX_USER} /data /data/repository /data/secrets /data/local
 
 # The seed, read-only at runtime (see docker/README.md, "Bundled assets and
 # configuration"):

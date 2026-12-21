@@ -490,9 +490,9 @@ $ docker exec -i cms cms-encrypt
 ENC[v1:...]
 ```
 
-The key is `etc/secret.key` (the container image keeps it on its own volume
-as `/data/secrets/secret-key.yml`), which every node shares already (see
-*Identity files*), so an encrypted value works on all of them. The tool
+The key is the installation's key file (`/data/secrets/secret.key` in
+the container image; see [secrets.md](secrets.md#the-key)), which every
+node shares already, so an encrypted value works on all of them. The tool
 creates the key file when it does not exist yet. The value of an environment
 variable may itself be an `ENC[...]` one.
 
@@ -513,10 +513,7 @@ Notes:
   node needs; a node that starts without an index builds it from the
   repository content automatically. Set it only to put the index
   somewhere else — never on shared storage, and since this file is shared,
-  only through a per-node value such as `${env.NAME}`. A `jcr.yml` placed
-  by an earlier container image still names
-  `${env.CMS_SEARCH_INDEX_PATH}/…` (`/data/index`); remove the line to move
-  the index under `/data/local`.
+  only through a per-node value such as `${env.NAME}`.
 
 ### `<workspace>/etc/bpm/bpm.yml` (per workspace)
 
@@ -1009,7 +1006,7 @@ its own — which must never happen for the second and later nodes.
 
 | File | Why it must be identical |
 |------|--------------------------|
-| `etc/secret.key` | Encryption key for stored secrets: every `ENC[v1:…]` value — `etc/secrets.yml`, the keystore passwords in `idp.yml` / `saml2.yml`, mail account passwords and linked-account tokens in content. A node with a different key cannot decrypt shared configuration and data. `MINTJAMS_CMS_SECRET_KEY_PATH` moves it (the container image keeps it on its own volume, `/data/secrets/secret-key.yml`). An installation made before the key lived here still finds it at the old name (`etc/secret-key.yml`) or the old place (`$HOME/.mintjams/cms/secret-key.yml`) and asks in the log for the rename or move; see [secrets.md](secrets.md), *The key*. |
+| `etc/secret.key` | Encryption key for stored secrets: every `ENC[v1:…]` value — `etc/secrets.yml`, the keystore passwords in `idp.yml` / `saml2.yml`, mail account passwords and linked-account tokens in content. A node with a different key cannot decrypt shared configuration and data. The container image and the ZIP keep it outside `etc/` (`/data/secrets/secret.key`, `${CMS_DATA_DIR}/secrets/secret.key`); see [secrets.md](secrets.md), *The key*. |
 | `etc/boot.id` | Despite the name, a persistent repository identifier, not a per-boot or per-node one: it salts the PBKDF2 key derivation of the script-facing `Mask` and Crypto APIs, i.e. of every masked property stored in content (`setProperty(name, value, mask)`). A node with a different `boot.id` cannot unmask values masked by the others. |
 | `etc/idp-keystore.p12` | Signing certificate of the built-in IdP. Service providers validate assertion signatures against the certificate published in the IdP metadata; assertions signed by a different per-node certificate fail validation. |
 | `etc/sp-keystore.p12` | SP signing/encryption keys. The IdP holds the SP metadata; a node with different keys cannot sign AuthnRequests or decrypt assertions. |

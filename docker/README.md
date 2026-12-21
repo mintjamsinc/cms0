@@ -17,121 +17,18 @@ container with zero manual SAML configuration on first boot.
 - `seed/` — bundled assets and default configuration shipped in the image
   (see [Bundled assets and configuration](#bundled-assets-and-configuration))
 
-## Required runtime configuration
+## Configuration
 
-| Env var | Purpose |
-|---|---|
-| `CMS_PUBLIC_BASE_URL` | External base URL (e.g. `https://cms.example.org`). The SP `rootURL` and IdP `baseUrl` are derived from it when `saml2.yml` / `idp.yml` leave them blank. **Required.** |
-| `MINTJAMS_CMS_SECRET_KEY_PATH` | Location of the AES master key. Default in this image: `/data/secrets/secret-key.yml`, on its own volume (outside the image the default is `<repository>/etc/secret.key`; see [`documents/secrets.md`](../documents/secrets.md)). |
-| `CMS_INITIAL_ADMIN_PASSWORD` | Optional. Initial password for the auto-created `admin` user. If unset, a random password is generated on first boot and written to `/data/repository/INITIAL_PASSWORD.txt` (mode 0600). Read it via `docker exec`, log in, change the password, then delete the file. |
-| `CMS_SP_KEYSTORE_PASSWORD` | Optional. Password for the auto-generated SP keystore (`etc/sp-keystore.p12`). If unset, a random password is generated on first boot and written to `/data/repository/SP_KEYSTORE_PASSWORD.txt` (mode 0600). Stored AES-encrypted in `etc/saml2.yml` either way. |
-| `CMS_IDP_KEYSTORE_PASSWORD` | Optional. Password for the auto-generated IdP keystore (`etc/idp-keystore.p12`). If unset, a random password is generated on first boot and written to `/data/repository/IDP_KEYSTORE_PASSWORD.txt` (mode 0600). Stored AES-encrypted in `etc/idp.yml` either way. |
-| `CMS_CLUSTER_ENABLED` | Optional, `true` or `false`. Selects the clustered or the standalone configuration files placed on first start, and when set overrides `etc/repository.yml#cluster.enabled`. See [Bundled assets and configuration](#bundled-assets-and-configuration). |
-| `CMS_CLUSTER_NODE_ID` | This node's identifier in the cluster; unique per node. |
-| `CMS_CLUSTER_PORT` | The port on which the node accepts connections from the other cluster nodes. Default `9080`. Keep it off `ports:` and the public network. |
-| `CMS_CLUSTER_BIND_ADDRESS` | Optional. The interface the cluster port listens on (the management network's). |
-| `CMS_CLUSTER_ADVERTISE_ADDRESS` | Optional. Where the other nodes reach this one, `host` or `host:port` (a Compose service name works: `node-1:9080`). Needed when the container has more than one site-local address. |
-| `CMS_CLUSTER_SECRET_KEY_PATH` | Optional. The key that signs the frames between the nodes. Default: `<repository>/etc/cluster-secret.key`, created on first start. |
-| `CMS_TRUSTED_PROXIES` | Optional. The reverse proxies whose forwarding headers (`X-Forwarded-*`, `Forwarded`) count: addresses and CIDR ranges separated by commas, e.g. `10.0.5.12` or `172.18.0.0/16`. Unset: the loopback and private networks. Set but empty: no one, and the headers never count. A request from any other address loses those headers. See *Behind a reverse proxy* in the top-level README. |
-| `CMS_NODE_LOCAL_PATH` | This node's own data: search indexes and the temporary directory. Default in this image: `/data/local`. Node-local — never point it at shared storage. |
+The environment variables, volumes and port of the image, with the values
+they take, are in
+[`documents/configuration-docker.md`](../documents/configuration-docker.md).
 
-## Configuration values from the environment
+## Process 1
 
-A configuration file can name an environment variable instead of carrying a
-value: `${env.NAME}`, or `${env.NAME:-default}` to fall back when it is unset
-or empty. When `NAME_FILE` is set, the value is read from the file it names
-(one trailing line terminator removed) and that wins over `NAME` — which is
-how a Docker secret reaches the configuration without showing up in
-`docker inspect`. A value may also be written as `ENC[v1:…]`, encrypted with
-this installation's secret key; see
-[Encrypting a value](#encrypting-a-value).
-
-This matters most for a cluster, where the whole cluster shares one copy of
-each configuration file. The clustered seed uses it for the database:
-
-| Env var | Purpose |
-|---|---|
-| `CMS_DB_HOST` | Database host for `jcr.yml` / `bpm.yml`. **Required** with `CMS_CLUSTER_ENABLED=true`. |
-| `CMS_DB_PORT` | Database port. Defaults to `5432`. |
-| `CMS_DB_USER` | Database user. **Required** with `CMS_CLUSTER_ENABLED=true`. |
-| `CMS_DB_PASSWORD` / `CMS_DB_PASSWORD_FILE` | Database password, directly or from a file. Not needed when the password is written into the configuration as `ENC[...]`. |
-| `CMS_SEARCH_INDEX_PATH` | Kept for a `jcr.yml` placed by an earlier image, whose `search.indexPath` names it (`/data/index`). New installations do not use it: the search index is node-local data under `CMS_NODE_LOCAL_PATH`. |
-
-These names are the seed's convention, not a fixed list: `${env.ANYTHING}`
-works in any of the fields listed in
-[`documents/clustering.md`](../documents/clustering.md).
-
-## JVM options
-
-The image no longer sets `JAVA_TOOL_OPTIONS` itself — `entrypoint.sh` builds
-it from the repository path, the secret key path, `CMS_JVM_DEFAULT_OPTS` and
-`CMS_JAVA_OPTS`, in that order.
-
-| Env var | Purpose |
-|---|---|
-| `CMS_JAVA_OPTS` | Extra JVM flags, appended last (e.g. `-Xmx4g`). This is the one to set. |
-| `CMS_JVM_DEFAULT_OPTS` | The image's own flags (`-XX:+UseG1GC -XX:+UseContainerSupport -XX:MaxRAMPercentage=50.0 --enable-native-access=ALL-UNNAMED`). Replace them only deliberately. |
-
-Setting `JAVA_TOOL_OPTIONS` in a compose file replaces everything the
-entrypoint assembled, including the repository path, and breaks the
-container. Use `CMS_JAVA_OPTS`. Never put a secret in either: the JVM echoes
-`JAVA_TOOL_OPTIONS` to stderr at every start.
-
-**How the memory is divided.** The JVM's heap may grow to half of the
-container's memory (`MaxRAMPercentage=50.0`) — of the machine's, when the
-container has no limit (`docker run --memory`, `mem_limit` in a compose
-file). It is a ceiling, not a reservation, and it is fixed when the JVM
-starts. The other half is for what the JVM takes beside its heap, for the
-file cache the search index and an embedded database live on, and for local
-services.
-
-To divide it otherwise, set the heap with `CMS_JAVA_OPTS`, which comes last
-and so wins: `-XX:MaxRAMPercentage=60.0`, or a fixed size such as `-Xmx3g`.
-
-**Memory for local services.** A package that runs a local service (see
-`documents/local-services.md`) runs it in this container beside the JVM.
-Nothing has to be set for it: each node works out what its local services
-may take from what the JVM leaves — the container's memory, less the maximum
-heap and a quarter of it again (at least 384 MB) — and a service is given no
-more work than fits that. With the default heap:
-
-| Container | Heap | Local services | Documents at a time |
-|---|---|---|---|
-| 2 GB | 1 GB | 0.6 GB | 1 |
-| 4 GB | 2 GB | 1.5 GB | 10 |
-| 8 GB | 4 GB | 3 GB | 25 |
-
-| Env var | Purpose |
-|---|---|
-| `CMS_LOCAL_SERVICES_MEMORY` | What the local services of this node may take together, instead of the figure worked out: a number of bytes, or with a suffix (`1536m`, `2g`). Size the heap and the container to match. |
-
-The Dashboard of the `system` workspace shows the figures of each node on
-the *Document editor* card.
-
-**Process 1.** The image runs [tini](https://github.com/krallin/tini) as the
+The image runs [tini](https://github.com/krallin/tini) as the
 container's first process, with `entrypoint.sh` and the JVM under it. A
 process whose parent ends is handed to process 1, which must reap it when it
 exits; tini does, the JVM would not.
-
-## Volumes
-
-| Mount | Why it must be persistent |
-|---|---|
-| `/data/repository` | JCR content, generated SP/IdP keystores (`*.p12`), and the auto-generated `saml2.yml` / `idp.yml`. Losing this means starting from a blank repository. |
-| `/data/secrets` | The AES key that encrypts the keystore passwords in `*.yml` and any `ENC[...]` value. **Losing this makes those encrypted values unrecoverable** — back it up on its own schedule. |
-| `/data/local` | This node's own data (`CMS_NODE_LOCAL_PATH`): its search indexes and its temporary directory. Rebuildable (a node that starts without an index builds it from the repository content), so it need not be backed up — but it must be **node-local**, never shared between nodes. Without it the data lives in the container and is rebuilt whenever the container is recreated. |
-
-In a cluster, `/data/repository` and `/data/secrets` are the shared storage
-every node mounts; `/data/local` is each node's own.
-
-An installation started from an earlier image mounts `/data/index`, and its
-placed `jcr.yml` names it in `search.indexPath`. That keeps working; to move
-to the new layout, mount a volume at `/data/local` and remove the
-`indexPath` line from the placed `jcr.yml` files — each node then rebuilds
-its index there.
-
-How to back these volumes up, and how to put a backup back, is described in
-[Backup and restore](#backup-and-restore).
 
 ## Backup and restore
 
@@ -140,13 +37,9 @@ How to back these volumes up, and how to put a backup back, is described in
 | Data | Back up? | Contents |
 |---|---|---|
 | `/data/repository` | **Yes** | Every workspace (its settings, its binaries under `workspaces/<workspace>/var/jcr/bin`, and in a standalone installation its embedded databases under `workspaces/<workspace>/var/jcr/data` and `var/bpm/data`), plus `etc/`: the keystores, `boot.id`, `saml2.yml`, `idp.yml`, `secrets.yml` (encrypted, see [`documents/secrets.md`](../documents/secrets.md)) and, in a cluster, `cluster-secret.key`. |
-| `/data/secrets` | **Yes** | `secret-key.yml`, the AES key. A repository restored without the key it was written with cannot decrypt its keystore passwords or its `ENC[...]` values. |
+| `/data/secrets` | **Yes** | `secret.key`, the AES key. A repository restored without the key it was written with cannot decrypt its keystore passwords or its `ENC[...]` values. |
 | PostgreSQL databases (cluster only) | **Yes** | `jcr_<workspace>` and `bpm_<workspace>` for every workspace: the content, properties, ACLs and the process engine's data. |
 | `/data/local` | No | The search indexes and the temporary directory, rebuilt from the repository. On a restore it is emptied, so that the indexes are rebuilt from the restored content. |
-
-An installation started from an earlier image may still mount `/data/index`
-(see [Volumes](#volumes)). Treat it like `/data/local`: do not back it up,
-and empty it on a restore.
 
 The procedures below take the backup while the CMS is **stopped**. The
 database rows and the binary files are written together, so a copy taken
@@ -232,7 +125,8 @@ started again.
    ```
 
 6. **Check the archives.** Both must list files without an error, and the
-   secrets archive must contain `./secret-key.yml`:
+   secrets archive must contain `./secret.key` (`./secret-key.yml` until
+   the key is renamed; see [secrets.md](../documents/secrets.md#the-key)):
 
    ```bash
    ls -l "$BACKUP_DIR"
@@ -512,7 +406,7 @@ standard input and output, so they work the same way through
 - `INITIAL_PASSWORD.txt`, `SP_KEYSTORE_PASSWORD.txt` and
   `IDP_KEYSTORE_PASSWORD.txt` in `/data/repository` hold passwords in plain
   text and are in every backup taken while they still exist (see
-  [Required runtime configuration](#required-runtime-configuration)).
+  [First start](../documents/configuration-docker.md#first-start)).
   Delete them once you no longer need them.
 - **Restore with the image version in `image.txt` or a newer one.** An older
   image brings the bundled assets back to its own state (see
@@ -615,7 +509,7 @@ assets at a path a package places makes that package fail with
 `CMS_CLUSTER_ENABLED=true` places `config/cluster`, whose `repository.yml`
 enables clustering and whose `jcr.yml` / `bpm.yml` point at a shared
 PostgreSQL database named by `${env.CMS_DB_HOST}` and the other variables of
-[Configuration values from the environment](#configuration-values-from-the-environment).
+[Cluster](../documents/configuration-docker.md#cluster).
 Those files are meant to be used as placed: set the variables and the cluster
 starts. Put your own copies into the repository before the first start if you
 would rather write the values in (they are kept as they are), or edit the

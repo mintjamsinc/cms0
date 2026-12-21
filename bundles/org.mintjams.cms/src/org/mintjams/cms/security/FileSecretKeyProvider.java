@@ -54,14 +54,17 @@ import org.snakeyaml.engine.v2.api.LoadSettings;
 import org.snakeyaml.engine.v2.common.FlowStyle;
 
 /**
- * The installation's secret key, {@code <repository>/etc/secret.key}: the key
- * that every {@code ENC[...]} value is encrypted with.
+ * The installation's secret key, {@code secret.key}: the key that every
+ * {@code ENC[...]} value is encrypted with. Every node of a cluster uses the
+ * same file.
  *
- * <p>The file lives with the other identity files of the repository, which
- * every node of a cluster shares (or copies before its first start). It ends
- * in {@code .key} so that a backup can leave every key out with a single
- * pattern, {@code etc/*.key}, and keep the keys elsewhere, encrypted. See
- * {@link #resolveKeyPath()} for the places an existing key is looked for.
+ * <p>The container image keeps it in {@code /data/secrets/secret.key} and the
+ * ZIP distribution in {@code <data>/secrets/secret.key}; without a path given,
+ * it is {@code <repository>/etc/secret.key}, with the other identity files of
+ * the repository. Like every key file it ends in {@code .key}, so that a
+ * backup can leave every key out with a single pattern ({@code *.key}) and
+ * keep the keys elsewhere, encrypted. See {@link #resolveKeyPath()} for the
+ * places an existing key is looked for.
  */
 public class FileSecretKeyProvider implements SecretKeyProvider {
 
@@ -70,10 +73,10 @@ public class FileSecretKeyProvider implements SecretKeyProvider {
 	public static final String SYSTEM_PROPERTY = "mintjams.cms.secret-key.path";
 	public static final String ENV_VARIABLE = "MINTJAMS_CMS_SECRET_KEY_PATH";
 
-	/** The file name under {@code <repository>/etc}. */
+	/** The file name. */
 	public static final String FILE_NAME = "secret.key";
 
-	/** The name the file had before it moved to {@code etc/} and became a {@code .key}. */
+	/** The name the file had before it became a {@code .key}. */
 	public static final String LEGACY_FILE_NAME = "secret-key.yml";
 
 	private static final String TAG = "v1";
@@ -114,6 +117,9 @@ public class FileSecretKeyProvider implements SecretKeyProvider {
 	 * <ol>
 	 *   <li>the system property {@code mintjams.cms.secret-key.path};</li>
 	 *   <li>the environment variable {@code MINTJAMS_CMS_SECRET_KEY_PATH};</li>
+	 *   <li>when the path given (1, 2) names a {@code secret.key} that does not
+	 *       exist, {@code secret-key.yml} in the same directory, when it
+	 *       exists (a warning asks for the rename);</li>
 	 *   <li>{@code <repository>/etc/secret.key}, when it exists;</li>
 	 *   <li>{@code <repository>/etc/secret-key.yml}, the name before this
 	 *       one, when it exists (a warning asks for the rename);</li>
@@ -123,10 +129,11 @@ public class FileSecretKeyProvider implements SecretKeyProvider {
 	 *       created.</li>
 	 * </ol>
 	 * A path given explicitly (1, 2) is used as it is, whatever its name, and
-	 * is created when missing without looking anywhere else. The fallbacks
-	 * (4, 5) exist so that an installation made before the file moved keeps
-	 * reading what it encrypted: a new key minted beside an old one would make
-	 * every existing {@code ENC[...]} value unreadable.
+	 * is created when missing; it looks nowhere else but for the old name in
+	 * the same directory (3). The fallbacks (3, 5, 6) exist so that an
+	 * installation made before the file was renamed or moved keeps reading what
+	 * it encrypted: a new key minted beside an old one would make every
+	 * existing {@code ENC[...]} value unreadable.
 	 */
 	public static Path resolveKeyPath() {
 		String override = System.getProperty(SYSTEM_PROPERTY);
@@ -134,7 +141,17 @@ public class FileSecretKeyProvider implements SecretKeyProvider {
 			override = System.getenv(ENV_VARIABLE);
 		}
 		if (override != null && !override.isBlank()) {
-			return Path.of(override.trim());
+			Path given = Path.of(override.trim());
+			if (!Files.exists(given) && given.getFileName() != null &&
+					FILE_NAME.equals(given.getFileName().toString())) {
+				Path renamed = given.resolveSibling(LEGACY_FILE_NAME);
+				if (Files.exists(renamed)) {
+					warnOnce("The secret key is " + renamed.toAbsolutePath() + ". Rename it to " + FILE_NAME +
+							" while the server is stopped, so that a backup can leave every key out with *.key.");
+					return renamed;
+				}
+			}
+			return given;
 		}
 
 		Path etc = RepositoryLocation.getEtcPath();

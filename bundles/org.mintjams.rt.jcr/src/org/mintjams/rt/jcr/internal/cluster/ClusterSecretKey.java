@@ -48,10 +48,10 @@ import org.snakeyaml.engine.v2.api.Load;
 import org.snakeyaml.engine.v2.api.LoadSettings;
 
 /**
- * The key of the cluster's own connections ({@code cluster-secret-key.yml}).
+ * The key of the cluster's own connections ({@code cluster-secret.key}).
  * It is held by the repository bundle alone and never leaves it, and it is a
  * different key from the one that encrypts configuration values
- * ({@code secret-key.yml}), so that one leaking never exposes the other.
+ * ({@code secret.key}), so that one leaking never exposes the other.
  *
  * <p>The file is created when it is missing, like the other identity files
  * of a cluster: on shared storage every node reads the same file; with

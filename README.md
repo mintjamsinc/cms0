@@ -85,42 +85,13 @@ To set the initial password explicitly instead, pass
 
 ## Configuration
 
-### Environment variables
+The settings and the values they take differ between the Docker image and
+the ZIP distribution:
 
-| Variable | Required | Purpose |
-|---|---|---|
-| `CMS_PUBLIC_BASE_URL` | **yes** | External base URL (e.g. `https://cms.example.org`). Drives the SAML SP `rootURL` and IdP `baseUrl`. The container refuses to start without it. |
-| `CMS_INITIAL_ADMIN_PASSWORD` | no | Initial password for the auto-created `admin` user. If unset, a random password is generated and written to `/data/repository/INITIAL_PASSWORD.txt`. |
-| `CMS_SP_KEYSTORE_PASSWORD` | no | Password for the auto-generated SP keystore. If unset, a random one is generated and written to `/data/repository/SP_KEYSTORE_PASSWORD.txt`. Stored AES-encrypted in `etc/saml2.yml` either way. |
-| `CMS_IDP_KEYSTORE_PASSWORD` | no | Password for the auto-generated IdP keystore. If unset, a random one is generated and written to `/data/repository/IDP_KEYSTORE_PASSWORD.txt`. Stored AES-encrypted in `etc/idp.yml` either way. |
-| `MINTJAMS_CMS_SECRET_KEY_PATH` | no | Path to the AES master key. Defaults to `/data/secrets/secret-key.yml` in the image (`<repository>/etc/secret.key` outside it). Passwords and API keys themselves go into `etc/secrets.yml`, which the server keeps encrypted; see [`documents/secrets.md`](documents/secrets.md). |
-| `CMS_CLUSTER_ENABLED` | no | `true` or `false`. Selects the clustered or standalone configuration files placed on first start, and when set overrides `etc/repository.yml`. See [`docker/README.md`](docker/README.md#bundled-assets-and-configuration). |
-| `CMS_DB_HOST`, `CMS_DB_PORT`, `CMS_DB_USER`, `CMS_DB_PASSWORD` | cluster | The shared database the clustered configuration files point at. `CMS_DB_PASSWORD_FILE` reads the password from a file (a Docker secret) instead. See [`docker/README.md`](docker/README.md#configuration-values-from-the-environment). |
-| `CMS_NODE_LOCAL_PATH` | no | This node's own data: its search indexes and its temporary directory. Defaults to `/data/local`. Node-local — never shared storage. |
-| `CMS_SEARCH_INDEX_PATH` | no | Kept for installations started from an earlier image, whose placed `jcr.yml` names it (`/data/index`). New installations do not use it. |
-| `CMS_JAVA_OPTS` | no | Extra JVM flags (e.g. `-Xmx4g`), appended to the image's own. Set this rather than `JAVA_TOOL_OPTIONS`, which replaces what the entrypoint assembles. |
-| `CMS_LOCAL_SERVICES_MEMORY` | no | What the local services of this node may take together, e.g. `2g`. If unset, the node works it out from what the JVM leaves of the container's memory. See [`docker/README.md`](docker/README.md#jvm-options). |
-
-A configuration file can take a value from the environment with
-`${env.NAME}` (or `${env.NAME:-default}`), from a file with `NAME_FILE`, or
-carry it encrypted as `ENC[v1:...]` — see
-[`docker/README.md`](docker/README.md#configuration-values-from-the-environment).
-
-### Persistent volumes
-
-| Mount | Why it must persist |
+| Distribution | Settings |
 |---|---|
-| `/data/repository` | JCR content, generated SP/IdP keystores (`*.p12`), and the auto-generated `etc/saml2.yml` / `etc/idp.yml`. Losing this means starting from an empty repository. |
-| `/data/secrets`    | The AES master key that encrypts keystore passwords in the YAML files and any `ENC[...]` value. **Losing this volume makes those encrypted values unrecoverable.** Back it up separately. |
-| `/data/local`      | This node's own data: its search indexes and its temporary directory. Rebuilt automatically from the repository content when empty, so it need not be backed up — but it must stay node-local. |
-
-An installation started from an earlier image mounts `/data/index` instead; that keeps working. To move to the new layout, see [`docker/README.md`](docker/README.md#volumes).
-
-### Exposed port
-
-| Port | Description |
-|---|---|
-| `8080` | HTTP. Terminate TLS at a reverse proxy and forward to this port. |
+| Docker image | [`documents/configuration-docker.md`](documents/configuration-docker.md): environment variables, volumes, port |
+| ZIP | [`documents/configuration-zip.md`](documents/configuration-zip.md): `cms.env`, where the data lives, Java |
 
 ### Behind a reverse proxy
 
@@ -149,8 +120,9 @@ The headers count only on a connection from a **trusted proxy**. The CMS
 removes them from a request that comes from any other address, before
 anything reads them. A client that reaches port 8080 directly therefore
 cannot pass for another address, scheme or host. The trusted addresses are the
-property `org.mintjams.http.proxy.trusted` (`CMS_TRUSTED_PROXIES` in the
-container): addresses and CIDR ranges separated by commas. By default the
+property `org.mintjams.http.proxy.trusted`, set with the variable
+`CMS_TRUSTED_PROXIES` (see *Configuration*): addresses and CIDR ranges
+separated by commas. By default the
 loopback and private networks are trusted (`127.0.0.0/8, ::1, 10.0.0.0/8,
 172.16.0.0/12, 192.168.0.0/16, fc00::/7`). Name your proxy's address instead
 when other machines on those networks can reach the CMS. Set it to an empty
@@ -538,6 +510,8 @@ The reference documents live in [`documents/`](documents/).
 
 | Document | About |
 | --- | --- |
+| [`configuration-docker.md`](documents/configuration-docker.md) | Settings of the Docker image: environment variables, volumes, port |
+| [`configuration-zip.md`](documents/configuration-zip.md) | Settings of the ZIP distribution: `cms.env`, where the data lives, Java |
 | [`workspaces.md`](documents/workspaces.md) | Workspaces: what each one holds, creating, starting, stopping and deleting them, their events |
 | [`clustering.md`](documents/clustering.md) | Running several nodes against a shared repository |
 | [`database-migration.md`](documents/database-migration.md) | Moving the workspace databases from H2 to PostgreSQL (`cms-migrate-db`) |

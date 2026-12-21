@@ -22,8 +22,7 @@ export CMS_DATA_DIR="${CMS_DATA_DIR:-${CMS_HOME}/data}"
 export FELIX_HOME="${CMS_HOME}/felix"
 export CMS_REPOSITORY_PATH="${CMS_REPOSITORY_PATH:-${CMS_DATA_DIR}/repository}"
 export CMS_NODE_LOCAL_PATH="${CMS_NODE_LOCAL_PATH:-${CMS_DATA_DIR}/local}"
-export CMS_SEARCH_INDEX_PATH="${CMS_SEARCH_INDEX_PATH:-${CMS_DATA_DIR}/index}"
-export MINTJAMS_CMS_SECRET_KEY_PATH="${MINTJAMS_CMS_SECRET_KEY_PATH:-${CMS_DATA_DIR}/secrets/secret-key.yml}"
+export MINTJAMS_CMS_SECRET_KEY_PATH="${MINTJAMS_CMS_SECRET_KEY_PATH:-${CMS_DATA_DIR}/secrets/secret.key}"
 export MINTJAMS_CMS_SEED_PATH="${MINTJAMS_CMS_SEED_PATH:-${CMS_HOME}/seed}"
 # The image's defaults, without -XX:+UseContainerSupport: outside a container
 # MaxRAMPercentage is a share of the host's memory, not of a container limit.

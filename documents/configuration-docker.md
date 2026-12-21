@@ -1,0 +1,136 @@
+# Configuration: Docker image
+
+How to configure the Docker image `mintjams/cms`. Everything here is set
+with environment variables on the container (`environment:` in a compose
+file, `-e` with `docker run`). For the ZIP distribution, see
+[configuration-zip.md](configuration-zip.md).
+
+## Required
+
+| Variable | Value |
+|---|---|
+| `CMS_PUBLIC_BASE_URL` | The URL users open the CMS at, e.g. `https://cms.example.org`. The sign-in (SAML) addresses are built from it. The container does not start without it. |
+
+## First start
+
+These are read only when the repository is created, on the first start.
+
+| Variable | Value |
+|---|---|
+| `CMS_INITIAL_ADMIN_PASSWORD` | The password of the built-in `admin` user. Unset: a random password is written to `/data/repository/INITIAL_PASSWORD.txt` (mode `0600`). |
+| `CMS_SP_KEYSTORE_PASSWORD` | The password of the sign-in service's keystore (`etc/sp-keystore.p12`). Unset: a random one is written to `/data/repository/SP_KEYSTORE_PASSWORD.txt`. Kept encrypted in `etc/saml2.yml` either way. |
+| `CMS_IDP_KEYSTORE_PASSWORD` | The password of the identity provider's keystore (`etc/idp-keystore.p12`). Unset: a random one is written to `/data/repository/IDP_KEYSTORE_PASSWORD.txt`. Kept encrypted in `etc/idp.yml` either way. |
+
+The three `*.txt` files hold passwords in plain text. Read them, then delete
+them.
+
+## Reverse proxy
+
+| Variable | Value |
+|---|---|
+| `CMS_TRUSTED_PROXIES` | The proxies whose forwarding headers (`X-Forwarded-*`, `Forwarded`) count: addresses and CIDR ranges separated by commas, e.g. `10.0.5.12` or `172.18.0.0/16`. Unset: the loopback and private networks (`127.0.0.0/8, ::1, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, fc00::/7`). Set but empty: no one. |
+
+See *Behind a reverse proxy* in the [README](../README.md#behind-a-reverse-proxy).
+
+## Java and memory
+
+| Variable | Value |
+|---|---|
+| `CMS_JAVA_OPTS` | Extra JVM flags, e.g. `-Xmx4g`. They come last, so they win over the image's own. |
+| `CMS_LOCAL_SERVICES_MEMORY` | What the local services of this node may use together: bytes, or with a suffix (`1536m`, `2g`). Unset: worked out from the memory the JVM leaves (below). |
+
+Do not set `JAVA_TOOL_OPTIONS`: the container builds it from the paths below
+and `CMS_JAVA_OPTS`, and setting it replaces all of that. Never put a secret
+into `CMS_JAVA_OPTS`; the JVM prints its flags at every start.
+
+**Memory.** The heap may grow to half of the container's memory (of the
+machine's, when the container has no limit). The other half is for what the
+JVM uses beside the heap, the file cache, and local services. To divide it
+otherwise, give the heap in `CMS_JAVA_OPTS`: `-XX:MaxRAMPercentage=60.0`, or a
+fixed size such as `-Xmx3g`.
+
+A package's local service (see [local-services.md](local-services.md)) runs
+in the container beside the JVM. It may use the container's memory less the
+maximum heap and a quarter of it again (at least 384 MB):
+
+| Container | Heap | Local services | Documents at a time |
+|---|---|---|---|
+| 2 GB | 1 GB | 0.6 GB | 1 |
+| 4 GB | 2 GB | 1.5 GB | 10 |
+| 8 GB | 4 GB | 3 GB | 25 |
+
+The Dashboard of the `system` workspace shows the figures of each node on the
+*Document editor* card.
+
+### Repository settings
+
+These are JVM system properties, given in `CMS_JAVA_OPTS`:
+
+| Property | Value |
+|---|---|
+| `org.mintjams.jcr.workspace.maxSessions` | The repository sessions a workspace keeps open at once (each holds one database connection). Default `128`; a smaller value counts as `32`. |
+| `org.mintjams.jcr.workspace.cacheSizeMB` | The database page cache of a workspace, in MB. Default: 15% of the maximum heap, between 16 and 256. |
+
+```yaml
+environment:
+  CMS_JAVA_OPTS: "-Dorg.mintjams.jcr.workspace.maxSessions=32 -Dorg.mintjams.jcr.workspace.cacheSizeMB=64"
+```
+
+## Cluster
+
+| Variable | Value |
+|---|---|
+| `CMS_CLUSTER_ENABLED` | `true` or `false` (default). `true` places the clustered configuration files on the first start and turns clustering on. |
+| `CMS_CLUSTER_NODE_ID` | This node's identifier. Unique per node. |
+| `CMS_CLUSTER_PORT` | The port the node accepts the other nodes on. Default `9080`. Keep it off `ports:` and the public network. |
+| `CMS_CLUSTER_BIND_ADDRESS` | The interface that port listens on (the management network's). |
+| `CMS_CLUSTER_ADVERTISE_ADDRESS` | Where the other nodes reach this one, `host` or `host:port` (a Compose service name works: `node-1:9080`). Needed when the container has more than one site-local address. |
+| `CMS_CLUSTER_SECRET_KEY_PATH` | The key that signs the traffic between the nodes. Default `/data/repository/etc/cluster-secret.key`, created on the first start. |
+| `CMS_DB_HOST` | The shared PostgreSQL server. Required with `CMS_CLUSTER_ENABLED=true`. |
+| `CMS_DB_PORT` | Its port. Default `5432`. |
+| `CMS_DB_USER` | The database user. Required with `CMS_CLUSTER_ENABLED=true`. |
+| `CMS_DB_PASSWORD`, `CMS_DB_PASSWORD_FILE` | The password, or a file holding it (a Docker secret). Not needed when the password is written into the configuration file as `ENC[...]`. |
+
+See [clustering.md](clustering.md).
+
+## Recovery
+
+| Variable | Value |
+|---|---|
+| `CMS_IDP_ALLOW_PASSWORD` | `true` turns password sign-in back on for this run, when it was turned off and no one can sign in otherwise. Remove it once the problem is fixed. See [sign-in-methods.md](sign-in-methods.md). |
+
+## Values in configuration files
+
+A configuration file under `etc/` can take a value from the environment
+instead of carrying it:
+
+| Written as | Value |
+|---|---|
+| `${env.NAME}` | The variable `NAME`. |
+| `${env.NAME:-default}` | The variable `NAME`, or `default` when it is unset or empty. |
+| `${env.NAME}` with `NAME_FILE` set | The contents of the file `NAME_FILE` names (one trailing line break removed). It wins over `NAME`, so a Docker secret never shows in `docker inspect`. |
+| `${secrets.KEY}` | The value `KEY` of `etc/secrets.yml`, which the server keeps encrypted. See [secrets.md](secrets.md). |
+| `ENC[v1:...]` | A value encrypted with this installation's key (`docker exec -i <container> cms-encrypt`). |
+
+## Volumes
+
+| Mount | What it holds | Back up |
+|---|---|---|
+| `/data/repository` | The content, the configuration files (`etc/`) and the keystores. Losing it means starting from an empty repository. | Yes |
+| `/data/secrets` | `secret.key`, the key of every `ENC[...]` value and of `etc/secrets.yml`. **Losing it makes those values unreadable.** | Yes, on its own schedule |
+| `/data/local` | This node's search indexes and temporary files. Rebuilt from the repository when empty. Never shared between nodes. | No |
+
+In a cluster, every node mounts the same `/data/repository` and
+`/data/secrets`; `/data/local` is each node's own.
+
+The paths are fixed by these mounts. Change where the data lives by mounting
+another volume or directory there, not with variables.
+
+How to back the volumes up and restore them:
+[`docker/README.md`](../docker/README.md#backup-and-restore).
+
+## Port
+
+| Port | |
+|---|---|
+| `8080` | HTTP. Terminate TLS at a reverse proxy and forward to this port. |

@@ -182,7 +182,7 @@ final class ClusterDataChannel implements Closeable {
 				throw new IOException("Cluster node '" + nodeId + "' did not answer within " + timeoutMillis + " ms.");
 			} catch (ClusterFrame.SignatureException ex) {
 				throw new IOException("Cluster node '" + nodeId + "' sent an answer that is not correctly signed: "
-						+ ex.getMessage() + " Check that every node uses the same cluster-secret-key.yml.");
+						+ ex.getMessage() + " Check that every node uses the same cluster-secret.key.");
 			} catch (IOException ex) {
 				if (pool.isRetired()) {
 					throw new NodeUnavailableException("Cluster node '" + nodeId + "' " + pool.retiredBecause() + ".");
@@ -517,7 +517,7 @@ final class ClusterDataChannel implements Closeable {
 					: socket.getInetAddress().getHostAddress();
 			if (fWarned.add("rejected:" + ((from != null) ? from : socket.getInetAddress().getHostAddress()))) {
 				Activator.getDefault().getLogger(getClass()).warn("Dropped the cluster data connection from " + who
-						+ ": " + ex.getMessage() + " Check that every node uses the same cluster-secret-key.yml.");
+						+ ": " + ex.getMessage() + " Check that every node uses the same cluster-secret.key.");
 			}
 		} catch (Throwable ex) {
 			if (!fClosed) {
