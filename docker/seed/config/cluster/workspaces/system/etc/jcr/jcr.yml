@@ -22,21 +22,20 @@ defaultNodes:
 # the tables). The PostgreSQL driver bundle has to be installed for
 # driverClassName to load.
 #
-# The server, port and user are the properties org.mintjams.db.host,
-# org.mintjams.db.port (default 5432) and org.mintjams.db.user
-# (CMS_DB_HOST, CMS_DB_PORT and CMS_DB_USER in the container image). The
-# password is DB_PASSWORD of <repository>/etc/secrets.yml, written there in the
-# clear before the first start; the server encrypts it in place
-# (documents/secrets.md).
+# The server, port, user and password are the properties org.mintjams.db.host,
+# org.mintjams.db.port (default 5432), org.mintjams.db.user and
+# org.mintjams.db.password (CMS_DB_HOST, CMS_DB_PORT, CMS_DB_USER and
+# CMS_DB_PASSWORD in the container image).
 #
-# Any value may come from etc/secrets.yml instead, e.g.
-#   jdbcURL: jdbc:postgresql://${secrets.DB_HOST}:${secrets.DB_PORT}/jcr_${workspace.name}
+# Any value may come from <repository>/etc/secrets.yml instead, which the
+# server keeps encrypted (documents/secrets.md), under a key of your choice:
+#   password: ${secrets.YOUR_KEY}
 # or be written here as ENC[v1:…] (bin/cms-encrypt in the ZIP distribution,
 # docker exec -i <container> cms-encrypt with the image).
 datasource:
     jdbcURL: jdbc:postgresql://${org.mintjams.db.host}:${org.mintjams.db.port:-5432}/jcr_${workspace.name}
     username: ${org.mintjams.db.user}
-    password: ${secrets.DB_PASSWORD}
+    password: ${org.mintjams.db.password}
     driverClassName: org.postgresql.Driver
 
 # Binary (blob) storage. Without a directory, blobs are stored as files under

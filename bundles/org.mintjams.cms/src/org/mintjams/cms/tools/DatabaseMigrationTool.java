@@ -382,7 +382,9 @@ public final class DatabaseMigrationTool {
 			case "repository.home":
 				return fRepositoryPath.toString();
 			default:
-				return ConfigValues.getProperty(name, System::getProperty);
+				// The value may be a reference itself, as the server allows:
+				// the container image passes the password on as one.
+				return ConfigValues.resolve(ConfigValues.getProperty(name, System::getProperty), name);
 			}
 		};
 	}

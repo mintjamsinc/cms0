@@ -14,7 +14,9 @@ runs standalone or as a cluster node, and whether it is started with
 - A relative path is relative to `felix/`, the working directory of the
   server and of the `bin/` commands.
 - `${name}` in a value is replaced by another property of the file (or a
-  system property); an unknown one becomes empty. Do not write
+  system property); an unknown one becomes empty. The server and the `bin/`
+  commands expand it the same way. Environment variables are not available
+  here. Do not write
   `${secrets.KEY}` here: write it into the configuration file under `etc/`
   that needs the value (see *Values in configuration files*).
 - `-Dname=value` on the `java` command line sets a property too, and wins
@@ -151,20 +153,25 @@ the *Document editor* card.
 | `org.mintjams.db.host` | The shared PostgreSQL server, named by the clustered `jcr.yml` and `bpm.yml`. |
 | `org.mintjams.db.port` | Its port. Default `5432`. |
 | `org.mintjams.db.user` | The database user. |
+| `org.mintjams.db.password` | Its password, in the clear or as `ENC[v1:...]` (`bin/cms-encrypt`). Write a backslash in it as `\\`. |
 
-The password of the database is `DB_PASSWORD` of `<rootdir>/etc/secrets.yml`.
-Write it there in the clear before the first start; the server encrypts it:
+A password in the clear stays so in `config.properties`: let only the user
+the CMS runs as read the file.
+
+To keep the password (or any of the others) in `<rootdir>/etc/secrets.yml`
+instead, which the server encrypts, write it there under a key of your choice
+and name that key in `jcr.yml` and `bpm.yml`, in place of
+`${org.mintjams.db.password}`:
 
 ```yaml
-# <rootdir>/etc/secrets.yml
-DB_PASSWORD: "the password"
+password: ${secrets.YOUR_KEY}
 ```
 
-To keep the server and the user in `etc/secrets.yml` as well, place your own
-`etc/workspace-template/etc/jcr/jcr.yml` and `etc/bpm/bpm.yml` (and those of
-`workspaces/system/etc/`) before the first start, copied from
-`seed/config/cluster/`, with `${secrets.DB_HOST}` and the like in place of the
-properties.
+The files are in `<rootdir>/workspaces/<workspace>/etc/` (`jcr/jcr.yml`,
+`bpm/bpm.yml`) of every workspace and, for workspaces created later, in
+`<rootdir>/etc/workspace-template/etc/`. To have it so from the first start,
+copy those of `seed/config/cluster/` to the same places under `<rootdir>`,
+edit them and write `etc/secrets.yml` before it.
 
 The CMS does not start a workspace whose `jcr.yml` names no
 `datasource.jdbcURL` while clustering is on: every node would use its own

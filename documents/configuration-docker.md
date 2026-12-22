@@ -94,20 +94,23 @@ environment:
 | `CMS_DB_HOST` | The shared PostgreSQL server (the property `org.mintjams.db.host`). Required with `CMS_CLUSTER_ENABLED=true`. |
 | `CMS_DB_PORT` | Its port (`org.mintjams.db.port`). Default `5432`. |
 | `CMS_DB_USER` | The database user (`org.mintjams.db.user`). Required with `CMS_CLUSTER_ENABLED=true`. |
+| `CMS_DB_PASSWORD` | Its password (`org.mintjams.db.password`), in the clear or as `ENC[v1:...]`. Required with `CMS_CLUSTER_ENABLED=true`, unless `jcr.yml` and `bpm.yml` take it from elsewhere (below). |
+| `CMS_DB_PASSWORD_FILE` | A file holding the password instead, e.g. a Docker secret. It wins over `CMS_DB_PASSWORD`. |
 
-The password is not a variable: it is `DB_PASSWORD` of `etc/secrets.yml`,
-written into the repository before the first start (see
-[Before the first start](#before-the-first-start)):
+The clustered `jcr.yml` and `bpm.yml` the image places name the database by
+these properties. To keep the password (or any of the others) in
+`etc/secrets.yml`, which the server encrypts, write it there under a key of
+your choice and name that key in the two files, in place of
+`${org.mintjams.db.password}`:
 
 ```yaml
-# /data/repository/etc/secrets.yml
-DB_PASSWORD: "the password"
+password: ${secrets.YOUR_KEY}
 ```
 
-The clustered `jcr.yml` and `bpm.yml` the image places name the database this
-way. A file placed by an earlier image keeps the `${env.CMS_DB_*}` it was
-written with, and `CMS_DB_PASSWORD` / `CMS_DB_PASSWORD_FILE` keep working for
-it.
+The files are in `workspaces/<workspace>/etc/` of every workspace and, for
+workspaces created later, in `etc/workspace-template/etc/`. To have it so from
+the first start, place your own copies and `etc/secrets.yml` before it (see
+[Before the first start](#before-the-first-start)).
 
 See [clustering.md](clustering.md).
 

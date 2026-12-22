@@ -58,9 +58,10 @@ esac
 # appended last so a deployment can override an earlier flag.
 #
 # Never put a secret here: the JVM echoes JAVA_TOOL_OPTIONS to stderr on every
-# start, so it would land in the container log. Passwords reach the
-# configuration through ${secrets....} (etc/secrets.yml), a *_FILE variable,
-# or an ENC[...] value.
+# start, so it would land in the container log. A password is passed on as a
+# reference to its variable (see org.mintjams.db.password below), or reaches
+# the configuration through ${secrets....} (etc/secrets.yml) or an ENC[...]
+# value.
 JAVA_TOOL_OPTIONS="-Dorg.mintjams.jcr.repository.rootdir=${REPOSITORY_DIR}"
 JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS} -Dmintjams.cms.secret-key.path=${SECRET_KEY_PATH}"
 JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS} -Dorg.mintjams.jcr.repository.localdir=${LOCAL_DIR}"
@@ -88,6 +89,11 @@ add_property org.mintjams.idp.allowPassword CMS_IDP_ALLOW_PASSWORD
 add_property org.mintjams.db.host CMS_DB_HOST
 add_property org.mintjams.db.port CMS_DB_PORT
 add_property org.mintjams.db.user CMS_DB_USER
+# The password as a reference, not its value: the runtime reads the variable
+# (or the file CMS_DB_PASSWORD_FILE names) when it resolves the property.
+if [[ -n "${CMS_DB_PASSWORD:-}" || -n "${CMS_DB_PASSWORD_FILE:-}" ]]; then
+	JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS} -Dorg.mintjams.db.password=\${env.CMS_DB_PASSWORD}"
+fi
 if [[ -n "${CMS_CLUSTER_ENABLED:-}" ]]; then
 	JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS} -Dorg.mintjams.jcr.cluster.enabled=${CMS_CLUSTER_ENABLED}"
 	# A clustered node keeps its HTTP sessions in the cluster's replicated

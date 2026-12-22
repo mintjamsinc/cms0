@@ -356,8 +356,7 @@ arguments of the `java` command. Move your settings over:
 | `CMS_IDP_ALLOW_PASSWORD` | `org.mintjams.idp.allowPassword` (was `-Dcms.idp.allowPassword`) |
 | `CMS_CLUSTER_ENABLED=true` | `org.mintjams.jcr.cluster.enabled=true` and `org.apache.felix.http.session.store.require=true` |
 | `CMS_CLUSTER_NODE_ID`, `_PORT`, `_BIND_ADDRESS`, `_ADVERTISE_ADDRESS`, `_SECRET_KEY_PATH` | `org.mintjams.jcr.cluster.nodeId`, `.port`, `.bindAddress`, `.advertiseAddress`, `.secretKeyPath` |
-| `CMS_DB_HOST`, `CMS_DB_PORT`, `CMS_DB_USER` | `org.mintjams.db.host`, `.port`, `.user`, for a `jcr.yml` / `bpm.yml` placed from now on; one placed before keeps its `${env.CMS_DB_*}`: change it to `${org.mintjams.db.host}` and the like, or to `${secrets.*}` |
-| `CMS_DB_PASSWORD` | `DB_PASSWORD` in `<repository>/etc/secrets.yml` |
+| `CMS_DB_HOST`, `CMS_DB_PORT`, `CMS_DB_USER`, `CMS_DB_PASSWORD` | `org.mintjams.db.host`, `.port`, `.user`, `.password`, for a `jcr.yml` / `bpm.yml` placed from now on; one placed before keeps its `${env.CMS_DB_*}`: change it to `${org.mintjams.db.host}` and the like, or to `${secrets.*}` |
 | `CMS_JAVA_OPTS` | arguments of `bin/cms-start.sh`, or of `java` in the systemd unit |
 
 `mintjams.cms.seed.path=../seed` is required, and the new version's
@@ -371,16 +370,18 @@ environment variables `CMS_PUBLIC_BASE_URL` and `MINTJAMS_CMS_SEED_PATH` are
 no longer read there either. The container image is unchanged: its
 variables are passed on as these properties.
 
-### Container image: the database password of a cluster
+### The database password of a cluster
 
-The clustered `jcr.yml` and `bpm.yml` the image places now name the database
-as properties (`CMS_DB_HOST`, `CMS_DB_PORT` and `CMS_DB_USER` are passed on as
-them) and the password as `${secrets.DB_PASSWORD}`, the same files as the ZIP
-distribution's. Write `DB_PASSWORD` into `etc/secrets.yml` before the first
-start: mount a host directory or an NFS export at `/data/repository` for that
-([configuration-docker.md](documents/configuration-docker.md#before-the-first-start)).
-Files placed by an earlier image are kept as they are, and
-`CMS_DB_PASSWORD` / `CMS_DB_PASSWORD_FILE` keep working for them. The
+The clustered `jcr.yml` and `bpm.yml` placed on the first start now name the
+password as the property `org.mintjams.db.password`, like the server, port and
+user: a line of `config.properties` in the ZIP distribution,
+`CMS_DB_PASSWORD` or `CMS_DB_PASSWORD_FILE` with the container image. Whether
+the password is there or in `etc/secrets.yml`, under a key of your own, is
+your choice ([ZIP](documents/configuration-zip.md#cluster),
+[Docker](documents/configuration-docker.md#cluster)). Files placed by an
+earlier version are kept as they are and keep working: those of 1.2.0 and
+1.2.1 read `${secrets.DB_PASSWORD}`, older ones of the image
+`${env.CMS_DB_PASSWORD}`. The
 container now refuses to start when it cannot write to one of its
 directories.
 

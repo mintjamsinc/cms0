@@ -35,8 +35,9 @@ org.mintjams.jcr.repository.localdir=../data/local
 mintjams.cms.secret-key.path=../data/secrets/secret.key
 
 # Cluster (documents/clustering.md). The shared database is named by the
-# org.mintjams.db.* properties; its password is DB_PASSWORD of
-# <rootdir>/etc/secrets.yml.
+# org.mintjams.db.* properties. The password is written in the clear or as
+# ENC[v1:...] (bin/cms-encrypt); to keep it in etc/secrets.yml instead, see
+# documents/configuration-zip.md.
 #org.mintjams.jcr.cluster.enabled=true
 #org.apache.felix.http.session.store.require=true
 #org.mintjams.jcr.cluster.nodeId=node-1
@@ -45,3 +46,4 @@ mintjams.cms.secret-key.path=../data/secrets/secret.key
 #org.mintjams.db.host=db.example.org
 #org.mintjams.db.port=5432
 #org.mintjams.db.user=cms
+#org.mintjams.db.password=

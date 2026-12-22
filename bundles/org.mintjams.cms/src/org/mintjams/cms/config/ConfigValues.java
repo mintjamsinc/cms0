@@ -47,7 +47,7 @@ import org.mintjams.cms.security.Encryptors;
  * datasource:
  *     jdbcURL: jdbc:postgresql://${org.mintjams.db.host}:${org.mintjams.db.port:-5432}/jcr_${workspace.name}
  *     username: ${org.mintjams.db.user}
- *     password: ${secrets.DB_PASSWORD}
+ *     password: ${org.mintjams.db.password}
  * </pre>
  *
  * <p>A name without a prefix is a framework property (a line of

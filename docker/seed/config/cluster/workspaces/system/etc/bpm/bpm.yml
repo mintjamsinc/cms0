@@ -1,9 +1,9 @@
 # Process engine database. Shared by every node exactly like the JCR
 # datasource, with its own database per workspace, and configured the same
 # way: ${NAME} reads the property NAME (conf/config.properties in the ZIP
-# distribution, the CMS_DB_* variables in the container image) and
-# ${secrets.DB_PASSWORD} a key of <repository>/etc/secrets.yml (the server
-# encrypts it in place); a value may also be written here as ENC[v1:…]. See
+# distribution, the CMS_DB_* variables in the container image). A value may
+# come from a key of <repository>/etc/secrets.yml instead, ${secrets.YOUR_KEY}
+# (the server encrypts it in place); it may also be written here as ENC[v1:…]. See
 # etc/jcr/jcr.yml, documents/secrets.md and documents/clustering.md.
 #
 # Set `enabled: false` for a workspace that runs no processes; no database is
@@ -11,5 +11,5 @@
 enabled: true
 jdbcURL: jdbc:postgresql://${org.mintjams.db.host}:${org.mintjams.db.port:-5432}/bpm_${workspace.name}
 username: ${org.mintjams.db.user}
-password: ${secrets.DB_PASSWORD}
+password: ${org.mintjams.db.password}
 driverClassName: org.postgresql.Driver

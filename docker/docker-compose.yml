@@ -66,9 +66,10 @@ services:
       # CMS_CLUSTER_ADVERTISE_ADDRESS: node-1:9080
       # CMS_DB_HOST: db
       # CMS_DB_USER: jcr
-      # The database password is DB_PASSWORD of etc/secrets.yml, written into
-      # the repository before the first start; see
-      # documents/configuration-docker.md, "Before the first start".
+      # The password, or a file holding it (a Docker secret) with
+      # CMS_DB_PASSWORD_FILE. To keep it in etc/secrets.yml instead, see
+      # documents/configuration-docker.md, "Cluster".
+      # CMS_DB_PASSWORD: "the password"
     ports:
       - "8080:8080"
     volumes:

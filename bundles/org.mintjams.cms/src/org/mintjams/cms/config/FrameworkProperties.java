@@ -26,7 +26,11 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
 import java.util.function.Function;
 
 /**
@@ -68,9 +72,13 @@ public final class FrameworkProperties {
 	 * Copies the properties of a Felix {@code config.properties} into the
 	 * system properties, for a command-line tool that has to see the
 	 * installation's settings the way the server does. A property already
-	 * set (a {@code -D} flag) wins. {@code ${...}} references between
-	 * properties are not expanded. Nothing happens when the file does not
-	 * exist.
+	 * set (a {@code -D} flag) wins. {@code ${name}} references are expanded
+	 * as Felix expands them for the server: to the property {@code name} of
+	 * the file, else to the system property, else to nothing. Nothing happens
+	 * when the file does not exist.
+	 *
+	 * @throws IllegalArgumentException when a property refers to itself,
+	 *         directly or through others; the server does not start either
 	 */
 	public static void loadConfigProperties(Path file) throws IOException {
 		if (file == null || !Files.isRegularFile(file)) {
@@ -80,11 +88,50 @@ public final class FrameworkProperties {
 		try (InputStream in = Files.newInputStream(file)) {
 			properties.load(in);
 		}
+
+		// Expand everything first, so that nothing is set when a value is invalid.
+		Map<String, String> values = new HashMap<>();
 		for (String name : properties.stringPropertyNames()) {
-			if (System.getProperty(name) == null) {
-				System.setProperty(name, properties.getProperty(name).trim());
+			values.put(name, expand(name, properties.getProperty(name), properties, new LinkedHashSet<>()).trim());
+		}
+		for (Map.Entry<String, String> e : values.entrySet()) {
+			if (System.getProperty(e.getKey()) == null) {
+				System.setProperty(e.getKey(), e.getValue());
 			}
 		}
+	}
+
+	/**
+	 * Expands the {@code ${name}} references of a value, the innermost first,
+	 * so that {@code ${a${b}}} works. A brace without its counterpart is kept.
+	 *
+	 * @param expanding the properties being expanded, to detect a cycle
+	 */
+	private static String expand(String name, String value, Properties properties, Set<String> expanding) {
+		if (!expanding.add(name)) {
+			throw new IllegalArgumentException("Recursive variable reference: "
+					+ String.join(" -> ", expanding) + " -> " + name);
+		}
+
+		int end = value.indexOf('}');
+		while (end >= 0) {
+			int start = value.lastIndexOf("${", end);
+			if (start < 0) {
+				end = value.indexOf('}', end + 1);
+				continue;
+			}
+
+			String variable = value.substring(start + 2, end);
+			String replacement = properties.getProperty(variable);
+			replacement = (replacement != null)
+					? expand(variable, replacement, properties, expanding)
+					: System.getProperty(variable, "");
+			value = value.substring(0, start) + replacement + value.substring(end + 1);
+			end = value.indexOf('}');
+		}
+
+		expanding.remove(name);
+		return value;
 	}
 
 }

@@ -130,7 +130,7 @@ has no BPM database to move.
    datasource:
        jdbcURL: jdbc:postgresql://${org.mintjams.db.host}:${org.mintjams.db.port:-5432}/jcr_${workspace.name}
        username: ${org.mintjams.db.user}
-       password: ${secrets.DB_PASSWORD}
+       password: ${org.mintjams.db.password}
        driverClassName: org.postgresql.Driver
    ```
 
@@ -140,16 +140,17 @@ has no BPM database to move.
    ```yaml
    jdbcURL: jdbc:postgresql://${org.mintjams.db.host}:${org.mintjams.db.port:-5432}/bpm_${workspace.name}
    username: ${org.mintjams.db.user}
-   password: ${secrets.DB_PASSWORD}
+   password: ${org.mintjams.db.password}
    driverClassName: org.postgresql.Driver
    ```
 
-   Put the password in `etc/secrets.yml` as `DB_PASSWORD: ...`. The server
-   encrypts it in place on its next start (see `documents/secrets.md`). Add
-   `CMS_DB_HOST` and `CMS_DB_USER` (and `CMS_DB_PORT` when it is not 5432)
-   to the `environment:` of the `cms` service in the compose file; the image
-   passes them on as the properties `org.mintjams.db.host`, `.user` and
-   `.port`.
+   Add `CMS_DB_HOST`, `CMS_DB_USER` and `CMS_DB_PASSWORD` (or
+   `CMS_DB_PASSWORD_FILE`, and `CMS_DB_PORT` when it is not 5432) to the
+   `environment:` of the `cms` service in the compose file; the image passes
+   them on as the properties `org.mintjams.db.host` and so on. In the ZIP
+   distribution they are lines of `felix/conf/config.properties`. To keep the
+   password in `etc/secrets.yml` instead, write `${secrets.KEY}` with a key of
+   your choice here (see `documents/secrets.md`).
 
 3. **Rehearse.** `--dry-run` does the whole copy and then rolls it back, so
    it shows every problem the real run would hit and leaves the databases

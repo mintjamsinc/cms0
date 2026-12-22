@@ -439,7 +439,7 @@ by the other containers).
 datasource:
   jdbcURL: jdbc:postgresql://${org.mintjams.db.host}:${org.mintjams.db.port:-5432}/jcr_${workspace.name}
   username: ${org.mintjams.db.user}
-  password: ${secrets.DB_PASSWORD}
+  password: ${org.mintjams.db.password}
   driverClassName: org.postgresql.Driver
 
 blobstore:
@@ -480,18 +480,19 @@ outside:
 
 #### Secrets
 
-A password has four interchangeable forms, all ending up in the same
-field:
+A password has these interchangeable forms, all ending up in the same
+field. Which one to use is the operator's choice:
 
 | Form | Where the secret lives |
 |---|---|
-| `password: ${secrets.DB_PASSWORD}` | `<repository>/etc/secrets.yml`, which the server keeps encrypted (see [secrets.md](secrets.md)). The placed files use this form. |
+| `password: ${org.mintjams.db.password}` | the property: a line of `conf/config.properties` in the ZIP distribution, `CMS_DB_PASSWORD` or `CMS_DB_PASSWORD_FILE` with the container image. The value may be `ENC[v1:…]`. The placed files use this form. |
+| `password: ${secrets.DB_PASSWORD}` | a key, named as you like, of `<repository>/etc/secrets.yml`, which the server keeps encrypted (see [secrets.md](secrets.md)) |
 | `password: ${env.DB_PASSWORD}` | the environment of the process |
 | `password: ${env.DB_PASSWORD}` with `DB_PASSWORD_FILE=/run/secrets/…` | a file, e.g. a Docker secret |
 | `password: ENC[v1:…]` | this file, encrypted with the installation's secret key |
 
-`${secrets.KEY}` is the simplest: write the password in the clear into
-`etc/secrets.yml` (shared by every node like the rest of `etc/`) and the
+With `${secrets.KEY}`, write the password in the clear into
+`etc/secrets.yml` (shared by every node like the rest of `etc/`); the
 first node that starts encrypts it in place within seconds. The value is
 readable before that too, so this works for a password that `jcr.yml` needs
 at the very first start: write the file into the repository directory before
@@ -539,7 +540,7 @@ Notes:
 ```yaml
 jdbcURL: jdbc:postgresql://${org.mintjams.db.host}:${org.mintjams.db.port:-5432}/bpm_${workspace.name}
 username: ${org.mintjams.db.user}
-password: ${secrets.DB_PASSWORD}
+password: ${org.mintjams.db.password}
 driverClassName: org.postgresql.Driver
 ```
 
@@ -1216,8 +1217,8 @@ the `Logout API:` line.
    `${org.mintjams.db.host}` and friends: lines of
    `conf/config.properties` in the ZIP distribution, `CMS_DB_HOST` and
    friends in the container image. To keep the database password out of
-   both, refer to it as `${secrets.DB_PASSWORD}`
-   and write it into `etc/secrets.yml` in the clear: the first node
+   both, refer to a key of `etc/secrets.yml` instead
+   (`${secrets.KEY}`) and write it there in the clear: the first node
    reads it as it is and encrypts it in place (see *Secrets* above).
 5. Ensure all nodes share the identity files (see above); on first boot,
    start one node alone first, and at every start bring the nodes up one

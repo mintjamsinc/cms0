@@ -509,10 +509,9 @@ assets at a path a package places makes that package fail with
 `CMS_CLUSTER_ENABLED=true` places `config/cluster`, whose `repository.yml`
 enables clustering and whose `jcr.yml` / `bpm.yml` point at a shared
 PostgreSQL database named by `CMS_DB_HOST` and the other variables of
-[Cluster](../documents/configuration-docker.md#cluster), with the password
-`DB_PASSWORD` of `etc/secrets.yml`.
-Those files are meant to be used as placed: write `etc/secrets.yml`, set the
-variables and the cluster starts. Put your own copies into the repository
+[Cluster](../documents/configuration-docker.md#cluster).
+Those files are meant to be used as placed: set the variables and the cluster
+starts. Put your own copies into the repository
 before the first start if you would rather write the values in (they are
 kept as they are; see
 [Before the first start](../documents/configuration-docker.md#before-the-first-start)),
