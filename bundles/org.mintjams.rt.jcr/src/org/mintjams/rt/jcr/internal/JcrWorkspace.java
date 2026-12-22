@@ -165,7 +165,7 @@ public class JcrWorkspace implements org.mintjams.jcr.Workspace, Closeable, Adap
 			}
 		});
 
-		fConnection = fWorkspaceProvider.getConnection(fUserPrincipal);
+		fConnection = fWorkspaceProvider.getConnection();
 		fCloser.add(new Closeable() {
 			@Override
 			public void close() throws IOException {

@@ -34,7 +34,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 
-import org.mintjams.rt.jcr.internal.security.SystemPrincipal;
 import org.mintjams.tools.adapter.Adaptable;
 import org.mintjams.tools.adapter.Adaptables;
 import org.mintjams.tools.collections.AdaptableMap;
@@ -141,7 +140,7 @@ public class AccessControlStore implements Closeable, Adaptable {
 		long started = System.currentTimeMillis();
 		TreeMap<String, List<Entry>> entries = new TreeMap<>();
 		int count = 0;
-		try (Connection connection = fWorkspaceProvider.getConnection(new SystemPrincipal())) {
+		try (Connection connection = fWorkspaceProvider.getConnection()) {
 			try {
 				StringBuilder statement = new StringBuilder()
 						.append("SELECT i.item_path, a.principal_name, a.is_group, a.privilege_names, a.is_allow")

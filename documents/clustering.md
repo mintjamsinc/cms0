@@ -72,7 +72,9 @@ isolated behind `org.mintjams.rt.jcr.internal.sql.DatabaseDialect`:
   statement failure; code that recovers from an expected failure inside
   a transaction (journal-id collision retry, the blob cleaner's
   per-row delete) guards the statement with a savepoint when
-  `DatabaseDialect.isTransactionAbortedOnError()` is true.
+  `DatabaseDialect.isTransactionAbortedOnError()` is true. The savepoint
+  is released as soon as the statement is through: an open one that was
+  written under keeps a place in the server's lock table.
 - **Lock-contention detection.** The SQLSTATEs for a lock timeout or
   deadlock differ per product (`HYT00`/`40001` on H2, `55P03`/`40P01`/
   `40001` on PostgreSQL) and are isolated behind
@@ -96,6 +98,12 @@ discoverable through `java.sql.DriverManager`, so when
 `SimpleDriverDataSource` built around the driver instance directly. The
 bundle declares `DynamicImport-Package: org.postgresql,org.postgresql.*`
 so the driver class resolves when its bundle is installed.
+
+### Database connections
+
+Each node keeps one connection pool per workspace. How many connections it
+opens, how to set `max_connections` from that, and the other settings of the
+server are in [postgresql.md](postgresql.md).
 
 ### Database schema at start
 

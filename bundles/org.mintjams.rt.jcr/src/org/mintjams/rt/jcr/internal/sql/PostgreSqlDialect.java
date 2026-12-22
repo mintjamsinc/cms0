@@ -140,6 +140,17 @@ public class PostgreSqlDialect implements DatabaseDialect {
 	}
 
 	@Override
+	public Integer getAvailableConnections(Connection connection) throws SQLException {
+		// reserved_connections exists from version 16 on.
+		try (Statement statement = connection.createStatement();
+				ResultSet rs = statement.executeQuery("SELECT current_setting('max_connections')::int" +
+						" - current_setting('superuser_reserved_connections')::int" +
+						" - COALESCE(current_setting('reserved_connections', true)::int, 0)")) {
+			return rs.next() ? Integer.valueOf(rs.getInt(1)) : null;
+		}
+	}
+
+	@Override
 	public Connection wrap(Connection connection) throws SQLException {
 		return JdbcArrayAdapter.wrap(connection);
 	}

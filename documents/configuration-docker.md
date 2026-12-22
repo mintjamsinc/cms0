@@ -73,12 +73,12 @@ These are JVM system properties, given in `CMS_JAVA_OPTS`:
 
 | Property | Value |
 |---|---|
-| `org.mintjams.jcr.workspace.maxSessions` | The repository sessions a workspace keeps open at once (each holds one database connection). Default `128`; a smaller value counts as `32`. |
+| `org.mintjams.jcr.workspace.maxSessions` | The repository sessions a workspace keeps open at once (each holds one database connection). Default `32`, which is also the least: a lower value counts as `32`. Raise it when requests wait for a session (many large downloads at once). On PostgreSQL it decides how high `max_connections` has to be: see [postgresql.md](postgresql.md). |
 | `org.mintjams.jcr.workspace.cacheSizeMB` | The database page cache of a workspace, in MB. Default: 15% of the maximum heap, between 16 and 256. |
 
 ```yaml
 environment:
-  CMS_JAVA_OPTS: "-Dorg.mintjams.jcr.workspace.maxSessions=32 -Dorg.mintjams.jcr.workspace.cacheSizeMB=64"
+  CMS_JAVA_OPTS: "-Dorg.mintjams.jcr.workspace.maxSessions=64 -Dorg.mintjams.jcr.workspace.cacheSizeMB=64"
 ```
 
 ## Cluster

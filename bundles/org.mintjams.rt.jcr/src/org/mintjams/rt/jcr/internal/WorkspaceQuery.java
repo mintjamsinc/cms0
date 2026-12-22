@@ -347,6 +347,37 @@ public class WorkspaceQuery implements Adaptable {
 		return adaptTo(SessionIdentifier.class);
 	}
 
+	/**
+	 * Opens a savepoint around a statement that may fail without ending the
+	 * transaction, or returns {@code null} where the database needs none
+	 * ({@link DatabaseDialect#isTransactionAbortedOnError()}). Hand it to
+	 * {@link #releaseSavepoint(Savepoint)} once the statement is through.
+	 */
+	private Savepoint openSavepoint() throws SQLException {
+		return adaptTo(DatabaseDialect.class).isTransactionAbortedOnError() ? getConnection().setSavepoint() : null;
+	}
+
+	/**
+	 * Lets go of a savepoint; what was written under it stays part of the
+	 * transaction. On PostgreSQL a savepoint that was written under keeps a
+	 * place in the server's shared lock table until it is released or the
+	 * transaction ends, so a save of many thousand nodes that released none
+	 * filled that table ("out of shared memory").
+	 */
+	private void releaseSavepoint(Savepoint savepoint) throws SQLException {
+		if (savepoint != null) {
+			getConnection().releaseSavepoint(savepoint);
+		}
+	}
+
+	/** Undoes what was written under a savepoint, and lets go of it. */
+	private void rollbackSavepoint(Savepoint savepoint) throws SQLException {
+		if (savepoint != null) {
+			getConnection().rollback(savepoint);
+			getConnection().releaseSavepoint(savepoint);
+		}
+	}
+
 	private Connection getConnection() {
 		return adaptTo(Connection.class);
 	}
@@ -462,24 +493,22 @@ public class WorkspaceQuery implements Adaptable {
 		public void writeJournal(Map<String, Object> data) throws SQLException {
 			fJournalAffected = true;
 			SessionIdentifier sessionIdentifier = getSessionIdentifier();
-			boolean useSavepoint = adaptTo(DatabaseDialect.class).isTransactionAbortedOnError();
 			for (int i = 0;; i++) {
 				String journalId = MessageFormat.format("{0,number,00000000000000000000}-{1,number,00000000000000000000}",
 						sessionIdentifier.getCreated(), System.nanoTime());
 				// On databases that abort the transaction on a statement
 				// failure, a savepoint keeps a retryable insert failure from
 				// poisoning the caller's uncommitted changes.
-				Savepoint savepoint = useSavepoint ? getConnection().setSavepoint() : null;
+				Savepoint savepoint = openSavepoint();
 				try {
 					journalEntity().create(AdaptableMap.<String, Object>newBuilder().putAll(data)
 							.put("session_id", sessionIdentifier.toString())
 							.put("transaction_id", sessionIdentifier.getTransactionIdentifier())
 							.put("journal_id", journalId).build()).execute();
+					releaseSavepoint(savepoint);
 					return;
 				} catch (SQLException ex) {
-					if (savepoint != null) {
-						getConnection().rollback(savepoint);
-					}
+					rollbackSavepoint(savepoint);
 					if (i == 0) {
 						continue;
 					}
@@ -678,7 +707,6 @@ public class WorkspaceQuery implements Adaptable {
 		 */
 		public long clean(QueryMonitor monitor, long deletedBefore) throws IOException, SQLException {
 			DatabaseDialect dialect = adaptTo(DatabaseDialect.class);
-			boolean useSavepoint = dialect.isTransactionAbortedOnError();
 			// Rows skipped because a concurrent transaction holds their lock.
 			// Excluded from the chunk queries below, so a backlog of only
 			// locked rows terminates the loop instead of spinning on them.
@@ -711,17 +739,16 @@ public class WorkspaceQuery implements Adaptable {
 					// earlier run is already gone; delete(id) is a no-op then.
 					adaptTo(BlobStore.class).delete(id);
 
-					Savepoint savepoint = useSavepoint ? getConnection().setSavepoint() : null;
+					Savepoint savepoint = openSavepoint();
 					try {
 						filesEntity().deleteByPrimaryKey(
 								AdaptableMap.<String, Object>newBuilder().put("file_id", id).build()).execute();
+						releaseSavepoint(savepoint);
 					} catch (SQLException ex) {
 						if (!dialect.isLockContention(ex)) {
 							throw ex;
 						}
-						if (savepoint != null) {
-							getConnection().rollback(savepoint);
-						}
+						rollbackSavepoint(savepoint);
 						skipped.add(id);
 					}
 				}
@@ -898,8 +925,7 @@ public class WorkspaceQuery implements Adaptable {
 			// unique index; we translate that into the same ItemExistsException the
 			// check would have thrown. The savepoint lets the caller's transaction
 			// survive that expected failure on databases that abort on error.
-			boolean useSavepoint = adaptTo(DatabaseDialect.class).isTransactionAbortedOnError();
-			Savepoint savepoint = useSavepoint ? getConnection().setSavepoint() : null;
+			Savepoint savepoint = openSavepoint();
 			try {
 				newUpdateBuilder("DELETE FROM jcr_items WHERE item_id = {{id}}").setVariable("id", id).build().execute();
 				newUpdateBuilder("DELETE FROM jcr_properties WHERE parent_item_id = {{id}}").setVariable("id", id).build()
@@ -917,11 +943,10 @@ public class WorkspaceQuery implements Adaptable {
 								.put("is_system", JCRs.isSystemPath(path))
 								.build())
 						.execute();
+				releaseSavepoint(savepoint);
 			} catch (SQLException ex) {
-				if (savepoint != null) {
-					// Undo the failed attempt so the caller's transaction stays usable.
-					getConnection().rollback(savepoint);
-				}
+				// Undo the failed attempt so the caller's transaction stays usable.
+				rollbackSavepoint(savepoint);
 				if (adaptTo(DatabaseDialect.class).isUniqueConstraintViolation(ex)) {
 					throw new ItemExistsException("Node already exists: " + itemPath.toString());
 				}
@@ -2688,14 +2713,12 @@ public class WorkspaceQuery implements Adaptable {
 			// violates the key. That is "already locked", not a failure. The
 			// savepoint keeps the transaction usable on databases that abort it on
 			// error, so the path for the message can still be read.
-			boolean useSavepoint = adaptTo(DatabaseDialect.class).isTransactionAbortedOnError();
-			Savepoint savepoint = useSavepoint ? getConnection().setSavepoint() : null;
+			Savepoint savepoint = openSavepoint();
 			try {
 				locksEntity().create(lockData).execute();
+				releaseSavepoint(savepoint);
 			} catch (SQLException ex) {
-				if (savepoint != null) {
-					getConnection().rollback(savepoint);
-				}
+				rollbackSavepoint(savepoint);
 				if (adaptTo(DatabaseDialect.class).isUniqueConstraintViolation(ex)) {
 					throw new LockException("Node '" + getPath(itemId) + "' is already locked.");
 				}

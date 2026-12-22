@@ -563,6 +563,7 @@ The reference documents live in [`documents/`](documents/).
 | [`workspaces.md`](documents/workspaces.md) | Workspaces: what each one holds, creating, starting, stopping and deleting them, their events |
 | [`clustering.md`](documents/clustering.md) | Running several nodes against a shared repository |
 | [`database-migration.md`](documents/database-migration.md) | Moving the workspace databases from H2 to PostgreSQL (`cms-migrate-db`) |
+| [`postgresql.md`](documents/postgresql.md) | PostgreSQL settings: the connections the CMS opens and the formula for `max_connections` |
 | [`secrets.md`](documents/secrets.md) | The server's passwords and API keys in `etc/secrets.yml`, kept encrypted |
 | [`workspace-secrets.md`](documents/workspace-secrets.md) | Passwords and API keys a workspace's scripts need |
 | [`sign-in-methods.md`](documents/sign-in-methods.md) | The ways in offered by the built-in identity provider, and second factors |

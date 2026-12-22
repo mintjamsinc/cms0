@@ -263,7 +263,7 @@ public class JcrWorkspaceProvider implements Closeable, Adaptable {
 
 		fClusterController = fCloser.register(ClusterController.create(getWorkspaceName(), clusterEnabled,
 				fRepository.getConfiguration().getClusterNodeId(),
-				() -> getConnection(new SystemPrincipal()), fConnectionPool.getDialect(),
+				() -> getConnection(), fConnectionPool.getDialect(),
 				fRepository.getClusterTransport()));
 		fClusterController.open();
 
@@ -377,8 +377,13 @@ public class JcrWorkspaceProvider implements Closeable, Adaptable {
 		return this;
 	}
 
-	protected Connection getConnection(Principal principal) throws SQLException {
-		return fConnectionPool.getConnection(principal);
+	/**
+	 * Takes a connection from the workspace's pool. Outside a session, only
+	 * for short work that opens no session and takes no second connection
+	 * while it holds this one (see {@link ConnectionPool}).
+	 */
+	protected Connection getConnection() throws SQLException {
+		return fConnectionPool.getConnection();
 	}
 
 	/**
@@ -466,7 +471,7 @@ public class JcrWorkspaceProvider implements Closeable, Adaptable {
 	}
 
 	private void discardStaleSearchIndex() throws IOException {
-		try (Connection connection = getConnection(new SystemPrincipal())) {
+		try (Connection connection = getConnection()) {
 			try {
 				String nodeId = fRepository.getConfiguration().getClusterNodeId();
 				long consumed = ClusterJournal.getConsumedSeq(connection, nodeId);
@@ -494,7 +499,7 @@ public class JcrWorkspaceProvider implements Closeable, Adaptable {
 	}
 
 	private void prepareInitialData(ClusterController.Lease startupLease) throws IOException {
-		try (Connection connection = getConnection(new SystemPrincipal())) {
+		try (Connection connection = getConnection()) {
 			// The normalized reference index is backfilled from existing property
 			// rows once it first appears; detect its absence before the DDL below
 			// creates it.
@@ -513,7 +518,7 @@ public class JcrWorkspaceProvider implements Closeable, Adaptable {
 			// start that locked them all at once could deadlock with one.
 			SchemaScript schema = SchemaScript.create(fConnectionPool.getDialect(),
 					fRepository.getConfiguration().isClusterEnabled(), getWorkspaceName())
-					.watch(startupLease::progress, () -> getConnection(new SystemPrincipal()));
+					.watch(startupLease::progress, () -> getConnection());
 			int applied = schema.apply(connection, Strings.readAll(
 					getClass().getResourceAsStream("workspace-prepare.sql"), StandardCharsets.UTF_8.toString()).toString());
 			if (applied > 0) {
@@ -1457,24 +1462,42 @@ public class JcrWorkspaceProvider implements Closeable, Adaptable {
 	};
 
 	/**
+	 * The database connections of the workspace: one pool, for the sessions of
+	 * every kind of user and for the work that takes a connection without a
+	 * session (reading the access control entries, the cluster's leases and
+	 * heartbeat, preparing the schema).
+	 * <p>
+	 * The pool never leaves work that holds a connection waiting for another
+	 * for good. A session waits for its place before it asks for a connection
+	 * ({@link #createSession(UserPrincipal)}) and gives the connection back
+	 * before the place, so sessions never hold more than {@code maxSessions}.
+	 * The pool has {@link JcrRepositoryConfiguration#DIRECT_CONNECTIONS} more,
+	 * so whenever it is empty, some of its connections are out without a
+	 * session. That work must not open a session or wait for a second
+	 * connection while it holds one, and is short once the workspace has
+	 * started. It therefore always finishes and gives its connection back, to
+	 * whoever waits, a session included.
+	 * <p>
 	 * An instance is opened once and closed once: after {@link #close()} it
 	 * stays closed, and the next start creates a new instance. Do not open
 	 * it again.
 	 */
 	private class ConnectionPool implements Closeable {
 		private boolean fCloseRequested;
-		private HikariDataSource fUserDataSource;
-		private HikariDataSource fSystemDataSource;
-		private HikariDataSource fServiceDataSource;
+		/** The least connections kept open, used or not. */
+		private static final int MIN_IDLE_CONNECTIONS = 2;
+		/** How long a connection above those stays open unused. */
+		private static final long IDLE_TIMEOUT_MILLIS = 120000;
+
+		private HikariDataSource fDataSource;
 		private DatabaseDialect fDialect;
 		private String fJdbcUrl;
 
 		public ConnectionPool open() throws IOException {
-			if (fUserDataSource != null) {
+			if (fDataSource != null) {
 				return this;
 			}
 
-			int numProcessors = Runtime.getRuntime().availableProcessors();
 			int cacheSizeMB = fRepository.getConfiguration().getCacheSizeMB();
 			// H2's CACHE_SIZE is specified in KB, but the cache is configured in
 			// MB; convert here so we cap the MVStore page cache at the intended
@@ -1483,11 +1506,7 @@ public class JcrWorkspaceProvider implements Closeable, Adaptable {
 			// heap (OutOfMemoryError in the MVStore background writer's
 			// rewriteChunks).
 			int cacheSizeKb = (int) Math.min((long) cacheSizeMB * 1024L, Integer.MAX_VALUE);
-			int maxPoolSize = fRepository.getConfiguration().getMaxSessions();
-			int minIdle = maxPoolSize / 2;
-			if (minIdle > numProcessors) {
-				minIdle = numProcessors;
-			}
+			int maxPoolSize = fRepository.getConfiguration().getMaxConnections();
 
 			// "retry:" reopens the database file when a thread is interrupted
 			// in the middle of reading or writing it. Without it the JDK closes
@@ -1514,18 +1533,14 @@ public class JcrWorkspaceProvider implements Closeable, Adaptable {
 			}
 			fJdbcUrl = jdbcUrl;
 
-			// User data source
-			fUserDataSource = createDataSource(jdbcUrl, username, password, driverClassName, maxPoolSize, minIdle);
-			// System data source
-			fSystemDataSource = createDataSource(jdbcUrl, username, password, driverClassName, maxPoolSize, minIdle);
-			// Service data source
-			fServiceDataSource = createDataSource(jdbcUrl, username, password, driverClassName, maxPoolSize, minIdle);
+			fDataSource = createDataSource(jdbcUrl, username, password, driverClassName, maxPoolSize);
+			checkServerConnections(maxPoolSize);
 
 			return this;
 		}
 
 		private HikariDataSource createDataSource(String jdbcUrl, String username, String password,
-				String driverClassName, int maxPoolSize, int minIdle) throws IOException {
+				String driverClassName, int maxPoolSize) throws IOException {
 			HikariConfig config = new HikariConfig();
 			if (Strings.isNotEmpty(driverClassName)) {
 				// Hand the pool a DataSource built around the driver instance:
@@ -1542,9 +1557,9 @@ public class JcrWorkspaceProvider implements Closeable, Adaptable {
 				config.setPassword(password);
 			}
 			config.setMaximumPoolSize(maxPoolSize);
-			config.setMinimumIdle(minIdle);
+			config.setMinimumIdle(MIN_IDLE_CONNECTIONS);
 			config.setConnectionTimeout(30000);
-			config.setIdleTimeout(600000);
+			config.setIdleTimeout(IDLE_TIMEOUT_MILLIS);
 			config.setMaxLifetime(1800000);
 			config.setAutoCommit(false);
 
@@ -1557,22 +1572,40 @@ public class JcrWorkspaceProvider implements Closeable, Adaptable {
 			}
 		}
 
+		/**
+		 * Warns when the database server does not take as many connections as
+		 * this pool alone may open. The workspace starts all the same: the
+		 * shortage only shows under load, as failing logins. The connections
+		 * of the other workspaces, of the process engine and of the other
+		 * nodes come on top and are not known here.
+		 */
+		private void checkServerConnections(int maxPoolSize) {
+			try (Connection connection = fDataSource.getConnection()) {
+				try {
+					Integer available = fDialect.getAvailableConnections(connection);
+					if (available != null && available < maxPoolSize) {
+						Activator.getDefault().getLogger(JcrWorkspaceProvider.class).warn("The JCR workspace '"
+								+ getWorkspaceName() + "' may open up to " + maxPoolSize
+								+ " database connections, but the database server takes only " + available
+								+ ". Under load, requests will fail. Raise max_connections on the server, or lower"
+								+ " org.mintjams.jcr.workspace.maxSessions (" + fRepository.getConfiguration().getMaxSessions()
+								+ ").");
+					}
+				} finally {
+					connection.rollback();
+				}
+			} catch (Throwable ex) {
+				Activator.getDefault().getLogger(JcrWorkspaceProvider.class).debug(
+						"The number of connections the database server takes could not be read.", ex);
+			}
+		}
+
 		public DatabaseDialect getDialect() {
 			return fDialect;
 		}
 
-		public Connection getConnection(Principal principal) throws SQLException {
-			Connection connection;
-			if (principal instanceof SystemPrincipal) {
-				// System sessions use the system data source
-				connection = fSystemDataSource.getConnection();
-			} else if (principal instanceof ServicePrincipal) {
-				// Service sessions use the service data source
-				connection = fServiceDataSource.getConnection();
-			} else {
-				// User sessions use the user data source
-				connection = fUserDataSource.getConnection();
-			}
+		public Connection getConnection() throws SQLException {
+			Connection connection = fDataSource.getConnection();
 			if (connection.getAutoCommit()) {
 				throw new SQLException("Auto-commit mode is not allowed for JCR workspace connections.");
 			}
@@ -1586,22 +1619,16 @@ public class JcrWorkspaceProvider implements Closeable, Adaptable {
 			}
 
 			fCloseRequested = true;
-			try {
-				fUserDataSource.close();
-			} catch (Throwable ignore) {}
-			try {
-				fServiceDataSource.close();
-			} catch (Throwable ignore) {}
 			shutdownEmbeddedDatabase();
 			try {
-				fSystemDataSource.close();
+				fDataSource.close();
 			} catch (Throwable ignore) {}
 		}
 
 		/**
 		 * Closes an embedded H2 database for good. The default URL carries
 		 * {@code DB_CLOSE_DELAY=-1}, which keeps the database open in the JVM
-		 * after its last connection is closed: closing the pools alone would
+		 * after its last connection is closed: closing the pool alone would
 		 * leave it open, still holding the files of a deleted workspace, and a
 		 * workspace created again under the same name would reach that open
 		 * database through the same URL and see the deleted workspace's nodes.
@@ -1609,13 +1636,13 @@ public class JcrWorkspaceProvider implements Closeable, Adaptable {
 		 * {@code jdbc:h2:ssl:}) may be shared with other nodes and is left alone.
 		 */
 		private void shutdownEmbeddedDatabase() {
-			if (fSystemDataSource == null || !isEmbeddedH2(fJdbcUrl)) {
+			if (fDataSource == null || !isEmbeddedH2(fJdbcUrl)) {
 				return;
 			}
 			Connection connection = null;
 			Statement statement = null;
 			try {
-				connection = fSystemDataSource.getConnection();
+				connection = fDataSource.getConnection();
 				statement = connection.createStatement();
 				statement.execute("SHUTDOWN");
 			} catch (Throwable ex) {

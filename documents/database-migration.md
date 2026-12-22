@@ -72,41 +72,17 @@ has no BPM database to move.
    `bpm_<workspace>`. The tool migrates every workspace unless you name some
    with `--workspace`. A workspace you leave out keeps running on H2.
 
-2. **Allow enough connections.** On H2 the connection pools cost nothing.
+2. **Allow enough connections.** On H2 the connection pool costs nothing.
    On PostgreSQL every pooled connection is a server process counted
-   against `max_connections` (default 100). Per workspace, the CMS opens:
+   against `max_connections` (default 100). Work out the setting with the
+   formula of [postgresql.md](postgresql.md) before the first start on
+   PostgreSQL. With one node, one workspace and the default `maxSessions` of
+   32 it comes to 59, which the default of the server covers. More nodes,
+   more workspaces or a higher `maxSessions` soon need more: raise
+   `max_connections` then (it needs a restart).
 
-   | Pool | Idle from the start | At most |
-   |------|---------------------|---------|
-   | Content repository (3 pools) | 3 × min(`maxSessions` / 2, CPU cores) | 3 × `maxSessions` |
-   | Process engine | a few | 10 (the engine default) |
-
-   `maxSessions` is `org.mintjams.jcr.workspace.maxSessions`: 128 by
-   default, 32 at the least.
-
-   The number of CPU cores sets only how many connections stay open while
-   idle. Under load each pool grows to `maxSessions` on any host, and a
-   connection above the idle number is closed after ten idle minutes:
-
-   | Host | `maxSessions` | Idle from the start | At most |
-   |------|---------------|---------------------|---------|
-   | 6 cores | 128 (default) | 18 | 384 |
-   | 6 cores | 32 | 18 | 96 |
-   | 32 cores | 128 (default) | 96 | 384 |
-   | 32 cores | 32 | 48 | 96 |
-
-   On a 32-core host with the defaults the repository alone holds 96
-   connections from the start. With the default `max_connections` there is
-   then no slot left for the process engine, which fails with "remaining
-   connection slots are reserved". A smaller host starts, and meets the same
-   error later, under load. Either raise `max_connections` on the server (it
-   needs a restart), or lower `maxSessions` (for the container image:
-   `CMS_JAVA_OPTS: "-Dorg.mintjams.jcr.workspace.maxSessions=32"`). Leave
-   room for every workspace and every node of a cluster.
-
-   Lowering `maxSessions` removes no feature. It is also the number of
-   repository sessions a workspace keeps open at once, and each open session
-   holds one connection. When all are in use, the next request waits for a
+   `maxSessions` is the number of repository sessions a workspace keeps open
+   at once, and each open session holds one connection. When all are in use, the next request waits for a
    free one and fails after 10 seconds with "JCR session login timed out."
    The `system` workspace counts its sessions the same way.
 
@@ -132,7 +108,9 @@ has no BPM database to move.
    With 32, a few sessions go to the workspace's background work, which
    leaves somewhat over 20 for requests. That suits ordinary use. Many
    large downloads at once, or pages that wait long on another service, are
-   what fills it; prefer a higher `max_connections` there.
+   what fills it; raise `maxSessions` there, and `max_connections` with it
+   (for the container image:
+   `CMS_JAVA_OPTS: "-Dorg.mintjams.jcr.workspace.maxSessions=64"`).
 
 3. **Back up the repository and the secrets** with the CMS stopped (for the
    container image, see `docker/README.md`, *Backup and restore*).

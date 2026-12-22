@@ -171,6 +171,15 @@ public interface DatabaseDialect {
 	}
 
 	/**
+	 * Returns how many connections the database server takes from ordinary
+	 * users altogether, or {@code null} where there is no such limit or it
+	 * cannot be told.
+	 */
+	default Integer getAvailableConnections(Connection connection) throws SQLException {
+		return null;
+	}
+
+	/**
 	 * Wraps a physical connection with whatever JDBC-level adaptation this
 	 * dialect needs (e.g. translating Java arrays to {@code java.sql.Array}
 	 * values and back). Dialects that need no adaptation return the

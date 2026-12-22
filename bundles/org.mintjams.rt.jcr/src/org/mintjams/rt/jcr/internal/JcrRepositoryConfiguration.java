@@ -167,13 +167,34 @@ public class JcrRepositoryConfiguration implements Adaptable {
 		return JcrWorkspaceProvider.SYSTEM_WORKSPACE_NAME;
 	}
 
+	/**
+	 * How many sessions a workspace keeps open at once, configured via
+	 * {@code org.mintjams.jcr.workspace.maxSessions}: 32 by default and at the
+	 * least. Every session holds a database connection, so the default is one
+	 * that a database server with its own defaults (PostgreSQL: 100
+	 * connections) can serve.
+	 */
 	public int getMaxSessions() {
 		BundleContext bc = Activator.getDefault().getBundleContext();
-		int value = Integer.parseInt(Strings.defaultIfEmpty(bc.getProperty("org.mintjams.jcr.workspace.maxSessions"), "128"));
+		int value = Integer.parseInt(Strings.defaultIfEmpty(bc.getProperty("org.mintjams.jcr.workspace.maxSessions"), "32"));
 		if (value < 32) {
 			value = 32;
 		}
 		return value;
+	}
+
+	/**
+	 * The database connections a workspace has beyond one for each session: for
+	 * the work that takes a connection without a session, often while the
+	 * thread holds a session already (reading the access control entries, the
+	 * cluster's leases and heartbeat). Because sessions cannot use them up, that
+	 * work goes on when all sessions are open.
+	 */
+	public static final int DIRECT_CONNECTIONS = 4;
+
+	/** The most database connections the pool of one workspace opens. */
+	public int getMaxConnections() {
+		return getMaxSessions() + DIRECT_CONNECTIONS;
 	}
 
 	/**
