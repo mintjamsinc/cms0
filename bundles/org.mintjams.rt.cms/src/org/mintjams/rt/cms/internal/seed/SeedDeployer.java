@@ -36,6 +36,7 @@ import java.util.Set;
 
 import org.mintjams.rt.cms.internal.CmsService;
 import org.mintjams.rt.cms.internal.script.resource.CheckedInResource;
+import org.mintjams.rt.cms.internal.web.Webs;
 import org.mintjams.script.resource.Resource;
 import org.mintjams.script.resource.ResourceException;
 import org.mintjams.script.resource.Session;
@@ -56,9 +57,12 @@ import org.mintjams.tools.lang.Strings;
  * record decides what happens to each file: a file that is not recorded is
  * created, a file whose digest changed is overwritten, and a recorded file the
  * seed no longer ships is removed. A file whose digest is unchanged is left
- * alone, even when it was edited in the repository. Because the record lives
- * in the repository, every node of a cluster shares it, and running an older
- * image brings the assets back to that image's state.
+ * alone, even when it was edited in the repository. A file the operator edits
+ * ({@link #OPERATOR_PATHS}) is only created where it does not exist: an
+ * existing one is never overwritten or removed, whatever the record says.
+ * Because the record lives in the repository, every node of a cluster shares
+ * it, and running an older image brings the other assets back to that image's
+ * state.
  */
 public class SeedDeployer {
 
@@ -67,6 +71,14 @@ public class SeedDeployer {
 
 	public static final String APPLIED_MANIFEST_PATH = "/var/seed/MANIFEST";
 	public static final String APPLIED_VERSION_PATH = "/var/seed/VERSION";
+
+	/**
+	 * The assets that are a starting point for the operator to edit. The
+	 * record cannot protect them alone: a workspace whose content was there
+	 * before its first seed, or was moved in without {@code /var/seed}, has no
+	 * record of them.
+	 */
+	private static final Set<String> OPERATOR_PATHS = Set.of(Webs.DEFAULT_WEB_YML_PATH);
 
 	private static final String SYSTEM_WORKSPACE_NAME = "system";
 	private static final int DIGEST_LENGTH = 64;
@@ -166,6 +178,8 @@ public class SeedDeployer {
 				resource.createFile();
 				resource.write(deployPath.resolve(path.substring(1)));
 				created++;
+			} else if (OPERATOR_PATHS.contains(path)) {
+				unchanged++;
 			} else if (!e.getValue().equals(applied.get(path))) {
 				if (CheckedInResource.of(resource) != null) {
 					checkedInUpdates.add(resource);
@@ -201,7 +215,7 @@ public class SeedDeployer {
 		Set<String> keptFolders = getAncestors(assets.keySet());
 		int removed = 0;
 		for (String path : applied.keySet()) {
-			if (assets.containsKey(path)) {
+			if (assets.containsKey(path) || OPERATOR_PATHS.contains(path)) {
 				continue;
 			}
 

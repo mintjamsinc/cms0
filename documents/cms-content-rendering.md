@@ -39,6 +39,10 @@ visitor's session cannot read, fails every web request of the workspace. It
 is never taken for a missing file, because its filters and error pages must
 not be skipped. The MCP tool `explain_web_render` reports which case applies.
 
+The CMS places a default `web.yml` in a workspace that has none when it starts.
+It never overwrites or removes an existing one, so your changes stay across
+restarts and upgrades.
+
 ## Welcome files
 
 A request for a folder is served by the first of `welcomeFiles` that resolves

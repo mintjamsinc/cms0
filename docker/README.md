@@ -460,9 +460,13 @@ that record:
 - a file whose digest is unchanged is left alone, even if it was edited in
   the repository.
 
+`/content/WEB-INF/web.yml` is the exception, because it is yours to edit: it
+is created where it does not exist, and an existing one is never overwritten
+or removed, whatever the record says.
+
 Upgrading therefore means replacing the image, and running an older image
-brings the assets back to that image's state. The comparison runs under the
-`content-deployment` cluster lease, so the nodes of a cluster share one
+brings the other assets back to that image's state. The comparison runs under
+the `content-deployment` cluster lease, so the nodes of a cluster share one
 record. Provisioning descriptors only ever add: principals and ACL entries
 they no longer declare are not removed.
 
