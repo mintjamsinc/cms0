@@ -404,6 +404,7 @@ export class ApplicationInstance {
 	#windowTitle: string;
 	#context: WebtopContext;
 	#beforeCloseCallback: (() => Promise<boolean> | boolean) | null = null;
+	#confirmsClose = false;
 	#popup: PopupService;
 	#api: AppScopedApi;
 	appState: (() => Record<string, unknown>) | undefined = undefined;
@@ -596,11 +597,20 @@ export class ApplicationInstance {
 	/**
 	 * Set a callback to be called before the window is closed.
 	 * If the callback returns false or a Promise that resolves to false, the close will be cancelled.
+	 *
+	 * `confirms` says that the callback only asks the user (unsaved changes) and
+	 * leaves the window as usable as before. When several windows are to be
+	 * closed together, such callbacks are asked first, and no window is closed
+	 * unless all of them agree. Leave it out for a callback that ends something.
 	 * @param callback The callback function to call before closing
 	 */
-	setBeforeCloseCallback(callback: (() => Promise<boolean> | boolean) | null): void {
+	setBeforeCloseCallback(callback: (() => Promise<boolean> | boolean) | null, options?: { confirms?: boolean }): void {
 		this.#beforeCloseCallback = callback;
+		this.#confirmsClose = !!callback && options?.confirms === true;
 	}
+
+	/** Whether the beforeClose callback only asks the user; see setBeforeCloseCallback. */
+	get confirmsClose(): boolean { return this.#confirmsClose; }
 
 	/**
 	 * Check if the window can be closed by calling the beforeClose callback.

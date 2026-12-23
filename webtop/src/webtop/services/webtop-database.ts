@@ -142,6 +142,15 @@ export class WebtopDatabase {
 	}
 
 	/**
+	 * The appID the settings of one workspace are kept under, by default the
+	 * shell's. The database is the browser's, one for every workspace of the
+	 * server; the system workspace keeps the plain name the settings always had.
+	 */
+	static workspaceScope(workspace: string, appID = 'webtop'): string {
+		return workspace === 'system' ? appID : `${appID}@${workspace}`;
+	}
+
+	/**
 	 * Build a standardized key: {userID}/{appID}/{key}
 	 */
 	static buildKey(userID: string, appID: string, key: string): string {

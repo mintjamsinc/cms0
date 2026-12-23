@@ -118,12 +118,12 @@ const Widget = {
 				refreshLocalization(vm.localization, vm.widget);
 				document.documentElement.dataset.theme = widget.api.theme.currentTheme || 'light';
 
-				store = new NoteStore({ userId: widget.currentUser?.id || '', content: widget.api.systemContent });
-				const note = await store.load(widget.id);
+				store = new NoteStore({ userId: widget.currentUser?.id || '', workspace: widget.api.workspace, content: widget.api.content, systemContent: widget.api.systemContent });
+				const note = await store.open(widget.id);
 				if (note) vm.color = note.color;
 
 				try {
-					unwatch = widget.api.systemEventHub.watchNode(store.pathOf(widget.id), () => vm.onFileChanged(), true);
+					unwatch = widget.api.eventHub.watchNode(store.pathOf(widget.id), () => vm.onFileChanged(), true);
 				} catch (e) {
 					console.warn('[Sticky Notes] Changes from other browsers cannot be watched:', e);
 				}

@@ -306,6 +306,8 @@ defineComponent('wt-window', {
 		onMounted($ctx: any) {
 			const vm = this as any;
 			vm.activate();
+			// Session restore: the rect it was saved with is where it goes back to.
+			if (vm._.originalAppInstance?._initialWindowState?.maximized) vm.toggleMaximize();
 
 			const frame = ($ctx.element as HTMLElement).querySelector('iframe') as HTMLIFrameElement | null;
 			vm._.frame = frame;

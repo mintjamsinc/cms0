@@ -206,7 +206,9 @@ public final class McpServer {
 		sb.append("The user may have other servers connected (development, staging, production): say which "
 				+ "server you are about to change when it matters. ");
 		sb.append("Every call runs as that user: the repository's access control decides what is visible and "
-				+ "changeable, and a node you cannot read looks like a node that does not exist. ");
+				+ "changeable. Listings and searches leave out the nodes the user cannot read. A path that exists but that "
+				+ "the user cannot read is answered with \"Access denied\", and a path with no node as not found: tell "
+				+ "the user which of the two it is, since a missing permission is for an administrator to grant. ");
 		sb.append("Paths are absolute repository paths. Files are nt:file nodes, folders nt:folder. ");
 		sb.append("Web content lives under /content; /content/WEB-INF holds templates and web.yml, and a folder's "
 				+ ".web.yml binds its files to templates. ");

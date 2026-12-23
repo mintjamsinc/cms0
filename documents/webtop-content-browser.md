@@ -69,6 +69,10 @@ when run. Its name lists what it searches for, then where: the schema or the
 keyword, each chosen facet, and the path, for example
 *Images・Portrait・#event — /content/photos*.
 
+The smart folders and the favorites are kept for each workspace (see *Settings
+per workspace* in `workspaces.md`). The history of the paths shown is kept for
+each workspace as well, but in the browser only.
+
 ### Counts
 
 The counts come from the index's `facet accumulate` clause

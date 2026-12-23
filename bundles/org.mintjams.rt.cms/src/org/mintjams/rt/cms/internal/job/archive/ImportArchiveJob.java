@@ -239,7 +239,11 @@ public class ImportArchiveJob implements Job {
 
 		if (initError == null) {
 			try {
-				tempZip = copyArchiveToTemp(jobSession);
+				// The upload was moved next to the job record, an area closed to
+				// everyone, so it is read there with the privileged session. The
+				// start of the job checked that the user may read the upload.
+				boolean besideJob = JobNodes.archiveNodePath(fJobId).equals(fArchivePath);
+				tempZip = copyArchiveToTemp(besideJob ? progressSession : jobSession);
 				try (ZipFile zip = new ZipFile(tempZip.toFile())) {
 					validateManifest(zip);
 					apply(jobSession, zip, context, progressContent, progressSession);

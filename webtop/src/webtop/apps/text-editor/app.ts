@@ -695,7 +695,7 @@ export const App = {
 						vm.previewReady = false;
 					}
 					return ok;
-				});
+				}, { confirms: true });
 
 				if (options?.paths && options.paths.length > 0) {
 					for (const p of options.paths) {

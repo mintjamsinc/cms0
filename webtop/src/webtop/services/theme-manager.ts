@@ -1,9 +1,13 @@
 import { WebtopAPI } from './webtop-api.js';
 import { broadcastToFrames } from './frame-broadcast.js';
+import { WebtopDatabase } from './webtop-database.js';
 
-const APP_ID = 'webtop';
 const THEME_KEY = 'theme.mode';
 
+/**
+ * The theme of the Webtop, a setting of the workspace. The browser's database
+ * holds a copy, for when the server cannot be asked.
+ */
 export class ThemeManager {
 	#api: WebtopAPI;
 	#mode: string;
@@ -22,14 +26,18 @@ export class ThemeManager {
 		return this.#api.context?.currentUser?.id || '*';
 	}
 
+	get #scope(): string {
+		return WebtopDatabase.workspaceScope(this.#api.workspace);
+	}
+
 	async getThemeSetting(): Promise<string> {
-		const value = await this.#api.db.getUserSetting(this.#userID, APP_ID, THEME_KEY);
+		const value = await this.#api.db.getUserSetting(this.#userID, this.#scope, THEME_KEY);
 		return value || 'auto';
 	}
 
 	async setThemeSetting(mode: string): Promise<void> {
 		mode = mode || 'auto';
-		await this.#api.db.setUserSetting(this.#userID, APP_ID, THEME_KEY, mode);
+		await this.#api.db.setUserSetting(this.#userID, this.#scope, THEME_KEY, mode);
 		this.#mode = mode;
 	}
 
@@ -49,9 +57,14 @@ export class ThemeManager {
 		}
 	}
 
-	async init() {
+	/** @param setting The theme the server has for this workspace, if any. */
+	async init(setting?: string) {
 		this.#userID = this.#getUserID;
-		this.#mode = await this.getThemeSetting();
+		if (setting) {
+			await this.setThemeSetting(setting);
+		} else {
+			this.#mode = await this.getThemeSetting();
+		}
 		this.applyTheme();
 	}
 }

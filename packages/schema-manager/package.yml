@@ -9,7 +9,7 @@
 format: cms-package
 formatVersion: 1
 id: jp.mintjams.schema-manager
-version: 1.0.0
+version: 1.0.1
 title: Schema Manager
 description: The administrators' app for defining the properties that files carry, as metadata schemas. Content Browser uses the schemas to edit properties and to search by them.
 vendor:

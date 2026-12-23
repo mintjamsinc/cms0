@@ -1,9 +1,10 @@
 /**
  * Preferences Application
  *
- * User personalization settings: appearance (theme, wallpaper),
- * localization, profile (display name, avatar), security (password),
- * saved sessions, and the MCP connection.
+ * User personalization settings, in two groups. Shared by every workspace and
+ * kept in the system workspace: localization, profile (display name, avatar),
+ * security (password), linked accounts. Of the workspace the Webtop is opened
+ * in: appearance (theme, wallpaper), saved sessions, the MCP connection.
  */
 
 import { VDOM } from '@mintjamsinc/ichigojs';
@@ -13,6 +14,9 @@ import { SecurityServiceGraphQL, createPasskey, isWebAuthnSupported } from "../.
 import { McpServiceGraphQL, mcpServerName } from "./mcp-service-graphql.js";
 import { CONNECTIONS_CHANNEL } from "../../services/connections-service-graphql.js";
 import type { LinkedAccount, LinkedAccountProvider, LinkedAccounts } from "../../graphql/types.js";
+
+/** The sections whose settings each workspace has of its own; the others are kept in the system workspace. */
+const WORKSPACE_SECTIONS = new Set(['appearance', 'sessions', 'mcp']);
 
 // The channel the grant popup reports on; kept out of reactive data.
 let linkedChannel: BroadcastChannel | null = null;
@@ -191,7 +195,7 @@ const App = {
 			localizationError: '',
 
 			// Appearance - Wallpaper
-			wallpaperCatalog: [] as { id: string; url: string; timestamp: number }[],
+			wallpaperCatalog: [] as { id: string; url: string; timestamp: number; shared: boolean }[],
 			selectedWallpaperID: null as string | null,
 			currentWallpaperURL: null as string | null,
 			wallpaperDragOver: false,
@@ -281,7 +285,7 @@ const App = {
 
 			// MCP
 			mcpService: null as McpServiceGraphQL | null,
-			mcpWorkspace: '',
+			workspace: '',
 			mcp: null as McpConnection | null,
 			mcpWrite: false,
 			mcpUrl: '',
@@ -321,6 +325,12 @@ const App = {
 		};
 	},
 	computed: {
+		/** Where the settings of the shown section hold. */
+		scopeHint(): string {
+			return WORKSPACE_SECTIONS.has(this.section)
+				? this.t('app.preferences.scope.workspaceHint', { name: this.workspace })
+				: this.t('app.preferences.scope.sharedHint');
+		},
 		displayNameChanged() {
 			return this.displayName !== this.originalDisplayName;
 		},
@@ -409,7 +419,7 @@ const App = {
 				vm.idp = this.$markRaw(new IdpServiceGraphQL());
 				vm.securityService = this.$markRaw(new SecurityServiceGraphQL());
 				vm.mcpService = this.$markRaw(new McpServiceGraphQL());
-				vm.mcpWorkspace = instance.api.workspace;
+				vm.workspace = instance.api.workspace;
 				// A grant finished in a popup opened by this or another app: show it.
 				if (!linkedChannel) {
 					try {
@@ -647,11 +657,7 @@ const App = {
 			const username = vm.instance.currentUser?.id;
 			if (username) {
 				try {
-					await vm.idp.updatePreferences({
-						username,
-						category: 'appearance',
-						data: { theme: vm.theme },
-					});
+					await vm.instance.api.preferences.save(username, 'appearance', { theme: vm.theme });
 				} catch (e) {
 					console.warn('[Preferences] Failed to save appearance to server:', e);
 				}
@@ -663,67 +669,16 @@ const App = {
 		// Wallpaper
 		// =====================================================================
 
-		generateWallpaperFilename(): string {
-			const now = new Date();
-			const pad = (n: number, len = 2) => String(n).padStart(len, '0');
-			const ts =
-				now.getFullYear().toString() +
-				pad(now.getMonth() + 1) +
-				pad(now.getDate()) +
-				pad(now.getHours()) +
-				pad(now.getMinutes()) +
-				pad(now.getSeconds()) +
-				pad(now.getMilliseconds(), 3);
-			return `wallpaper_${ts}`;
-		},
-
-		async syncWallpapersFromServer(userID: string) {
-			const vm = this;
-			const systemContent = vm.instance.api.systemContent;
-			const wallpaperPath = `/home/users/${userID}/wallpapers`;
-
-			try {
-				const connection = await systemContent.listChildren(wallpaperPath);
-				if (!connection?.edges?.length) return;
-
-				for (const edge of connection.edges) {
-					const filename = edge.node?.name;
-					if (!filename) continue;
-					await vm.instance.api.wallpaper.ensureWallpaperRegistered(filename, userID);
-				}
-			} catch {
-				// Directory may not exist yet
-			}
-		},
-
 		async loadWallpaperCatalog() {
 			const vm = this;
-			const db = vm.instance.api.db;
-			const userID = vm.instance.currentUser?.id || '*';
-
-			if (userID !== '*') {
-				await vm.syncWallpapersFromServer(userID);
-			}
-
-			const allWallpapers: any[] = await db.getAll('wallpapers');
-			const catalog: { id: string; url: string; timestamp: number }[] = [];
-
-			for (const wp of allWallpapers) {
-				if (!wp.url) continue;
-				const keyParts = wp.id.split('/');
-				const wpUserID = keyParts[0];
-				if (wpUserID === '*' || wpUserID === userID) {
-					const wpName = keyParts.length >= 3 ? keyParts.slice(2).join('/') : wp.id;
-					catalog.push({ id: wpName, url: wp.url, timestamp: wp.timestamp });
-				}
-			}
-
+			const catalog = await vm.instance.api.wallpaper.listWallpapers();
 			vm.wallpaperCatalog = catalog;
 
 			const currentID = await vm.instance.api.wallpaper.getCurrentWallpaperID();
 			vm.selectedWallpaperID = currentID;
 
-			const currentWP = catalog.find(w => w.id === currentID);
+			const currentWP = catalog.find((w: { id: string }) => w.id === currentID)
+				|| catalog.find((w: { id: string }) => w.id === 'default');
 			vm.currentWallpaperURL = currentWP ? `${currentWP.url}?t=${currentWP.timestamp}` : null;
 		},
 
@@ -739,11 +694,7 @@ const App = {
 			const username = vm.instance.currentUser?.id;
 			if (username) {
 				try {
-					await vm.idp.updatePreferences({
-						username,
-						category: 'appearance',
-						data: { wallpaper: id },
-					});
+					await vm.instance.api.preferences.save(username, 'appearance', { wallpaper: id });
 				} catch (e) {
 					console.warn('[Preferences] Failed to save wallpaper to server:', e);
 				}
@@ -824,31 +775,12 @@ const App = {
 			const username = vm.instance.currentUser?.id;
 			if (!username) return;
 
-			const filename = vm.generateWallpaperFilename();
-			const wallpaperPath = `/home/users/${username}/wallpapers`;
-
 			try {
-				const systemContent = vm.instance.api.systemContent;
-				const uploadInfo = await systemContent.initiateMultipartUpload();
-				await systemContent.appendMultipartUploadData(uploadInfo.uploadId, file);
-				await systemContent.completeMultipartUpload(
-					uploadInfo.uploadId, wallpaperPath, filename, file.type, true,
-				);
-
-				const node = await systemContent.getNode(`${wallpaperPath}/${filename}`);
-				if (!node?.downloadUrl) return;
-
-				const timestamp = node.modified ? new Date(node.modified).getTime() : Date.now();
-				await vm.instance.api.wallpaper.addWallpaper({ id: filename, url: node.downloadUrl, timestamp });
-				await vm.instance.api.wallpaper.setCurrentWallpaperID(filename);
-				await vm.instance.api.wallpaper.applyWallpaper();
+				const filename = await vm.instance.api.wallpaper.uploadWallpaper(file);
+				if (!filename) return;
 
 				try {
-					await vm.idp.updatePreferences({
-						username,
-						category: 'appearance',
-						data: { wallpaper: filename },
-					});
+					await vm.instance.api.preferences.save(username, 'appearance', { wallpaper: filename });
 				} catch (e) {
 					console.warn('[Preferences] Failed to save wallpaper to server:', e);
 				}
@@ -1314,8 +1246,8 @@ const App = {
 
 		async downloadContentNodeAsFile(path: string): Promise<File | null> {
 			const vm = this;
-			const systemContent = vm.instance.api.systemContent;
-			const node = await systemContent.getNode(path);
+			// Dragged from a window of this desktop, so a file of this workspace.
+			const node = await vm.instance.api.content.getNode(path);
 			if (!node?.downloadUrl) return null;
 			const mime = node.mimeType || node.contentType || '';
 			if (!ACCEPTED_IMAGE_TYPES.test(mime) && !mime.startsWith('image/')) {
@@ -1944,12 +1876,12 @@ const App = {
 
 		async loadMcp() {
 			const vm = this;
-			if (!vm.instance || !vm.mcpService || !vm.mcpWorkspace) return;
+			if (!vm.instance || !vm.mcpService || !vm.workspace) return;
 			vm.mcpLoading = true;
 			vm.mcpError = '';
 			vm.mcp = null;
 			try {
-				vm.applyMcpConnection(await vm.mcpService.getConnection(vm.mcpWorkspace));
+				vm.applyMcpConnection(await vm.mcpService.getConnection(vm.workspace));
 			} catch (e: any) {
 				console.warn('[Preferences] MCP connection load failed:', e);
 				vm.setMcpError(vm.t('app.preferences.msg.mcpLoadFailed', undefined, 'Failed to load the MCP connection.'));
@@ -1963,7 +1895,7 @@ const App = {
 			this.mcpWrite = connection.write;
 			this.mcpUrl = window.location.origin + connection.endpointPath;
 			this.mcpCommand = 'claude mcp add --transport http '
-				+ mcpServerName(connection.serverName, window.location.hostname, this.mcpWorkspace)
+				+ mcpServerName(connection.serverName, window.location.hostname, this.workspace)
 				+ ' ' + this.mcpUrl;
 			this.mcpCopied = '';
 		},
@@ -1977,7 +1909,7 @@ const App = {
 			vm.mcpBusy = true;
 			vm.mcpError = '';
 			try {
-				const connection = await vm.mcpService!.setConnection(vm.mcpWorkspace, { enabled, write });
+				const connection = await vm.mcpService!.setConnection(vm.workspace, { enabled, write });
 				vm.applyMcpConnection(connection);
 				if (successMessage) vm.showToast(successMessage);
 			} catch (e: any) {

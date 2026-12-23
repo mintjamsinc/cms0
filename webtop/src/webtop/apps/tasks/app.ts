@@ -1316,14 +1316,14 @@ export const App = {
 		},
 
 		// =====================================================================
-		// Favorites (per-user, per-app, persisted via WebtopDatabase)
+		// Favorites (per user and workspace, in this browser via WebtopDatabase)
 		// =====================================================================
 
 		async loadFavorites() {
 			try {
 				const db = this.instance?.api?.db;
 				if (!db || !this.currentUserID) return;
-				const value = await db.getUserSetting(this.currentUserID, this.instance!.app.id, 'tasks/favorites');
+				const value = await db.getUserSetting(this.currentUserID, this.instance!.api.preferences.localScope(this.instance!.app.id), 'tasks/favorites');
 				if (value && typeof value === 'object') {
 					this.favorites = value as Favorites;
 				}
@@ -1336,9 +1336,11 @@ export const App = {
 			try {
 				const db = this.instance?.api?.db;
 				if (!db || !this.currentUserID) return;
-				await db.setUserSetting(this.currentUserID, this.instance!.app.id, 'tasks/favorites', this.favorites);
-			} catch {
-				// non-fatal
+				// A plain copy: IndexedDB refuses the reactive proxy.
+				const favorites: Favorites = { ...this.favorites };
+				await db.setUserSetting(this.currentUserID, this.instance!.api.preferences.localScope(this.instance!.app.id), 'tasks/favorites', favorites);
+			} catch (e) {
+				console.warn('[Tasks] Favorites could not be saved:', e);
 			}
 		},
 

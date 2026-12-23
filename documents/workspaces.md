@@ -16,7 +16,8 @@ shared by every other workspace:
 | Data | Workspace | Notes |
 | --- | --- | --- |
 | Users, groups, roles (`/home/users`, `/home/groups`, `/home/roles`) | `system` | Read by SSO (SAML SP/IdP) and by every workspace's principal resolution. Identity provisioning always writes here, regardless of which workspace's provisioning descriptor declared it. |
-| User profile, avatar, preferences, wallpapers | `system` | Personalisation that follows the user across workspaces. The webtop reads these through its dedicated system-workspace client. |
+| User profile, avatar, language and region, security, linked accounts | `system` | What belongs to the person and follows them across workspaces. The webtop reads these through its dedicated system-workspace client. |
+| Appearance (theme, wallpapers), desktop icons and widgets, favorites and smart folders of the Content Browser, sticky notes, saved sessions, MCP connection | each workspace | Kept in the user's home of the workspace the webtop is opened in (see *Settings per workspace* below). |
 | User working area (`/home/users/<id>/Desktop`) | each workspace | Created lazily on the user's first request to a workspace (see below). Files are not expected to move between workspaces. |
 | Content (`/content`), metadata schemas and mixins (`/etc/metadata/schemas`, `/etc/metadata/mixins`), i18n bundles (`/etc/i18n`) | each workspace | Defined and deployed per workspace. |
 | BPMN processes, Camel routes | each workspace | Each workspace runs its own engines; see service toggles below. |
@@ -237,10 +238,46 @@ section above).
 
 Identity provisioning creates the full home (`profile`, `preferences`,
 `Desktop`, avatar) in the `system` workspace. Content workspaces hold
-only the user's working area: on a user's first request to a workspace,
+the user's working area and the settings of that workspace: on a user's
+first request to a workspace,
 `/home/users/<id>/Desktop` is created automatically and the user is
 granted `jcr:all` on their home folder. Deleting a user removes the
 identity home and the per-workspace homes in every workspace.
+
+### Settings per workspace
+
+| Where in `/home/users/<id>` | What |
+| --- | --- |
+| `preferences/appearance` | The theme and which wallpaper is chosen |
+| `wallpapers/` | The user's own pictures |
+| `preferences/desktop`, `preferences/widgets` | The layout of the desktop icons and where the widgets are |
+| `preferences/content-browser` | The favorites and the smart folders of the Content Browser |
+| `sticky-notes/` | The text of the sticky notes, one file per note |
+| `sessions/` | The saved sessions |
+| `preferences/mcp` | The MCP connection (see `mcp-server.md`) |
+
+Until the user sets the appearance, the layout, the favorites or the smart
+folders in a workspace, the value of the `system` workspace is its **initial
+value**: a new workspace looks like `system` until something is changed
+there, and a later change in `system` does not reach a workspace that has its
+own value. The favorites and the smart folders are two values: changing one
+leaves the other as it is, and a list the user empties stays empty. The
+pictures of the `system` workspace are offered as wallpapers in every
+workspace and are deleted in `system`. A sticky note that comes with the
+initial widgets is copied into the workspace when it is first shown; from
+then on the two are separate notes.
+
+Saved sessions and the MCP connection have no initial value. A session names
+files of the workspace it was saved in and is listed only there. Sessions an
+earlier version saved in `preferences/desktop/sessions` of `system` are moved
+to `sessions/` when the workspace starts.
+
+Two things are kept for each workspace in the browser only, not in the home:
+the processes starred in Tasks and the path history of the Content Browser.
+They have no initial value and do not follow the user to another browser.
+
+Dates in the names of files and folders are in UTC, here as everywhere in the
+repository.
 
 A home is **closed to everyone but its owner**. The root of a workspace
 grants `jcr:read` to everyone, so each home denies it again before granting

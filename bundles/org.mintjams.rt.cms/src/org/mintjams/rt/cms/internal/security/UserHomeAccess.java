@@ -136,6 +136,19 @@ public final class UserHomeAccess {
 	}
 
 	/**
+	 * Lets the owner of a home only read a node of it: a setting that is changed
+	 * through the platform alone, not by editing the node. The caller saves the
+	 * session.
+	 */
+	public static void makeReadOnly(Node node, String userId) throws RepositoryException {
+		AccessControlManager acm = node.getSession().getAccessControlManager();
+		AccessControlList acl = (AccessControlList) JCRs.getAccessControlList(node);
+		acl.addAccessControlEntry(named(userId), false, acm.privilegeFromName(Privilege.JCR_ALL));
+		acl.addAccessControlEntry(named(userId), true, acm.privilegeFromName(Privilege.JCR_READ));
+		acm.setPolicy(node.getPath(), acl);
+	}
+
+	/**
 	 * Closes every home of the session's workspace and opens the profiles and
 	 * the avatars in them. The session must be allowed to change access control; the caller
 	 * saves it.

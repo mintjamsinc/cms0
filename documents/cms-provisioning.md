@@ -366,6 +366,27 @@ storage every node shares.
   folder's ACL, the closed `/etc/jcr/provisioning` and `/var/lib/provisioning`).
 - `ProvisioningRecords` — the application records.
 
+## Areas the platform closes
+
+The root of a workspace grants `jcr:read` to everyone, so an area that holds
+the platform's own records is closed with an `everyone` `jcr:read` deny.
+Administrators and service sessions are not subject to entries and go on
+reading and writing it.
+
+| Area | Holds | Descriptor | Workspaces |
+| --- | --- | --- | --- |
+| `/var/jobs` | The records of background jobs, with the paths they work on, and the ZIP files of archive downloads and imports | `records.yml` | every |
+| `/var/eip` | The exchange history, with captured headers and errors | `records.yml` | every |
+| `/var/mcp` | Who changed their MCP connection and which clients they authorized (see [mcp-server.md](mcp-server.md), *The history*) | `records.yml` | every |
+| `/var/operations` | The desired and actual state of the workspaces on each node | `operations.yml` | `system` |
+
+A user follows their own job with `jobProgress(jobId)` and collects the
+result from the download URL, which checks that the job is theirs; neither
+needs access to `/var/jobs`. The descriptors are applied at every start, so an
+installation made before they existed is closed when it starts with them. To
+let someone who is not an administrator read the exchange history, add an
+allow entry on `/var/eip/history` and keep the deny.
+
 ## Folder extensions
 
 The `extensions` section turns an app's extensions on for a folder, by

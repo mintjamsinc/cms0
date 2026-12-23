@@ -120,6 +120,9 @@ function appFrameDocuments(): Document[] {
 	return found;
 }
 
+// How long a window has to answer whether it may be closed before it is
+// brought to the front: by then it is asking the user.
+const CLOSE_QUESTION_MS = 200;
 // How long a toast stays, and how many stack at the corner at once.
 const TOAST_MS = 8000;
 const MAX_TOASTS = 4;
@@ -252,8 +255,13 @@ const WtDesktop = {
 			// Session save overlay
 			showSaveSessionOverlay: false,
 			sessionNameInput: '',
-			// Session picker overlay (shown at startup)
+			// Whether saving ends with signing out
+			sessionSaveSignsOut: false,
+			sessionSaving: false,
+			sessionSaveError: '',
+			// Session picker overlay (shown at startup, and from the start menu)
 			showSessionPicker: false,
+			sessionPickerAtStartup: false,
 			sessionPickerList: [] as SessionEntry[],
 			selectedSessionID: null as string | null,
 			// Restoring overlay
@@ -1375,11 +1383,14 @@ const WtDesktop = {
 			sessionStorage.clear();
 			window.location.href = '/bin/auth.cgi/saml2/logout?RelayState=' + encodeURIComponent('/');
 		},
-		showSaveSessionDialog() {
+		/** Asks for a name to save the open windows under; `signsOut` when saving is to end with signing out. */
+		showSaveSessionDialog(signsOut: boolean) {
 			const vm = this;
 			vm.sessionNameInput = new Date().toLocaleString(navigator.language || 'en-US', {
 				month: 'short', day: 'numeric', hour: 'numeric', minute: 'numeric',
 			});
+			vm.sessionSaveSignsOut = signsOut;
+			vm.sessionSaveError = '';
 			vm.showSaveSessionOverlay = true;
 			vm.isMenuOpen = false;
 			vm.$nextTick(() => {
@@ -1392,16 +1403,27 @@ const WtDesktop = {
 		},
 		async confirmSaveSession() {
 			const vm = this;
+			if (vm.sessionSaving) return;
 			const name = vm.sessionNameInput.trim() || 'Session';
+			vm.sessionSaving = true;
+			vm.sessionSaveError = '';
+			try {
+				await window.Webtop.api.session.saveSession(name, vm.captureWindowStates());
+			} catch (e) {
+				// The dialog stays, and so does the user: signing out now would lose the session.
+				console.warn('[Webtop] Failed to save session:', e);
+				vm.sessionSaveError = vm.t('webtop.session.save.failed', undefined, 'The session could not be saved.');
+				return;
+			} finally {
+				vm.sessionSaving = false;
+			}
 			vm.showSaveSessionOverlay = false;
 			vm.sessionNameInput = '';
-			try {
-				const windows = vm.captureWindowStates();
-				await window.Webtop.api.session.saveSession(name, windows);
-			} catch (e) {
-				console.warn('[Webtop] Failed to save session:', e);
+			if (vm.sessionSaveSignsOut) {
+				vm.signOut();
+				return;
 			}
-			vm.signOut();
+			notificationActions.info(vm.t('webtop.session.save.done', undefined, 'Session saved'), name);
 		},
 		captureWindowStates() {
 			return this.appInstances
@@ -1423,8 +1445,19 @@ const WtDesktop = {
 			if (window.Webtop.currentUser?.isAnonymous) return;
 			const sessions = await window.Webtop.api.session.listSessions();
 			if (sessions.length === 0) return;
+			vm.openSessionPicker(sessions, true);
+		},
+		/** "Restore session" of the start menu. */
+		async showRestoreSessionDialog() {
+			const vm = this;
+			vm.isMenuOpen = false;
+			vm.openSessionPicker(await window.Webtop.api.session.listSessions(), false);
+		},
+		openSessionPicker(sessions: SessionEntry[], atStartup: boolean) {
+			const vm = this;
 			vm.sessionPickerList = sessions;
 			vm.selectedSessionID = sessions[0]?.id ?? null;
+			vm.sessionPickerAtStartup = atStartup;
 			vm.showSessionPicker = true;
 		},
 		selectSession(id: string) {
@@ -1440,9 +1473,21 @@ const WtDesktop = {
 			const entry = vm.sessionPickerList.find((s: SessionEntry) => s.id === vm.selectedSessionID);
 			if (!entry) return;
 			vm.showSessionPicker = false;
+			const failed = (e: unknown) => {
+				console.warn('[Webtop] Failed to restore session:', e);
+				notificationActions.error(vm.t('webtop.session.restore.failed', undefined, 'The session could not be restored.'), entry.displayName);
+			};
+			// Read before any window is closed: a session that cannot be read changes nothing.
+			let data: SessionData;
+			try {
+				data = await window.Webtop.api.session.loadSession(entry.downloadUrl);
+			} catch (e) {
+				failed(e);
+				return;
+			}
+			if (!(await vm.closeAllWindows())) return;
 			vm.restoringSession = true;
 			try {
-				const data: SessionData = await window.Webtop.api.session.loadSession(entry.downloadUrl);
 				// Restore windows in z-order (bottom to top)
 				const windows = [...data.windows].sort((a, b) => (a.zIndex ?? 0) - (b.zIndex ?? 0));
 				for (const win of windows) {
@@ -1452,6 +1497,7 @@ const WtDesktop = {
 					const instance = new ApplicationInstance(app, window.Webtop);
 					(instance as any)._initialWindowState = {
 						x: scaled.x, y: scaled.y, width: scaled.width, height: scaled.height,
+						maximized: !!win.maximized,
 					};
 					if (win.launchOptions) (instance as any).launchOptions = win.launchOptions;
 					vm.appInstances.push(vm.$markRaw(instance));
@@ -1459,10 +1505,47 @@ const WtDesktop = {
 					await new Promise(r => setTimeout(r, 30));
 				}
 			} catch (e) {
-				console.warn('[Webtop] Failed to restore session:', e);
+				failed(e);
 			} finally {
 				vm.restoringSession = false;
 			}
+		},
+		/**
+		 * Closes every window, each one asked as when it is closed by itself.
+		 * The windows that only ask about unsaved changes come first, and
+		 * nothing is closed until all of them agree; an answer that keeps a
+		 * window open stops it. Returns whether all windows are closed.
+		 */
+		async closeAllWindows(): Promise<boolean> {
+			const vm = this;
+			const isOpen = (instance: ApplicationInstance) => vm.appInstances.some((i: ApplicationInstance) => i.id === instance.id);
+			const ask = async (instance: ApplicationInstance): Promise<boolean> => {
+				// Still not answered after a moment: it is asking the user, so it has to be seen.
+				const timer = setTimeout(() => vm.restoreWindow(instance), CLOSE_QUESTION_MS);
+				try {
+					return await instance.canClose();
+				} finally {
+					clearTimeout(timer);
+				}
+			};
+			const instances: ApplicationInstance[] = vm.appInstances.slice();
+			const confirming = instances.filter((i) => i.confirmsClose);
+			for (const instance of confirming) {
+				if (isOpen(instance) && !(await ask(instance))) return false;
+			}
+			for (const instance of instances.filter((i) => !i.confirmsClose)) {
+				if (!isOpen(instance)) continue;
+				if (!(await ask(instance))) return false;
+				vm.closeInstance(instance);
+			}
+			for (const instance of confirming) {
+				if (isOpen(instance)) vm.closeInstance(instance);
+			}
+			return true;
+		},
+		/** Takes a window away that has agreed to be closed. */
+		closeInstance(instance: ApplicationInstance) {
+			document.dispatchEvent(new CustomEvent('app-instance-closed', { detail: { id: instance.id } }));
 		},
 		/**
 		 * Reactive i18n lookup for the shell. Reads the localization snapshot so

@@ -1,0 +1,16 @@
+# Provisioning for the operations state of the workspaces (system only).
+#
+#   /var/operations   the desired state of every workspace and the state each
+#                     node reports, with its error messages
+#
+# The root of a workspace grants jcr:read to everyone, so the area is closed
+# with an explicit deny. The platform reads and writes it with service sessions,
+# and administrators read it, which access control does not apply to.
+
+nodes:
+  - path: /var/operations
+    primaryType: nt:folder
+    acl:
+      - principal: everyone
+        privileges: jcr:read
+        effect: deny

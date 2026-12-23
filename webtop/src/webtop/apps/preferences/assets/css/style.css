@@ -27,6 +27,26 @@
  * .toolbar-group .btn-icon.active filled-toggle look — see webtop-app.css.
  * .section-toggle is kept as a semantic marker, matching identity-manager. */
 
+/* The two groups of sections: shared by every workspace, and of this one. The
+ * name of a group is written before it where there is room; it is always the
+ * group's tooltip. */
+.pref-nav-group {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.5rem;
+}
+
+.pref-nav-label {
+	display: none;
+	font-size: 12px;
+}
+
+@media (min-width: 46rem) {
+	.pref-nav-label {
+		display: inline;
+	}
+}
+
 /* Content body — single pane */
 .content-main {
 	/* Shared frame in webtop-app.css; app-specific extras only */
@@ -48,6 +68,13 @@
 	font-size: 18px;
 	margin: 0;
 	color: var(--text-color);
+}
+
+/* Where the section's settings hold; a caption over its title */
+.pref-scope-hint {
+	margin-bottom: -1.5rem;
+	font-size: 12px;
+	color: var(--text-soft-color);
 }
 
 /* Property group heading (labels/rows now come from wt-field) */

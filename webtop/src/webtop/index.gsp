@@ -83,8 +83,16 @@
 				</div>
 				<div class="divider"></div>
 				<div class="side-menu-footer">
-					<div class="ps-3 d-flex justify-content-start align-items-center c-pointer menu-on-hover py-2" @click="showSaveSessionDialog">
+					<div class="ps-3 d-flex justify-content-start align-items-center c-pointer menu-on-hover py-2" @click="showSaveSessionDialog(false)">
 						<div class="icon-block"><i class="bi bi-floppy"></i></div>
+						<div class="menu-text pe-1 text-truncate">{{ t('webtop.menu.saveSession') }}</div>
+					</div>
+					<div class="ps-3 d-flex justify-content-start align-items-center c-pointer menu-on-hover py-2" @click="showRestoreSessionDialog">
+						<div class="icon-block"><i class="bi bi-clock-history"></i></div>
+						<div class="menu-text pe-1 text-truncate">{{ t('webtop.menu.restoreSession') }}</div>
+					</div>
+					<div class="ps-3 d-flex justify-content-start align-items-center c-pointer menu-on-hover py-2" @click="showSaveSessionDialog(true)">
+						<div class="icon-block"><i class="bi bi-door-open"></i></div>
 						<div class="menu-text pe-1 text-truncate">{{ t('webtop.menu.saveSessionAndSignOut') }}</div>
 					</div>
 					<div class="ps-3 d-flex justify-content-start align-items-center c-pointer menu-on-hover py-2" @click="signOut">
@@ -297,16 +305,20 @@
 							<div class="mb-3">{{ t('webtop.session.save.desc') }}</div>
 							<label class="dialog-label">{{ t('webtop.session.save.nameLabel') }}</label>
 							<input v-model="sessionNameInput" type="text" class="wt w-100" ref="sessionNameField" :placeholder="t('webtop.session.save.namePlaceholder')">
+							<div v-if="sessionSaveError" class="session-error mt-2">{{ sessionSaveError }}</div>
 						</div>
 						<div class="dialog-footer">
 							<button class="wt" @click="cancelSaveSession">{{ t('common.cancel') }}</button>
-							<button class="wt wt-primary" @click="confirmSaveSession"><i class="bi bi-box-arrow-left me-2"></i>{{ t('webtop.session.save.confirm') }}</button>
+							<button class="wt wt-primary" :disabled="sessionSaving" @click="confirmSaveSession">
+								<template v-if="sessionSaveSignsOut"><i class="bi bi-box-arrow-left me-2"></i>{{ t('webtop.session.save.confirm') }}</template>
+								<template v-else><i class="bi bi-floppy me-2"></i>{{ t('common.save') }}</template>
+							</button>
 						</div>
 					</div>
 				</div>
 			</div>
 
-			<!-- Session: picker (startup) -->
+			<!-- Session: picker (startup, and "Restore session" of the start menu) -->
 			<div v-if="showSessionPicker" class="session-overlay">
 				<div class="dialog-frame" style="max-width: 32rem;">
 					<div class="island p-2">
@@ -314,8 +326,10 @@
 							<h3>{{ t('webtop.session.restore.title') }}</h3>
 						</div>
 						<div class="dialog-body">
-							<div class="mb-3">{{ t('webtop.session.restore.desc') }}</div>
-							<div class="session-list">
+							<div v-if="sessionPickerAtStartup" class="mb-3">{{ t('webtop.session.restore.desc') }}</div>
+							<div v-else-if="sessionPickerList.length === 0">{{ t('webtop.session.restore.empty') }}</div>
+							<div v-else class="mb-3">{{ t('webtop.session.restore.closes') }}</div>
+							<div v-if="sessionPickerList.length > 0" class="session-list">
 								<div v-for="s in sessionPickerList" :key="s.id"
 									class="session-item" :class="{ selected: selectedSessionID === s.id }"
 									@click="selectSession(s.id)">
@@ -325,7 +339,7 @@
 							</div>
 						</div>
 						<div class="dialog-footer">
-							<button class="wt" @click="skipSessionRestore">{{ t('webtop.session.restore.fresh') }}</button>
+							<button class="wt" @click="skipSessionRestore">{{ sessionPickerAtStartup ? t('webtop.session.restore.fresh') : t('common.cancel') }}</button>
 							<span class="flex-grow-1"><!-- spacer --></span>
 							<button class="wt wt-primary" :disabled="!selectedSessionID" @click="restoreSelectedSession"><i class="bi bi-clock-history me-2"></i>{{ t('webtop.session.restore.confirm') }}</button>
 						</div>

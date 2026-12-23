@@ -29,36 +29,45 @@
 
 		<!-- Top Toolbar (translucent) -->
 		<nav class="nav-bar window-drag-region">
-			<!-- Left: section icons -->
-			<div class="toolbar-group">
-				<button class="btn-icon section-toggle" :class="{active: section === 'appearance'}"
-					@click="selectSection('appearance')" :title="t('app.preferences.nav.appearance')">
-					<i class="bi bi-palette"></i>
-				</button>
-				<button class="btn-icon section-toggle" :class="{active: section === 'localization'}"
-					@click="selectSection('localization')" :title="t('app.preferences.nav.localization')">
-					<i class="bi bi-globe2"></i>
-				</button>
-				<button class="btn-icon section-toggle" :class="{active: section === 'profile'}"
-					@click="selectSection('profile')" :title="t('app.preferences.nav.profile')">
-					<i class="bi bi-person-circle"></i>
-				</button>
-				<button class="btn-icon section-toggle" :class="{active: section === 'security'}"
-					@click="selectSection('security')" :title="t('app.preferences.nav.security')">
-					<i class="bi bi-shield-lock"></i>
-				</button>
-				<button class="btn-icon section-toggle" :class="{active: section === 'sessions'}"
-					@click="selectSection('sessions')" :title="t('app.preferences.nav.sessions')">
-					<i class="bi bi-layout-text-window-reverse"></i>
-				</button>
-				<button class="btn-icon section-toggle" :class="{active: section === 'mcp'}"
-					@click="selectSection('mcp')" :title="t('app.preferences.nav.mcp')">
-					<i class="bi bi-plug"></i>
-				</button>
-				<button class="btn-icon section-toggle" :class="{active: section === 'linked'}"
-					@click="selectSection('linked')" :title="t('app.preferences.nav.linked')">
-					<i class="bi bi-link-45deg"></i>
-				</button>
+			<!-- Left: section icons. What is kept in the system workspace, for every workspace -->
+			<div class="pref-nav-group" :title="t('app.preferences.scope.shared')">
+				<span class="pref-nav-label">{{ t('app.preferences.scope.shared') }}</span>
+				<div class="toolbar-group">
+					<button class="btn-icon section-toggle" :class="{active: section === 'localization'}"
+						@click="selectSection('localization')" :title="t('app.preferences.nav.localization')">
+						<i class="bi bi-globe2"></i>
+					</button>
+					<button class="btn-icon section-toggle" :class="{active: section === 'profile'}"
+						@click="selectSection('profile')" :title="t('app.preferences.nav.profile')">
+						<i class="bi bi-person-circle"></i>
+					</button>
+					<button class="btn-icon section-toggle" :class="{active: section === 'security'}"
+						@click="selectSection('security')" :title="t('app.preferences.nav.security')">
+						<i class="bi bi-shield-lock"></i>
+					</button>
+					<button class="btn-icon section-toggle" :class="{active: section === 'linked'}"
+						@click="selectSection('linked')" :title="t('app.preferences.nav.linked')">
+						<i class="bi bi-link-45deg"></i>
+					</button>
+				</div>
+			</div>
+			<!-- What each workspace has of its own -->
+			<div class="pref-nav-group" :title="t('app.preferences.scope.workspace')">
+				<span class="pref-nav-label">{{ t('app.preferences.scope.workspace') }}</span>
+				<div class="toolbar-group">
+					<button class="btn-icon section-toggle" :class="{active: section === 'appearance'}"
+						@click="selectSection('appearance')" :title="t('app.preferences.nav.appearance')">
+						<i class="bi bi-palette"></i>
+					</button>
+					<button class="btn-icon section-toggle" :class="{active: section === 'sessions'}"
+						@click="selectSection('sessions')" :title="t('app.preferences.nav.sessions')">
+						<i class="bi bi-layout-text-window-reverse"></i>
+					</button>
+					<button class="btn-icon section-toggle" :class="{active: section === 'mcp'}"
+						@click="selectSection('mcp')" :title="t('app.preferences.nav.mcp')">
+						<i class="bi bi-plug"></i>
+					</button>
+				</div>
 			</div>
 
 			<span class="nav-spacer"></span>
@@ -92,6 +101,7 @@
 				</div>
 
 				<div class="pref-pane">
+					<div class="pref-scope-hint">{{ scopeHint }}</div>
 
 					<!-- ========== Appearance ========== -->
 					<template v-if="section === 'appearance'">
@@ -158,7 +168,7 @@
 										<div v-if="wp.id === selectedWallpaperID" class="pref-wallpaper-check">
 											<i class="bi bi-check-lg"></i>
 										</div>
-										<button v-if="wp.id !== 'default' && wp.id !== selectedWallpaperID"
+										<button v-if="!wp.shared && wp.id !== selectedWallpaperID"
 											class="pref-wallpaper-delete"
 											@click.stop="deleteWallpaper(wp.id)"
 											:title="t('common.delete')">
@@ -448,10 +458,6 @@
 							<h2 class="pref-section-title">{{ t('app.preferences.mcp.title') }}</h2>
 							<div class="text-muted mt-2">{{ t('app.preferences.mcp.desc') }}</div>
 						</div>
-
-						<wt-field :label="t('app.preferences.mcp.workspace')">
-							<div>{{ mcpWorkspace }}</div>
-						</wt-field>
 
 						<div class="property-group">
 							<div v-if="mcpLoading" class="text-muted fs-small">{{ t('common.loading') }}</div>

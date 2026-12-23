@@ -738,7 +738,7 @@ const App = {
 				// Set beforeClose callback
 				instance.setBeforeCloseCallback(async () => {
 					return await vm.confirmClose();
-				});
+				}, { confirms: true });
 
 				// Load file(s) from launch options
 				if (options?.paths && options.paths.length > 0) {

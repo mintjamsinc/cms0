@@ -1752,6 +1752,10 @@ body {
 	border-color: var(--primary-color);
 }
 
+.session-error {
+	color: var(--danger-color);
+}
+
 /* The list to pick the app that opens a file (instance.open with choose):
    placed over the window that asked, which stays in sight behind it. */
 .open-chooser-overlay {

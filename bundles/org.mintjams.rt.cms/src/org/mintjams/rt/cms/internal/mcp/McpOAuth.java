@@ -418,8 +418,10 @@ final class McpOAuth {
 			McpConnections.addClient(fWorkspaceName, user.getName(), connection.getGeneration(),
 					new McpConnections.Client(client.fName, target, now));
 		} catch (Throwable ex) {
-			// The list is there for the user to look at; the authorization does not depend on it.
-			CmsService.getLogger(McpOAuth.class).warn("Could not record the MCP client of " + user.getName(), ex);
+			// The administrators rely on the history: a client that is not in it is not authorized.
+			CmsService.getLogger(McpOAuth.class).error("Could not record the MCP client of " + user.getName(), ex);
+			redirectError(response, redirectUri, state, issuer, "server_error", "The authorization could not be recorded.");
+			return;
 		}
 		CmsService.getLogger(McpOAuth.class).info("MCP client authorized: user=" + user.getName() + " workspace="
 				+ fWorkspaceName + " client=" + client.fName + " redirect=" + target);

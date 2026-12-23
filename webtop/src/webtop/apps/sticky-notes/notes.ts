@@ -3,10 +3,15 @@
  *
  * Each note is one placement of the app's `note` widget on the desktop. The
  * shell keeps where the placement is; the note's text and colour are a JSON
- * file named after the placement id in the user's home of the system
- * workspace:
+ * file named after the placement id in the user's home of the workspace the
+ * desktop belongs to, as the placements do:
  *
  *   /home/users/<user>/sticky-notes/<placement id>.json
+ *
+ * A desktop that has no placements of its own yet starts with those of the
+ * system workspace, and so with its notes. Such a note is copied into the
+ * workspace when it is first shown there; from then on the two are apart, and
+ * removing one leaves the other.
  *
  * Version 2 keeps the note as a Tiptap document (`doc`, the same editor as
  * the Memo app) next to its plain text (`text`), which the list window
@@ -85,7 +90,9 @@ function toNote(value: unknown): Note | null {
 
 export interface NoteStoreServices {
 	userId: string;
-	content: any;       // api.systemContent
+	workspace: string;  // api.workspace
+	content: any;       // api.content
+	systemContent: any; // api.systemContent
 }
 
 export class NoteStore {
@@ -105,11 +112,33 @@ export class NoteStore {
 
 	/** The note of a placement, or null when nothing has been written yet. */
 	async load(id: string): Promise<Note | null> {
+		return await this.#read(this.#services.content, id);
+	}
+
+	/**
+	 * The note of a placement that is about to be shown: load(), and when the
+	 * workspace has none, a copy of the system workspace's.
+	 */
+	async open(id: string): Promise<Note | null> {
+		const note = await this.load(id);
+		if (note || this.#services.workspace === 'system') return note;
+		const initial = await this.#read(this.#services.systemContent, id);
+		if (initial) {
+			try {
+				await this.save(id, initial);
+			} catch (err) {
+				console.warn('[Sticky Notes] A note could not be copied into the workspace:', err);
+			}
+		}
+		return initial;
+	}
+
+	async #read(content: any, id: string): Promise<Note | null> {
 		try {
-			const node = await this.#services.content.getNode(this.pathOf(id));
+			const node = await content.getNode(this.pathOf(id));
 			return node?.downloadUrl ? await this.#fetch(node.downloadUrl) : null;
-		} catch (err) {
-			console.warn('[Sticky Notes] A note could not be read:', err);
+		} catch (err: any) {
+			if (err?.code !== 'NOT_FOUND') console.warn('[Sticky Notes] A note could not be read:', err);
 			return null;
 		}
 	}

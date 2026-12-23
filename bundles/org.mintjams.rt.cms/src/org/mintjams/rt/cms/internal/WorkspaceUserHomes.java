@@ -28,6 +28,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 import javax.jcr.Node;
+import javax.jcr.RepositoryException;
 import javax.jcr.Session;
 import javax.jcr.security.Privilege;
 
@@ -38,10 +39,11 @@ import org.mintjams.rt.cms.internal.security.UserHomeAccess;
 /**
  * Lazily materialises a user's home directory in a content workspace.
  *
- * Identity — the user profile, preferences, avatar — always lives in the
- * system workspace, where identity provisioning creates the full home.
- * Content workspaces hold only the user's working area
- * ({@code /home/users/<id>/Desktop}); since workspaces can be created at
+ * Identity — the user profile, avatar and most preferences — always lives in
+ * the system workspace, where identity provisioning creates the full home.
+ * Content workspaces hold the user's working area
+ * ({@code /home/users/<id>/Desktop}) and the settings that belong to one
+ * workspace, such as the MCP connection; since workspaces can be created at
  * any time and users may never enter most of them, the working area is
  * created on the user's first request to the workspace rather than being
  * provisioned eagerly for every user in every workspace.
@@ -95,7 +97,12 @@ public class WorkspaceUserHomes {
 		}
 	}
 
-	private static void createUserHome(String workspaceName, String userId) throws Exception {
+	/**
+	 * Creates the user's home in a content workspace, or completes it. The
+	 * {@code system} workspace is not for this: its homes are created with the
+	 * users.
+	 */
+	public static void createUserHome(String workspaceName, String userId) throws RepositoryException {
 		// Regular users cannot write under /home; the home is created with
 		// service privileges and then handed to the user via an ACE.
 		Session session = CmsService.getRepository().login(new CmsServiceCredentials(), workspaceName);

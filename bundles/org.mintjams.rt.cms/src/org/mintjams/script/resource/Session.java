@@ -45,6 +45,8 @@ import org.mintjams.jcr.security.PrincipalProvider;
 import org.mintjams.jcr.security.RolePrincipal;
 import org.mintjams.jcr.security.UserPrincipal;
 import org.mintjams.rt.cms.internal.CmsService;
+import org.mintjams.rt.cms.internal.WorkspaceUserSessions;
+import org.mintjams.rt.cms.internal.mcp.McpConnections;
 import org.mintjams.rt.cms.internal.provisioning.Provisioner;
 import org.mintjams.rt.cms.internal.script.WorkspaceScriptContext;
 import org.mintjams.rt.cms.internal.script.resource.CheckedInResource;
@@ -275,6 +277,8 @@ public class Session implements Closeable, Adaptable {
 				provisioner.provision(jcrPath.resolve("provisioning"));
 				provisioner.protectUserHomes();
 			}
+			McpConnections.moveEarlierConnections(fContext.getWorkspaceName());
+			WorkspaceUserSessions.moveEarlierSessions(fContext.getWorkspaceName());
 			Set<String> seedPaths = Collections.emptySet();
 			if (seed != null) {
 				seedPaths = seed.deploy();

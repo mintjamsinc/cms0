@@ -1,8 +1,9 @@
 // Where the user's desktop widgets are placed.
 //
-// Placements are kept in the user's preferences (category `widgets`) as one
-// JSON string property, the same shape content-browser uses, so they follow
-// the user to every browser and arrive live through `preferenceChanged`. The
+// Placements are kept in the user's preferences of the workspace (category
+// `widgets`, workspace-preferences.ts) as one JSON string property, so they
+// follow the user to every browser and arrive live through
+// `preferenceChanged`; each workspace has its own. The
 // shell keeps only where a placement is; what a widget shows (a note's text,
 // a timer) is the app's own data, keyed by the placement id.
 //
@@ -392,9 +393,7 @@ export class WidgetStore {
 
 	async load(): Promise<WidgetPlacement[]> {
 		try {
-			const node = await this.#api.systemContent.getNode(`/home/users/${this.#userId}/preferences/${CATEGORY}`);
-			const prop = (node?.properties || []).find((p: any) => p.name === PROPERTY);
-			const raw = prop?.propertyValue?.value;
+			const raw = (await this.#api.preferences.load(this.#userId, CATEGORY))[PROPERTY];
 			this.#lastWritten = typeof raw === 'string' ? raw : null;
 			return parsePlacements(raw);
 		} catch {
@@ -423,11 +422,7 @@ export class WidgetStore {
 		this.#inFlight++;
 		try {
 			this.#lastWritten = value;
-			await this.#api.idp.updatePreferences({
-				username: this.#userId,
-				category: CATEGORY,
-				data: { [PROPERTY]: value },
-			});
+			await this.#api.preferences.save(this.#userId, CATEGORY, { [PROPERTY]: value });
 		} catch (e) {
 			console.warn('[Webtop] Failed to save widget placements:', e);
 		} finally {

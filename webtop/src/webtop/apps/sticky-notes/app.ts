@@ -81,10 +81,10 @@ const App = {
 				refreshLocalization(vm.localization, vm.instance);
 				document.documentElement.dataset.theme = instance.api.theme.currentTheme || 'light';
 
-				store = new NoteStore({ userId: instance.currentUser?.id || '', content: instance.api.systemContent });
+				store = new NoteStore({ userId: instance.currentUser?.id || '', workspace: instance.api.workspace, content: instance.api.content, systemContent: instance.api.systemContent });
 				unsubscribeWidgets = instance.onWidgetsChanged(() => vm.scheduleRefresh());
 				try {
-					unwatchFolder = instance.api.systemEventHub.watchNode(store.folder, () => vm.scheduleRefresh(), true);
+					unwatchFolder = instance.api.eventHub.watchNode(store.folder, () => vm.scheduleRefresh(), true);
 				} catch (e) {
 					console.warn('[Sticky Notes] Note changes cannot be watched:', e);
 				}

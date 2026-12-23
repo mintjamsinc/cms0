@@ -9,7 +9,7 @@
 format: cms-package
 formatVersion: 1
 id: jp.mintjams.eip-modeler
-version: 1.0.0
+version: 1.0.1
 title: EIP Modeler
 description: Designs integration flows, such as passing data between systems or work that runs on a schedule, from the parts of the Enterprise Integration Patterns.
 vendor:

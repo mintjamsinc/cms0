@@ -76,6 +76,14 @@ Independent of the route property, three exchange headers control the
 | `mi:history.header.excludes` | Patterns of headers to withhold even when included. |
 | `mi:history.businessKey` | Free-form correlation key, recorded and indexed as `mi:businessKey`. |
 
+## Who can read it
+
+`/var/eip` is closed to everyone but administrators (`provisioning/records.yml`,
+see [cms-provisioning.md](cms-provisioning.md), *Areas the platform closes*).
+`historyExchanges`, `historyExchange` and `routeStats` read it as the caller,
+so for anyone else the lists are empty and the counts zero. To open the
+history to others, add an allow entry on `/var/eip/history`.
+
 ## Retention
 
 There is no automatic pruning of `/var/eip/history` yet. Until a retention

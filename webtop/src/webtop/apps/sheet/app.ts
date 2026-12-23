@@ -499,7 +499,7 @@ export const App = {
 					if (event.type === MUTATION) vm.scheduleModifiedCheck();
 				});
 
-				instance.setBeforeCloseCallback(async () => vm.confirmClose());
+				instance.setBeforeCloseCallback(async () => vm.confirmClose(), { confirms: true });
 
 				if (options?.path || options?.file) {
 					await vm.loadFile(options.path || '', options.file);

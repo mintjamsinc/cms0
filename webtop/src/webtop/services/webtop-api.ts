@@ -3,6 +3,7 @@ import { ThemeManager } from './theme-manager.js';
 import { LocalizationManager } from './localization-manager.js';
 import { WallpaperManager } from './wallpaper-manager.js';
 import { SessionManager } from './session-manager.js';
+import { WorkspacePreferences } from './workspace-preferences.js';
 import { ResourceManager, ResourceResolver } from './resource-manager.js';
 import { WebtopServiceGraphQL } from './webtop-service-graphql.js';
 
@@ -29,6 +30,7 @@ export class WebtopAPI {
 	#localization: LocalizationManager;
 	#wallpaper: WallpaperManager;
 	#session: SessionManager;
+	#preferences: WorkspacePreferences;
 	#resourceResolver: ResourceResolver;
 	#resource: ResourceManager;
 
@@ -44,7 +46,7 @@ export class WebtopAPI {
 	#cloudGraphQL: CloudServiceGraphQL;
 	#eventHub: EventHub;
 
-	// System workspace services (for user home data: preferences, avatars, etc.)
+	// System workspace services (for what belongs to the user, not to a workspace: profile, avatar, language)
 	#systemGraphQLClient: GraphQLClient;
 	#systemContentGraphQL: ContentServiceGraphQL;
 	#systemCloudGraphQL: CloudServiceGraphQL;
@@ -83,6 +85,12 @@ export class WebtopAPI {
 		this.#connectionsGraphQL = new ConnectionsServiceGraphQL(this.#systemGraphQLClient);
 		this.#systemCloudGraphQL = new CloudServiceGraphQL(this.#systemGraphQLClient);
 		this.#systemEventHub = createEventHub('system');
+		this.#preferences = new WorkspacePreferences({
+			workspace: this.#workspace,
+			content: this.#contentGraphQL,
+			systemContent: this.#systemContentGraphQL,
+			idp: new IdpServiceGraphQL(this.#graphqlClient),
+		});
 
 		console.log('[WebtopAPI] Initialized with workspace:', this.#workspace);
 	}
@@ -102,6 +110,8 @@ export class WebtopAPI {
 	get i18n() { return this.#context.i18n; }
 	get wallpaper() { return this.#wallpaper; }
 	get session() { return this.#session; }
+	/** The user's preferences of this workspace: appearance, desktop icons, widgets, favorites of the Content Browser. */
+	get preferences() { return this.#preferences; }
 	get resourceResolver() { return this.#resourceResolver; }
 	get resource() { return this.#resource; }
 	// GraphQL services (new API)
@@ -135,9 +145,16 @@ export class WebtopAPI {
 			return;
 		}
 
-		await this.#theme.init();
+		let appearance: Record<string, string> = {};
+		try {
+			appearance = await this.#preferences.load(this.#context.currentUser.id, 'appearance');
+		} catch (e) {
+			// The browser's copy of the last one is used.
+			console.warn('[WebtopAPI] The appearance could not be read:', e);
+		}
+		await this.#theme.init(appearance['theme']);
 		await this.#localization.init();
-		await this.#wallpaper.init();
+		await this.#wallpaper.init(appearance['wallpaper']);
 
 		// コンテンツを取得する
 		for (const id in this.#context.resourcePaths) {
@@ -183,20 +200,22 @@ export class WebtopAPI {
 	// =========================================================================
 
 	/**
-	 * Subscribe to the dedicated preferenceChanged subscription.
+	 * Subscribe to the dedicated preferenceChanged subscription, of the system
+	 * workspace for what belongs to the user and of this one for what is set
+	 * per workspace.
 	 * The server reads the JCR node properties and delivers them directly in the
 	 * SSE payload — no follow-up query required on the client (steps 6–9).
 	 */
 	#setupPreferencesSubscription(userId: string): void {
-		const unsub = this.#systemEventHub.watchPreferences(
-			userId,
-			(event: PreferenceChangeEvent) => {
-				this.#onPreferenceChanged(event).catch(e => {
-					console.warn('[WebtopAPI] Preferences sync error:', e);
-				});
-			}
+		const failed = (e: unknown) => console.warn('[WebtopAPI] Preferences sync error:', e);
+		this.#preferenceUnsubscribers.push(
+			this.#systemEventHub.watchPreferences(userId, (event: PreferenceChangeEvent) => {
+				this.#onUserPreferenceChanged(event).catch(failed);
+			}),
+			this.#eventHub.watchPreferences(userId, (event: PreferenceChangeEvent) => {
+				this.#onWorkspacePreferenceChanged(event).catch(failed);
+			}),
 		);
-		this.#preferenceUnsubscribers.push(unsub);
 	}
 
 	#setupAvatarSubscription(userId: string): void {
@@ -218,7 +237,7 @@ export class WebtopAPI {
 	}
 
 	#setupWallpaperSubscription(userId: string): void {
-		const unsub = this.#systemEventHub.watchWallpapers(
+		const unsub = this.#eventHub.watchWallpapers(
 			userId,
 			(event: WallpaperChangeEvent) => {
 				this.#onWallpaperChanged(event).catch(e => {
@@ -230,30 +249,29 @@ export class WebtopAPI {
 	}
 
 	async #onWallpaperChanged(event: WallpaperChangeEvent): Promise<void> {
-		const { action, filename, userId } = event;
+		const { action, filename } = event;
 
 		if (action === 'deleted') {
-			const key = `${userId}/webtop/${filename}`;
 			const currentID = await this.#wallpaper.getCurrentWallpaperID();
-			await this.#db.delete('wallpapers', key);
+			await this.#wallpaper.forgetWallpaper(filename);
 			if (currentID === filename) {
 				await this.#wallpaper.setCurrentWallpaperID('default');
 				await this.#wallpaper.applyWallpaper();
 			}
 		} else {
 			// added or updated — ensure the local record reflects the server state
-			await this.#wallpaper.ensureWallpaperRegistered(filename, userId);
+			await this.#wallpaper.ensureWallpaperRegistered(filename);
 		}
 
 		broadcastToFrames({ type: 'wallpaper-catalog-changed' });
 	}
 
 	/**
-	 * Called when a preferenceChanged event arrives from the server.
+	 * Called when a preferenceChanged event of the system workspace arrives.
 	 * The event already contains the updated property values, so no extra
 	 * query is needed.
 	 */
-	async #onPreferenceChanged(event: PreferenceChangeEvent): Promise<void> {
+	async #onUserPreferenceChanged(event: PreferenceChangeEvent): Promise<void> {
 		if (event.category === 'profile') {
 			// The shell's own name in the menubar. An app that shows the
 			// profile watches preferenceChanged itself (systemEventHub).
@@ -279,7 +297,10 @@ export class WebtopAPI {
 			}
 			return;
 		}
+	}
 
+	/** Called when a preferenceChanged event of this workspace arrives. */
+	async #onWorkspacePreferenceChanged(event: PreferenceChangeEvent): Promise<void> {
 		if (event.category === 'widgets') {
 			// Desktop widget placements changed in another tab or browser
 			// (or this one's own save echoing back); the shell reconciles.
@@ -323,7 +344,7 @@ export class WebtopAPI {
 		if (serverWallpaper) {
 			const localWallpaper = await this.#wallpaper.getCurrentWallpaperID();
 			if (serverWallpaper !== localWallpaper) {
-				await this.#wallpaper.ensureWallpaperRegistered(serverWallpaper, event.userId);
+				await this.#wallpaper.ensureWallpaperRegistered(serverWallpaper);
 				await this.#wallpaper.setCurrentWallpaperID(serverWallpaper);
 				await this.#wallpaper.applyWallpaper();
 				changed = true;

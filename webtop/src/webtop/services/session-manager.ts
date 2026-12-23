@@ -34,6 +34,18 @@ export interface SessionEntry {
 	downloadUrl: string;
 }
 
+/** How many saved sessions are listed at most. */
+const MAX_SESSIONS = 200;
+
+function sessionsPath(userId: string): string {
+	return `/home/users/${userId}/sessions`;
+}
+
+/**
+ * The saved sessions: which windows were open, and where. A session belongs to
+ * the workspace it was saved in, as the files its windows show do, and is kept
+ * in the user's home there.
+ */
 export class SessionManager {
 	#api;
 
@@ -43,16 +55,8 @@ export class SessionManager {
 	}
 
 	generateSessionFilename(): string {
-		const now = new Date();
-		const pad = (n: number, len = 2) => String(n).padStart(len, '0');
-		const ts =
-			now.getFullYear().toString() +
-			pad(now.getMonth() + 1) +
-			pad(now.getDate()) +
-			pad(now.getHours()) +
-			pad(now.getMinutes()) +
-			pad(now.getSeconds()) +
-			pad(now.getMilliseconds(), 3);
+		// In UTC, like every date in a name in the repository: 20261223091825964
+		const ts = new Date().toISOString().replace(/\D/g, '');
 		return `session_${ts}`;
 	}
 
@@ -107,12 +111,12 @@ export class SessionManager {
 		const json = JSON.stringify(data, null, 2);
 
 		const filename = this.generateSessionFilename();
-		const folderPath = `/home/users/${userId}/preferences/desktop/sessions`;
-		const systemContent = this.#api.systemContent;
+		const folderPath = sessionsPath(userId);
+		const content = this.#api.content;
 
-		const uploadInfo = await systemContent.initiateMultipartUpload();
-		await systemContent.appendMultipartUploadData(uploadInfo.uploadId, json);
-		await systemContent.completeMultipartUpload(
+		const uploadInfo = await content.initiateMultipartUpload();
+		await content.appendMultipartUploadData(uploadInfo.uploadId, json);
+		await content.completeMultipartUpload(
 			uploadInfo.uploadId,
 			folderPath,
 			filename,
@@ -120,7 +124,7 @@ export class SessionManager {
 			false,
 		);
 
-		await systemContent.setProperty(`${folderPath}/${filename}`, 'displayName', displayName);
+		await content.setProperty(`${folderPath}/${filename}`, 'displayName', displayName);
 
 		return filename;
 	}
@@ -129,10 +133,10 @@ export class SessionManager {
 		const userId = this.#api.context.currentUser?.id;
 		if (!userId) return [];
 
-		const path = `/home/users/${userId}/preferences/desktop/sessions`;
+		const path = sessionsPath(userId);
 		let connection: any;
 		try {
-			connection = await this.#api.systemContent.listChildren(path);
+			connection = await this.#api.content.listChildren(path, { first: MAX_SESSIONS });
 		} catch {
 			return [];
 		}
@@ -169,7 +173,7 @@ export class SessionManager {
 	async deleteSession(filename: string): Promise<void> {
 		const userId = this.#api.context.currentUser?.id;
 		if (!userId) return;
-		const path = `/home/users/${userId}/preferences/desktop/sessions/${filename}`;
-		await this.#api.systemContent.deleteNode(path);
+		const path = `${sessionsPath(userId)}/${filename}`;
+		await this.#api.content.deleteNode(path);
 	}
 }

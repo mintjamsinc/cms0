@@ -5,8 +5,8 @@ icon: assets/icons/icon.svg
 # (widget.html next to this descriptor), put on the desktop from "Add
 # Widget…" or from this app's window. The window lists every note, so one
 # hidden under windows can be found and shown again. A note's text and colour
-# are kept per user under /home/users/<user>/sticky-notes/ in the system
-# workspace, one file per placement (notes.ts).
+# are kept per user and workspace under /home/users/<user>/sticky-notes/, one
+# file per placement (notes.ts).
 actions:
   open:
     icon: open

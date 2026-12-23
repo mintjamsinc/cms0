@@ -233,7 +233,7 @@ it). The buttons call the instance.
 | `instance.requestClose()` | closes the window, after asking the app (below) |
 | `instance.windowTitle` | the window's title, for the app to keep and to show: the app's title until the app sets it — to the name of the file it has open, say — and again when it is set to `null`. The shell draws no title bar and shows it nowhere; an app that wants it seen puts it in its own toolbar, as text or as the tooltip (`title`) of an icon there |
 | `instance.setDisplayInfo({ subtitle })` | what the Dock's preview says the window is showing |
-| `instance.setBeforeCloseCallback(fn)` | asked before the window closes, however that was asked for: `false`, or a promise of it, keeps it open (unsaved changes) |
+| `instance.setBeforeCloseCallback(fn, { confirms })` | asked before the window closes, however that was asked for: `false`, or a promise of it, keeps it open (unsaved changes). `confirms: true` says that the function only asks the user and ends nothing (below) |
 
 `webtop-app.css` has the look of the buttons (`.window-controls`,
 `.btn-icon`, `.window-control-close`).
@@ -242,6 +242,13 @@ it). The buttons call the instance.
 moves the window when dragged and maximizes it on a double click; buttons,
 links and fields inside it stay what they are. A click anywhere in the page
 brings the window to the front.
+
+**Several windows closed together.** Restoring a saved session closes every
+window first, each one asked through its `setBeforeCloseCallback`. The
+windows that set theirs with `confirms: true` are asked before any window is
+closed, and when one of them stays open nothing is closed. A function that
+stops timers, leaves a room or lets go of something else must not be set with
+it: its window is closed as soon as it has agreed.
 
 **Closing ends the page.** The frame is removed, and a request the page
 starts while it goes may never be sent. What must reach the server when a
@@ -364,8 +371,9 @@ The shell tells the app, as messages from `window.parent` (an app checks
 The UI kit follows the first three by itself (`handleLocalizationMessage`).
 What changes on the server — the user's profile and photo, files, notices —
 comes from the server, through the event hubs of `instance.api`: the user's
-own records (`preferenceChanged`, `avatarChanged`) through
-`api.systemEventHub`, the workspace's content through `api.eventHub`.
+own records (`preferenceChanged` of the profile and the language,
+`avatarChanged`) through `api.systemEventHub`, the workspace's content and
+what the user sets per workspace through `api.eventHub`.
 
 **Menus.** A menu, a dropdown or a colour picker that must not be cut off by
 the window is drawn by the shell: `instance.popup.open({ anchor, items })`
@@ -403,6 +411,36 @@ Everything else an app shows the user outside its window is declared in its
 extensions ([webtop-content-browser.md](webtop-content-browser.md)),
 desktop handlers ([desktop-apps.md](desktop-apps.md)).
 
+## What an app keeps for its user
+
+| Where | For | How |
+|---|---|---|
+| the user's home of the workspace | a setting that follows the user to another browser | `instance.api.preferences` |
+| the browser (IndexedDB) | what may be lost, such as a panel's width or a history | `instance.api.db` |
+
+`preferences.load(userId, category)` returns the string values of
+`/home/users/<id>/preferences/<category>`, with those of the `system`
+workspace as initial values; `save(userId, category, data)` writes the given
+properties, leaves the others and throws when it fails. A category is
+lowercase letters, digits and hyphens. Lists and objects are saved as JSON
+strings. A change made elsewhere arrives through
+`api.eventHub.watchPreferences(userId, …)`.
+
+The IndexedDB is one for every workspace of the server. A setting that names
+something of a workspace (a path, a process) is kept under
+`preferences.localScope(appId)` in place of the app's id:
+
+```js
+const { db, preferences } = instance.api;
+await db.setUserSetting(userId, preferences.localScope(appId), 'favorites', { ...this.favorites });
+```
+
+Hand it **a plain copy**, not a list or an object of the screen's data:
+IndexedDB refuses the reactive proxies with a `DataCloneError`. The spread above
+does for a flat object; nested ones are copied with
+`JSON.parse(JSON.stringify(value))`. Report the error rather than
+swallow it; the screen looks right until it is opened again.
+
 ## Related code
 
 - `webtop/src/webtop/components/wt-window.html`, `wt-window.ts` — the window: the frame and its `allow`, launching, size, the drag region
@@ -412,4 +450,5 @@ desktop handlers ([desktop-apps.md](desktop-apps.md)).
 - `webtop/src/webtop/lib/frame-drag.ts` — `window-drag-region`
 - `webtop/src/webtop/index.ts` — the messages the shell takes, the singleton rule, where a window is placed
 - `webtop/src/webtop/lib/notifications.ts`, `lib/open-file.ts` — `setAppContext`, opening apps and files from an app
+- `webtop/src/webtop/services/workspace-preferences.ts`, `services/webtop-database.ts` — `api.preferences`, `api.db`
 - `webtop/src/webtop/services/notice-service-graphql.ts` — `api.notices`

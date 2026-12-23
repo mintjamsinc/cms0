@@ -890,7 +890,7 @@ export const App = {
 				// Intercept window close to confirm unsaved changes
 				instance.setBeforeCloseCallback(async () => {
 					return await vm.confirmClose();
-				});
+				}, { confirms: true });
 
 				// Load all schemas
 				await vm.loadAllSchemas();

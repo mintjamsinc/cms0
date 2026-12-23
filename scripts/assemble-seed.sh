@@ -164,6 +164,8 @@ copy_tree "${SEED_ASSETS}/system/deploy/etc/bpm/forms/system/provisioning" "${SE
 copy_tree "${SEED_ASSETS}/system/provisioning/provisioning.yml" "${SEED_ASSETS}/workspace/provisioning/provisioning.yml"
 # workspace secrets: every workspace closes its own /etc/security
 copy_tree "${SEED_ASSETS}/system/provisioning/security.yml" "${SEED_ASSETS}/workspace/provisioning/security.yml"
+# job records and exchange history: every workspace closes its own
+copy_tree "${SEED_ASSETS}/system/provisioning/records.yml" "${SEED_ASSETS}/workspace/provisioning/records.yml"
 echo "OK: ${SEED_DIR} assembled from ${SEED_SOURCE} and ${WEBTOP_DIST}"
 echo "  system:    $(find "${SEED_ASSETS}/system" -type f | wc -l) files"
 echo "  workspace: $(find "${SEED_ASSETS}/workspace" -type f | wc -l) files"

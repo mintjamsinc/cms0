@@ -7,10 +7,10 @@
 // size (see the .desktop-icon rules in assets/css/style.css). Only manual
 // cells are stored.
 //
-// The layout is kept in the user's preferences (category `desktop`) as one
-// JSON string property, like widget placements (widget-store.ts), so it
-// follows the user to every browser and arrives live through
-// `preferenceChanged`.
+// The layout is kept in the user's preferences of the workspace (category
+// `desktop`, workspace-preferences.ts) as one JSON string property, like
+// widget placements (widget-store.ts), so it follows the user to every
+// browser and arrives live through `preferenceChanged`.
 
 export type DesktopLayoutMode = 'auto' | 'manual';
 
@@ -263,9 +263,7 @@ export class DesktopLayoutStore {
 
 	async load(): Promise<DesktopLayout> {
 		try {
-			const node = await this.#api.systemContent.getNode(`/home/users/${this.#userId}/preferences/${CATEGORY}`);
-			const prop = (node?.properties || []).find((p: any) => p.name === PROPERTY);
-			const raw = prop?.propertyValue?.value;
+			const raw = (await this.#api.preferences.load(this.#userId, CATEGORY))[PROPERTY];
 			this.#lastWritten = typeof raw === 'string' ? raw : null;
 			return parseLayout(raw);
 		} catch {
@@ -294,11 +292,7 @@ export class DesktopLayoutStore {
 		this.#inFlight++;
 		try {
 			this.#lastWritten = value;
-			await this.#api.idp.updatePreferences({
-				username: this.#userId,
-				category: CATEGORY,
-				data: { [PROPERTY]: value },
-			});
+			await this.#api.preferences.save(this.#userId, CATEGORY, { [PROPERTY]: value });
 		} catch (e) {
 			console.warn('[Webtop] Failed to save desktop icon layout:', e);
 		} finally {

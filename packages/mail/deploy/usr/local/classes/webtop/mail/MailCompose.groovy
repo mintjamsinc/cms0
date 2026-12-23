@@ -530,7 +530,10 @@ class MailCompose {
 	private String storeSent(String accountId, File raw, Date date) {
 		MailStorage storage = MailStorage.create(context, api.accounts.userId, accountId);
 		String name = UUID.randomUUID().toString().replace('-', '');
-		String month = new java.text.SimpleDateFormat('yyyy/MM').format(date);
+		// The folder of the month it was sent in, in UTC like every dated folder.
+		java.text.SimpleDateFormat monthFormat = new java.text.SimpleDateFormat('yyyy/MM');
+		monthFormat.setTimeZone(TimeZone.getTimeZone('UTC'));
+		String month = monthFormat.format(date);
 		String path = "${storage.root}/local/sent/${month}/${name}.eml".toString();
 		storage.storeLocal(path, 'sent', raw, date);
 		session.commit();

@@ -1,0 +1,42 @@
+# Provisioning for the records the platform keeps of its own work.
+#
+#   /var/jobs   the records of background jobs (who started one, the paths it
+#               works on, its result), with the ZIP files that archive downloads
+#               and imports produce or read
+#   /var/eip    the exchange history of the integration engine, with captured
+#               headers, errors and execution paths
+#   /var/mcp    who changed their MCP connection and which clients they
+#               authorized, and when
+#
+# The root of a workspace grants jcr:read to everyone, so all are closed with
+# an explicit deny: a ZIP file holds the content of folders that other users may
+# not read. The platform writes and reads them with service sessions, and
+# administrators read them, which access control does not apply to. A user
+# follows their own job through jobProgress and collects its result from the
+# download servlet, which checks the owner. To let someone else read the
+# exchange history, add an allow entry on /var/eip/history; keep these denies,
+# which are put back on the next start if they are removed.
+#
+# scripts/assemble-seed.sh copies this file to
+# assets/workspace/provisioning/records.yml in build/seed, so every other
+# workspace gets the same.
+
+nodes:
+  - path: /var/jobs
+    primaryType: nt:folder
+    acl:
+      - principal: everyone
+        privileges: jcr:read
+        effect: deny
+  - path: /var/eip
+    primaryType: nt:folder
+    acl:
+      - principal: everyone
+        privileges: jcr:read
+        effect: deny
+  - path: /var/mcp
+    primaryType: nt:folder
+    acl:
+      - principal: everyone
+        privileges: jcr:read
+        effect: deny

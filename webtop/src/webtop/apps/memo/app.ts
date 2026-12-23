@@ -632,7 +632,7 @@ export const App = {
 
 				await Promise.all([vm.loadDetailPanelState(), vm.loadEditorState()]);
 
-				instance.setBeforeCloseCallback(async () => vm.confirmClose());
+				instance.setBeforeCloseCallback(async () => vm.confirmClose(), { confirms: true });
 
 				if (options?.paths && options.paths.length > 0) {
 					for (const p of options.paths) await vm.loadFile(p);

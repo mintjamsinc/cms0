@@ -12,7 +12,6 @@ import { readSaveDrag, isSaveDrag, clearSaveDrag, saveDropAllowedAt, writeSaveDr
 import { isGraphQLError } from "../../graphql/client.js";
 import { deleteContentItems, type DeleteJobHandle, type DeleteJobProgress } from "../../services/content-delete.js";
 import { downloadContentAsZip, importContentArchive, type ArchiveJobHandle, type ArchiveJobProgress, type ImportArchiveProgress } from "./content-archive.js";
-import { IdpServiceGraphQL } from "../../services/idp-service-graphql.js";
 import { BUILD_VERSION } from "../../utils/build-version.js";
 import { Dates } from "../../utils/dates.js";
 import { nodeToInspectorTarget, THUMBNAIL_PROPERTY, type InspectorTarget } from "../../lib/inspector-target.js";
@@ -95,6 +94,16 @@ function nodeToContentItem(node: Node): ContentItem {
 		attributes: {},
 		cloud: null,
 	};
+}
+
+/** A copy IndexedDB can store: it refuses the reactive proxies the lists of the screen are made of. */
+function plainCopy<T>(value: T): T {
+	return JSON.parse(JSON.stringify(value));
+}
+
+/** The next free id of a smart folder: one above the highest in the list. */
+function nextSmartFolderID(folders: { id: number }[]): number {
+	return folders.reduce((next, folder) => Math.max(next, folder.id + 1), 1);
 }
 
 /** Where the sidebar's Workspace place opens: the workspace's web content. */
@@ -541,7 +550,6 @@ export const App = {
 			// <template> exists.
 			isReady: false,
 			instance: null as ApplicationInstance | null,
-			idp: null as IdpServiceGraphQL | null,
 			currentPath: '/content',
 			items: [] as any[],
 			// Folder-navigation busy state. While a folder list is being
@@ -1564,16 +1572,15 @@ export const App = {
 						vm.smartFolders = typeof data.smartFolders === 'string'
 							? JSON.parse(data.smartFolders) : data.smartFolders;
 					}
-					if (data.smartFolderNextID) {
-						vm.smartFolderNextID = data.smartFolderNextID;
-					}
+					vm.smartFolderNextID = nextSmartFolderID(vm.smartFolders);
 					// Also update IndexedDB
 					const db = vm.instance?.api?.db;
 					const userID = vm.instance?.currentUser?.id || '*';
 					if (db) {
-						db.setUserSetting(userID, 'content-browser', 'pinnedPaths', vm.pinnedPaths).catch(() => {});
-						db.setUserSetting(userID, 'content-browser', 'smartFolders', {
-							folders: vm.smartFolders,
+						const scope = vm.instance.api.preferences.localScope('content-browser');
+						db.setUserSetting(userID, scope, 'pinnedPaths', plainCopy(vm.pinnedPaths)).catch(() => {});
+						db.setUserSetting(userID, scope, 'smartFolders', {
+							folders: plainCopy(vm.smartFolders),
 							nextID: vm.smartFolderNextID,
 						}).catch(() => {});
 					}
@@ -1601,7 +1608,6 @@ export const App = {
 				// reactive proxy.
 				this.$markRaw(instance.api.cloud);
 				this.$markRaw(instance.api.content);
-				vm.idp = this.$markRaw(new IdpServiceGraphQL());
 				// Build the <wt-inspector> api surface once, marked raw so the
 				// reactive system never Proxy-wraps it. content/eventHub/popup
 				// all carry private fields (#client, etc.) that throw "Cannot
@@ -5663,8 +5669,8 @@ export const App = {
 			const db = vm.instance.api.db;
 			const userID = vm.instance.currentUser?.id || '*';
 			try {
-				let history = await db.getUserSetting(userID, 'content-browser', 'pathHistory');
-				let pinned = await db.getUserSetting(userID, 'content-browser', 'pinnedPaths');
+				let history = await db.getUserSetting(userID, vm.instance.api.preferences.localScope('content-browser'), 'pathHistory');
+				let pinned = await db.getUserSetting(userID, vm.instance.api.preferences.localScope('content-browser'), 'pinnedPaths');
 
 				// Migrate from localStorage if IndexedDB has no data
 				if (history == null) {
@@ -5699,8 +5705,8 @@ export const App = {
 			const userID = vm.instance?.currentUser?.id || '*';
 			if (!db) return;
 			try {
-				await db.setUserSetting(userID, 'content-browser', 'pathHistory', vm.pathHistory);
-				await db.setUserSetting(userID, 'content-browser', 'pinnedPaths', vm.pinnedPaths);
+				await db.setUserSetting(userID, vm.instance.api.preferences.localScope('content-browser'), 'pathHistory', plainCopy(vm.pathHistory));
+				await db.setUserSetting(userID, vm.instance.api.preferences.localScope('content-browser'), 'pinnedPaths', plainCopy(vm.pinnedPaths));
 			} catch (e) {
 				// Silently ignore errors
 			}
@@ -5966,7 +5972,7 @@ export const App = {
 			if (!item.cloud || this.isPathPinned(item.path)) return;
 			this.pinnedPaths.push({ path: item.path, name: item.name, display: this.cloudItemLocationText(item) });
 			this.persistNavData();
-			this.syncContentBrowserPreferences();
+			this.syncContentBrowserPreferences('pinnedPaths');
 		},
 		/** What a favourite shows under its name: the path, or a cloud location as names. */
 		pinDisplayPath(pin: { path: string; display?: string }): string {
@@ -6008,19 +6014,19 @@ export const App = {
 				else if (location?.virtual === 'shared') name = labels.sharedDrives(location.provider);
 				this.pinnedPaths.push({ path, name, display: crumbs ? cloudLocationText(crumbs, labels) : name });
 				this.persistNavData();
-				this.syncContentBrowserPreferences();
+				this.syncContentBrowserPreferences('pinnedPaths');
 				return;
 			}
 			const parts = path.split('/').filter((p: string) => p);
 			const name = parts.length > 0 ? parts[parts.length - 1] : 'root';
 			this.pinnedPaths.push({ path, name });
 			this.persistNavData();
-			this.syncContentBrowserPreferences();
+			this.syncContentBrowserPreferences('pinnedPaths');
 		},
 		unpinPath(path: string) {
 			this.pinnedPaths = this.pinnedPaths.filter((p: any) => p.path !== path);
 			this.persistNavData();
-			this.syncContentBrowserPreferences();
+			this.syncContentBrowserPreferences('pinnedPaths');
 		},
 		isPathPinned(path: string): boolean {
 			return this.pinnedPaths.some((p: any) => p.path === path);
@@ -7009,22 +7015,22 @@ export const App = {
 			const userID = vm.instance?.currentUser?.id || '*';
 			if (!db) return;
 			try {
-				await db.setUserSetting(userID, 'content-browser', 'smartFolders', {
-					folders: vm.smartFolders,
+				await db.setUserSetting(userID, vm.instance.api.preferences.localScope('content-browser'), 'smartFolders', {
+					folders: plainCopy(vm.smartFolders),
 					nextID: vm.smartFolderNextID,
 				});
 			} catch (e) {
 				// Silently ignore errors
 			}
 			// Sync smart folders to server
-			vm.syncContentBrowserPreferences();
+			vm.syncContentBrowserPreferences('smartFolders');
 		},
 		async loadSmartFolders() {
 			const vm = this;
 			const db = vm.instance.api.db;
 			const userID = vm.instance.currentUser?.id || '*';
 			try {
-				const state = await db.getUserSetting(userID, 'content-browser', 'smartFolders');
+				const state = await db.getUserSetting(userID, vm.instance.api.preferences.localScope('content-browser'), 'smartFolders');
 				if (state) {
 					vm.smartFolders = state.folders || [];
 					vm.smartFolderNextID = state.nextID || 1;
@@ -7033,41 +7039,31 @@ export const App = {
 				// Silently ignore errors
 			}
 		},
-		// Load favorites and smart folders from server (cross-device initial sync)
+		// Load the favorites and smart folders of the workspace from the server
+		// (cross-device initial sync); until some are saved here, those of the
+		// system workspace.
 		async loadServerPreferences() {
 			const vm = this;
 			const userID = vm.instance?.currentUser?.id;
 			if (!userID) return;
 			try {
-				const systemContent = vm.instance.api.systemContent;
-				const prefPath = `/home/users/${userID}/preferences/content-browser`;
-				const node = await systemContent.getNode(prefPath);
-				if (!node || !node.properties) return;
-				const props: Record<string, any> = {};
-				for (const prop of node.properties) {
-					const tv = prop.propertyValue?.__typename;
-					if (tv === 'StringPropertyValue' || tv === 'DoublePropertyValue' ||
-						tv === 'LongPropertyValue' || tv === 'DecimalPropertyValue') {
-						props[prop.name] = prop.propertyValue.value;
-					}
-				}
+				const preferences = vm.instance.api.preferences;
+				const saved = await preferences.load(userID, 'content-browser');
+				const db = vm.instance.api.db;
+				const scope = preferences.localScope('content-browser');
 				// Apply server data (server wins over local for cross-device sync)
-				if (props.pinnedPaths) {
+				if (saved.pinnedPaths) {
 					try {
-						vm.pinnedPaths = JSON.parse(props.pinnedPaths);
-						const db = vm.instance?.api?.db;
-						if (db) await db.setUserSetting(userID, 'content-browser', 'pinnedPaths', vm.pinnedPaths);
+						vm.pinnedPaths = JSON.parse(saved.pinnedPaths);
+						if (db) await db.setUserSetting(userID, scope, 'pinnedPaths', plainCopy(vm.pinnedPaths));
 					} catch { /* invalid JSON, keep local */ }
 				}
-				if (props.smartFolders) {
+				if (saved.smartFolders) {
 					try {
-						vm.smartFolders = JSON.parse(props.smartFolders);
-						if (props.smartFolderNextID != null) {
-							vm.smartFolderNextID = props.smartFolderNextID;
-						}
-						const db = vm.instance?.api?.db;
-						if (db) await db.setUserSetting(userID, 'content-browser', 'smartFolders', {
-							folders: vm.smartFolders,
+						vm.smartFolders = JSON.parse(saved.smartFolders);
+						vm.smartFolderNextID = nextSmartFolderID(vm.smartFolders);
+						if (db) await db.setUserSetting(userID, scope, 'smartFolders', {
+							folders: plainCopy(vm.smartFolders),
 							nextID: vm.smartFolderNextID,
 						});
 					} catch { /* invalid JSON, keep local */ }
@@ -7076,22 +7072,16 @@ export const App = {
 				// Server preferences not available — use local data
 			}
 		},
-		// Sync favorites and smart folders to server for cross-device sync
-		async syncContentBrowserPreferences() {
+		// Sync favorites or smart folders to server for cross-device sync. Each
+		// is saved alone: the first change in a workspace must not also fix the
+		// other one, which may still be the system workspace's.
+		async syncContentBrowserPreferences(name: 'pinnedPaths' | 'smartFolders') {
 			const vm = this;
 			if (vm._suppressServerSync) return;
 			const username = vm.instance?.currentUser?.id;
-			if (!username || !vm.idp) return;
+			if (!username) return;
 			try {
-				await vm.idp.updatePreferences({
-					username,
-					category: 'content-browser',
-					data: {
-						pinnedPaths: JSON.stringify(vm.pinnedPaths),
-						smartFolders: JSON.stringify(vm.smartFolders),
-						smartFolderNextID: vm.smartFolderNextID,
-					},
-				});
+				await vm.instance.api.preferences.save(username, 'content-browser', { [name]: JSON.stringify(vm[name]) });
 			} catch (e) {
 				console.warn('[ContentBrowser] Failed to sync preferences to server:', e);
 			}

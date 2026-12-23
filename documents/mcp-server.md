@@ -95,14 +95,60 @@ switch: the **MCP connection**, in Preferences. It holds three things.
 | **Read, or read and change** | Whether clients may use the tools that change content, and GraphQL mutations. It can be changed while clients are connected and applies to their next call. |
 | **Connected clients** | The clients authorized since it was turned on, for the user to look at. |
 
-The connection is the only state the MCP server keeps. It is a small file in
-the workspace it belongs to, `/var/mcp/connections/<user>.json`, written with a
-service session: every cluster node reads the same answer, and deleting the
-file is how an administrator turns someone's connection off.
+The connection is kept with the user's other preferences of the workspace it
+belongs to, at `/home/users/<user>/preferences/mcp`: every cluster node reads
+the same answer, no other user can read it, and it goes when the user is
+deleted. The user may read the node but not edit it — it is written with a
+service session, through `setMcpConnection` and the authorization of a client
+only — so every change made there is in the history. Deleting the node is how an
+administrator turns someone's connection off.
+
+The folder above it is still the user's own. A user who sets out to can rename
+`preferences`, make another one and write a node of that name in it, and that
+is not recorded. It gives them nothing they do not have — a client works as the
+user it belongs to, whatever the node says — but the history is a record of
+what was done through the platform, not proof against its own user.
+
+Connections that an earlier version kept in `/var/mcp/connections` are moved
+there when a workspace starts. They stay on, and their clients keep working.
 
 Turning the connection on starts a new *generation*. Everything issued to a
 client carries the generation it was issued under and is honoured only while
 that is the current one, so nothing survives an off-and-on.
+
+### The history
+
+Who turned their connection on or off, allowed or disallowed changes, or
+authorized a client, and when, is kept in the workspace for the administrators:
+
+```
+/var/mcp/history/{yyyy}/{MM}/{time}_{user}_{event}_{random}.json
+```
+
+```json
+{
+  "at": "2026-12-23T08:15:00.123Z",
+  "user": "tanaka",
+  "workspace": "system",
+  "event": "clientAuthorized",
+  "write": false,
+  "client": { "name": "Claude", "redirectTarget": "https://claude.ai" }
+}
+```
+
+| `event` | |
+| --- | --- |
+| `turnedOn`, `turnedOff` | The connection was turned on or off. |
+| `writeAllowed`, `writeDisallowed` | Changes were allowed or disallowed while it was on. |
+| `clientAuthorized` | The user approved a client, named in `client`. The name is the client's own claim. |
+
+`write` says whether clients may change content after the event. Times are in
+UTC. `/var/mcp` is closed to everyone but administrators, who read the files in
+the Content Browser. A record is saved in one transaction with the change it is
+about; a client whose authorization cannot be recorded is not authorized. An
+administrator who deletes a user's node is not recorded. Records are never
+removed by the platform, and stay when the user is deleted. What a client does
+once it is connected is in the server log (see *Logging*).
 
 ### Authorizing a client
 
@@ -217,8 +263,22 @@ from any origin.
 **Every call runs as the user.** The tools open the JCR session, and run the
 GraphQL schema, with the caller's own credentials; none of them opens a
 privileged session. The repository's access control is therefore the authority
-on what an MCP client can see and change, exactly as it is for Webtop, and a
-node the user cannot read looks to the client like a node that does not exist.
+on what an MCP client can see and change, exactly as it is for Webtop.
+
+A node the user cannot read is not the same as a node that does not exist:
+
+| | A node the user cannot read | No node |
+| --- | --- | --- |
+| Listing a folder, searching | left out | — |
+| A call that names the path | `Access denied: <path> (…)` | `There is no node at <path>, …` |
+
+The difference is deliberate. A person who asks a client for
+`/content/sales` and lacks the permission is told that the permission is
+missing, which an administrator can grant, rather than being left with a
+failure nobody can explain (creating a folder that is "not there" and yet
+cannot be created, say). It follows that someone who names a path can learn
+that it exists; its content, its properties and its children stay closed. Do
+not put into a name what the name itself must not give away.
 
 The connection is entered into knowingly. A user who turns it on, and allows
 changes, has chosen to let a client work as them — the choice one makes in
@@ -841,7 +901,7 @@ every client it had cut off. The reason is written to the log.
 
 To stop one user's clients, turn that user's connection off: the user in
 Preferences, or an administrator by deleting
-`/var/mcp/connections/<user>.json` in the workspace.
+`/home/users/<user>/preferences/mcp` in the workspace.
 
 ### Clustering
 
@@ -1044,6 +1104,7 @@ await (await fetch('/bin/mcp.cgi/web', {
 | `McpGraphQL` | The GraphQL the content tools are built from, and the reshaping of its responses into something compact for a model. |
 | `McpOAuth` | The authorization flow: metadata, registration, the approval page, the token endpoint. |
 | `McpConnections` | A user's connection to a workspace. |
+| `McpConnectionHistory` | The record of each change of a connection. |
 | `McpAccessToken` | Issuing and verifying access tokens. |
 | `McpConfiguration` | `mcp.yml`. |
 

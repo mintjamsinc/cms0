@@ -24,8 +24,9 @@
 #
 # The MCP tools read_file (documentText), edit_file, diff_versions,
 # grep_files and find_files are built on them. Every operation runs as the caller: a file the
-# caller cannot read does not exist, and a file the caller cannot write is not
-# changed. Whether a file is text, a document or media is decided in one place
+# caller cannot read is left out of what grepFiles and findFiles return and is
+# refused (access denied) when its path is given, and a file the caller cannot
+# write is not changed. Whether a file is text, a document or media is decided in one place
 # (FileKind) for all of them. See documents/mcp-server.md.
 # =============================================================================
 
