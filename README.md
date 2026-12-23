@@ -42,7 +42,7 @@ generate correct redirect URLs.
 ```yaml
 services:
   cms:
-    image: mintjams/cms:1.2.3
+    image: mintjams/cms:1.3.0
     restart: unless-stopped
     environment:
       CMS_PUBLIC_BASE_URL: "http://localhost:8080"
