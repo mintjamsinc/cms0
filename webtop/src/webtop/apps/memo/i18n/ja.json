@@ -332,5 +332,6 @@
 	"app.memo.error.saveFile": "メモの保存に失敗しました",
 	"app.memo.error.conflict": "別の場所で変更されています。名前を付けて保存してください。",
 	"app.memo.error.checkin": "チェックインに失敗しました",
-	"app.memo.error.checkpoint": "チェックポイントの作成に失敗しました"
+	"app.memo.error.checkpoint": "チェックポイントの作成に失敗しました",
+	"app.memo.new-file.memo.title": "メモ"
 }

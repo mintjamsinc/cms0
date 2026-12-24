@@ -23,3 +23,53 @@ minimumWidth: 480
 minimumHeight: 480
 customWindowControls: true
 fileHandles: true
+# The types "New File" offers. new-file.ts makes what a new HTML file holds;
+# the others start empty.
+extensions:
+  new-file:
+    text:
+      title: Text Document
+      extension: .txt
+      mimeType: text/plain
+      order: 10
+    markdown:
+      title: Markdown
+      extension: .md
+      mimeType: text/markdown
+      order: 40
+    html:
+      title: HTML Document
+      extension: .html
+      mimeType: text/html
+      order: 50
+      module: new-file.js
+    css:
+      title: CSS Stylesheet
+      extension: .css
+      mimeType: text/css
+      order: 60
+    javascript:
+      title: JavaScript
+      extension: .js
+      mimeType: application/javascript
+      order: 70
+    json:
+      title: JSON
+      extension: .json
+      mimeType: application/json
+      order: 80
+    yml:
+      title: YAML Document
+      extension: .yml
+      mimeType: application/yaml
+      order: 90
+    xml:
+      title: XML Document
+      extension: .xml
+      mimeType: application/xml
+      order: 100
+    csv:
+      title: CSV
+      extension: .csv
+      mimeType: text/csv
+      order: 110

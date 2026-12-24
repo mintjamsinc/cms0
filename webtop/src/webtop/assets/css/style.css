@@ -252,6 +252,9 @@ body {
 
 #context-menu.over-dialog {
 	z-index: 10002;
+	/* The types of "New File" grow with the apps installed. */
+	max-height: 100vh;
+	overflow-y: auto;
 }
 
 .context-menu-item {

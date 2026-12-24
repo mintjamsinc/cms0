@@ -64,7 +64,7 @@ The results in the file are those of the last save. A formula whose result
 changes with time (`TODAY()`) shows, to such a reader, the day the file was
 saved; opening the file in Sheet and saving it brings them up to date.
 
-`webtop/src/webtop/lib/sheet-document.ts` holds the MIME type, the
+`webtop/src/webtop/apps/sheet/sheet-document.ts` holds the MIME type, the
 extension, and the functions that read and write the envelope
 (`parseSheetDocument`, `serializeSheetDocument`). It does not import the
 spreadsheet library.
@@ -331,11 +331,11 @@ colour; any other text colour is kept.
 | | |
 |---|---|
 | `webtop/src/webtop/apps/sheet/` | The app: `app.ts`, `index.html`, `app.yml`, styles and messages. |
-| `webtop/src/webtop/lib/sheet-document.ts` | The file format. |
+| `webtop/src/webtop/apps/sheet/sheet-document.ts` | The file format. |
 | `webtop/src/webtop/lib/sheet-table.ts` | A sheet as an HTML table. |
 | `webtop/src/webtop/ui/wt-find-replace.ts` | The find & replace form, shared with Memo and the Text Editor. Sheet shows only the **Aa** button (`toggles`) and puts its own settings in the `settings` slot; `app.ts` drives the library's find session with them. |
 | `webtop/src/webtop/apps/sheet/memo/table.ts` | The block of the Memo app, declared in `app.yml` (`extensions.memo.table`); built to `apps/sheet/memo/table.js` by the same target. The build fails if it imports the spreadsheet library. |
-| `webtop/src/webtop/lib/new-file-types.ts` | The "New File" entry. |
+| `webtop/src/webtop/apps/sheet/new-file.ts` | What "New File" writes, declared in `app.yml` (`extensions.new-file.sheet`). |
 | `webtop/rollup.config.js` (`sheetConfig`) | The build target `sheet` (`npm run build:sheet`). The library's stylesheets and license are copied to `apps/sheet/vendor/univer/`. |
 
 Only the library's open-source presets are dependencies, at a fixed

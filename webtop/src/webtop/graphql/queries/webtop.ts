@@ -78,6 +78,14 @@ export const WEBTOP_QUERIES = {
               icon
               module
             }
+            newFiles {
+              identifier
+              title
+              extension
+              mimeType
+              order
+              module
+            }
           }
           cursor
         }

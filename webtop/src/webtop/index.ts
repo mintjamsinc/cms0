@@ -45,7 +45,7 @@ import {
 } from './composables/use-localization.js';
 import { deleteContentItems, type DeleteJobHandle, type DeleteJobProgress } from './services/content-delete.js';
 import { readSaveDrag, clearSaveDrag, saveDropAllowedAt, writeSaveDrop, SaveSourceError, type SaveDrag } from './lib/save-drop.js';
-import { NEW_FILE_TYPES, withExtension, type NewFileType } from './lib/new-file-types.js';
+import { newFileContent, newFileTitleKey, newFileTypesOf, withExtension, type NewFileType } from './lib/new-file-types.js';
 import { CONTENT_BROWSER_APP_ID, openUrlOf } from './lib/open-file.js';
 import { parseOpenPath, candidatesFor, nameOfUrl, type Candidates, type OpenRequest, type OpenResult, type OpenTarget } from './lib/open-request.js';
 import { MimeTypes } from './utils/mime-types.js';
@@ -352,7 +352,9 @@ const WtDesktop = {
 			desktopNewFileDialog: {
 				visible: false,
 				name: '',
-				fileType: 'text',
+				// The types the installed apps declare, read when the dialog opens.
+				types: [] as NewFileType[],
+				fileType: '',
 				isLoading: false,
 				errorMessage: '',
 			},
@@ -443,7 +445,8 @@ const WtDesktop = {
 		desktopNewFileNameExists(): boolean {
 			const name = this.desktopNewFileDialog.name.trim();
 			if (!name) return false;
-			const fileType = NEW_FILE_TYPES.find(o => o.id === this.desktopNewFileDialog.fileType) || NEW_FILE_TYPES[0];
+			const fileType = this.desktopNewFileDialog.types.find((o: NewFileType) => o.id === this.desktopNewFileDialog.fileType);
+			if (!fileType) return false;
 			const fullName = withExtension(name, fileType).toLowerCase();
 			return this.desktopItems.some((i: any) => i.name.toLowerCase() === fullName);
 		},
@@ -1666,6 +1669,13 @@ const WtDesktop = {
 			vm.contextMenu.onAction = payload.onAction;
 			vm.contextMenu.overDialog = !!payload.overDialog;
 			vm.contextMenu.visible = true;
+			// 高さは概算なので、描画後の実寸ではみ出す分だけ上げる。
+			vm.$nextTick(() => {
+				const el = document.getElementById('context-menu');
+				if (!el) return;
+				const over = el.getBoundingClientRect().bottom - window.innerHeight;
+				if (over > 0) vm.contextMenu.y = Math.max(0, vm.contextMenu.y - over);
+			});
 		},
 		hideContextMenu() {
 			const vm = this;
@@ -3183,11 +3193,11 @@ const WtDesktop = {
 			vm.desktopLastSelectedIndex = -1;
 			const items: any[] = [];
 			if (vm.hasDesktopFolder) {
-				items.push(
-					{ id: 'new-folder', label: vm.t('webtop.contextMenu.newFolder', undefined, 'New Folder'), icon: 'bi-folder-plus' },
-					{ id: 'new-file', label: vm.t('webtop.contextMenu.newFile', undefined, 'New File'), icon: 'bi-file-earmark-plus' },
-					{ type: 'separator', id: '', label: '' },
-				);
+				items.push({ id: 'new-folder', label: vm.t('webtop.contextMenu.newFolder', undefined, 'New Folder'), icon: 'bi-folder-plus' });
+				if (newFileTypesOf(window.Webtop.apps).length > 0) {
+					items.push({ id: 'new-file', label: vm.t('webtop.contextMenu.newFile', undefined, 'New File'), icon: 'bi-file-earmark-plus' });
+				}
+				items.push({ type: 'separator', id: '', label: '' });
 			}
 			items.push({ id: 'refresh', label: vm.t('webtop.contextMenu.refresh', undefined, 'Refresh'), icon: 'bi-arrow-clockwise' });
 			if (vm.hasDesktopFolder) {
@@ -3392,7 +3402,8 @@ const WtDesktop = {
 		showDesktopNewFileDialog() {
 			const vm = this as any;
 			vm.desktopNewFileDialog.name = '';
-			vm.desktopNewFileDialog.fileType = 'text';
+			vm.desktopNewFileDialog.types = newFileTypesOf(window.Webtop.apps);
+			vm.desktopNewFileDialog.fileType = vm.desktopNewFileDialog.types[0]?.id || '';
 			vm.desktopNewFileDialog.errorMessage = '';
 			vm.desktopNewFileDialog.isLoading = false;
 			vm.desktopNewFileDialog.visible = true;
@@ -3404,17 +3415,17 @@ const WtDesktop = {
 			const vm = this as any;
 			vm.desktopNewFileDialog.visible = false;
 			vm.desktopNewFileDialog.name = '';
-			vm.desktopNewFileDialog.fileType = 'text';
 			vm.desktopNewFileDialog.errorMessage = '';
 			vm.desktopNewFileDialog.isLoading = false;
 		},
-		desktopNewFileType(): NewFileType {
-			const id = (this as any).desktopNewFileDialog.fileType;
-			return NEW_FILE_TYPES.find(o => o.id === id) || NEW_FILE_TYPES[0];
+		desktopNewFileType(): NewFileType | undefined {
+			const dialog = (this as any).desktopNewFileDialog;
+			return dialog.types.find((o: NewFileType) => o.id === dialog.fileType);
 		},
-		// Localized "Label (.ext)" for a file type, as in Content Browser.
-		desktopFileTypeLabel(o: NewFileType): string {
-			return `${(this as any).t('webtop.fileType.' + o.labelKey, undefined, o.label)} (${o.extension})`;
+		// "Label (.ext)", the label from the bundle of the app that declares the type.
+		desktopFileTypeLabel(o: NewFileType | undefined): string {
+			if (!o) return '';
+			return `${translate((this as any).localization, window.Webtop, newFileTitleKey(o), undefined, o.title, o.relPath)} (${o.extension})`;
 		},
 		// The type selector's list, opened under the trigger. The dialog sits
 		// in the shell, so the shell's own menu serves as the dropdown.
@@ -3427,7 +3438,7 @@ const WtDesktop = {
 			vm.showContextMenu({
 				x: rect.left,
 				y: rect.bottom + 4,
-				items: NEW_FILE_TYPES.map(o => ({
+				items: vm.desktopNewFileDialog.types.map((o: NewFileType) => ({
 					id: o.id,
 					label: vm.desktopFileTypeLabel(o),
 					selected: o.id === vm.desktopNewFileDialog.fileType,
@@ -3447,12 +3458,20 @@ const WtDesktop = {
 				return;
 			}
 			const fileType = vm.desktopNewFileType();
+			if (!fileType) return;
 			const name = withExtension(entered, fileType);
 			vm.desktopNewFileDialog.isLoading = true;
 			vm.desktopNewFileDialog.errorMessage = '';
 			try {
-				// The type's initial content (ASCII, as base64), empty by default.
-				await window.Webtop.api.content.createFile(vm.desktopFolderPath, name, fileType.mimeType, fileType.content ? btoa(fileType.content) : '');
+				const folder = vm.desktopFolderPath;
+				// The app that declares the type makes the content.
+				const content = await newFileContent(fileType, { name, folder }, {
+					rootUrl: new URL('./', document.baseURI).href,
+					api: window.Webtop.api,
+					userId: window.Webtop.currentUser?.id || null,
+					locale: vm.localization.locale || null,
+				});
+				await window.Webtop.api.content.createFile(folder, name, fileType.mimeType, content);
 				vm.closeDesktopNewFileDialog();
 				document.dispatchEvent(new CustomEvent('webtop-desktop-reload'));
 			} catch (err: any) {

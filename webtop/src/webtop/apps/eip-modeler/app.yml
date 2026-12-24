@@ -13,3 +13,14 @@ minimumWidth: 960
 minimumHeight: 540
 customWindowControls: true
 fileHandles: true
+# The type "New File" offers. new-file.ts makes what a new route holds. The
+# extension is a plain .xml: Camel reads it from the first dot of the name, and
+# has no loader for a route file called .eip.xml.
+extensions:
+  new-file:
+    eip:
+      title: EIP/Route Document
+      extension: .xml
+      mimeType: application/vnd.webtop.eip+xml
+      order: 130
+      module: new-file.js

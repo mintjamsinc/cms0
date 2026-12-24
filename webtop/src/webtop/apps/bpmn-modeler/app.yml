@@ -14,3 +14,12 @@ minimumWidth: 960
 minimumHeight: 540
 customWindowControls: true
 fileHandles: true
+# The type "New File" offers. new-file.ts makes what a new process holds.
+extensions:
+  new-file:
+    bpmn:
+      title: BPMN Document
+      extension: .bpmn
+      mimeType: application/bpmn+xml
+      order: 120
+      module: new-file.js

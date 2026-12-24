@@ -18,3 +18,12 @@ minimumWidth: 540
 minimumHeight: 480
 customWindowControls: true
 fileHandles: true
+# The type "New File" offers; new-file.ts makes what a new memo holds.
+extensions:
+  new-file:
+    memo:
+      title: Memo
+      extension: .memo
+      mimeType: application/vnd.mintjams.cms.memo+json
+      order: 20
+      module: new-file.js

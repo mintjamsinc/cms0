@@ -51,5 +51,14 @@
 	"app.text-editor.error.saveFile": "ファイルの保存に失敗しました",
 	"app.text-editor.error.conflict": "別の場所で変更されています。名前を付けて保存してください。",
 	"app.text-editor.error.checkin": "チェックインに失敗しました",
-	"app.text-editor.error.checkpoint": "チェックポイントの作成に失敗しました"
+	"app.text-editor.error.checkpoint": "チェックポイントの作成に失敗しました",
+	"app.text-editor.new-file.text.title": "テキストドキュメント",
+	"app.text-editor.new-file.markdown.title": "Markdown",
+	"app.text-editor.new-file.html.title": "HTML ドキュメント",
+	"app.text-editor.new-file.css.title": "CSS スタイルシート",
+	"app.text-editor.new-file.javascript.title": "JavaScript",
+	"app.text-editor.new-file.json.title": "JSON",
+	"app.text-editor.new-file.yml.title": "YAML ドキュメント",
+	"app.text-editor.new-file.xml.title": "XML ドキュメント",
+	"app.text-editor.new-file.csv.title": "CSV"
 }

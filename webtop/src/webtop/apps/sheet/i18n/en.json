@@ -84,5 +84,6 @@
 	"app.sheet.memo.setup.failed": "The sheet could not be created.",
 	"app.sheet.memo.cloud": "A sheet in cloud storage cannot be shown in a memo. Drop a sheet of the repository from the Content Browser.",
 	"app.sheet.memo.setup.dropHint": "Or drop a sheet here from the Content Browser.",
-	"app.sheet.memo.setup.saveFirst": "Save the memo first, then create a sheet next to it, or drop a sheet here from the Content Browser."
+	"app.sheet.memo.setup.saveFirst": "Save the memo first, then create a sheet next to it, or drop a sheet here from the Content Browser.",
+	"app.sheet.new-file.sheet.title": "Sheet"
 }

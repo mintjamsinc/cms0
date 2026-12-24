@@ -85,6 +85,17 @@ export type WidgetLayer = 'desktop' | 'pinned';
 // cell: on the desktop grid the icons use, sized in cells.
 export type WidgetArrange = 'free' | 'cell';
 
+// A file type the app adds to "New File" (`extensions.new-file` in app.yml).
+// See lib/new-file-types.ts.
+export interface AppNewFile {
+	identifier: string;
+	title?: string | null;
+	extension: string;             // with its leading dot
+	mimeType: string;
+	order: number;
+	module?: string | null;        // makes the content; null for an empty file
+}
+
 export class Application {
 	#data;
 
@@ -133,11 +144,14 @@ export class Application {
 	get silent(): boolean { return !!this.#data.silent; }
 	get widgets(): AppWidget[] { return this.#data.widgets || []; }
 	// The modules the app adds to other apps (`extensions` in app.yml, except
-	// `dashboard` and `widgets`, which have getters of their own), e.g. to the
+	// `dashboard`, `widgets` and `new-file`, read apart), e.g. to the
 	// Content Browser. A folder's .extensions.yml turns one on by
 	// `<relPath>/<identifier>`; the extended app loads `module` from this
 	// app's directory.
 	get extensions(): AppExtension[] { return this.#data.extensions || []; }
+	// The file types the app adds to "New File" of the Content Browser and
+	// the desktop.
+	get newFiles(): AppNewFile[] { return this.#data.newFiles || []; }
 }
 
 // =============================================================================

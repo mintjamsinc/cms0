@@ -413,5 +413,6 @@
 	"app.bpmn-modeler.subtype.compensationCatch": "Compensation Catch",
 	"app.bpmn-modeler.subtype.compensationThrow": "Compensation Throw",
 	"app.bpmn-modeler.subtype.linkCatch": "Link Catch",
-	"app.bpmn-modeler.subtype.linkThrow": "Link Throw"
+	"app.bpmn-modeler.subtype.linkThrow": "Link Throw",
+	"app.bpmn-modeler.new-file.bpmn.title": "BPMN Document"
 }

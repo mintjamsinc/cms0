@@ -233,5 +233,6 @@
 	"app.eip-modeler.error.aggregationStrategyRequired": "Aggregation Strategy is required",
 	"app.eip-modeler.error.expressionRequired": "Expression is required",
 	"app.eip-modeler.error.doTryRequiresCatch": "doTry usually requires at least one \"Catch\" branch",
-	"app.eip-modeler.error.beanRefRequired": "Bean reference or type is required"
+	"app.eip-modeler.error.beanRefRequired": "Bean reference or type is required",
+	"app.eip-modeler.new-file.eip.title": "EIP/Route Document"
 }

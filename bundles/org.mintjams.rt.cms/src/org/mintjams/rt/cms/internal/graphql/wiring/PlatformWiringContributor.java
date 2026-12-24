@@ -77,6 +77,7 @@ import org.mintjams.rt.cms.internal.files.Deadline;
 import org.mintjams.rt.cms.internal.files.SearchExcerpts;
 import org.mintjams.rt.cms.internal.extensions.FolderExtensions;
 import org.mintjams.rt.cms.internal.graphql.AppRoles;
+import org.mintjams.rt.cms.internal.graphql.AppNewFiles;
 import org.mintjams.rt.cms.internal.graphql.AppWidgets;
 import org.mintjams.rt.cms.internal.graphql.ClusterQueryExecutor;
 import org.mintjams.rt.cms.internal.graphql.FileContents;
@@ -1066,6 +1067,7 @@ public final class PlatformWiringContributor implements WiringContributor {
 		}
 		app.put("actions", actions);
 		app.put("widgets", AppWidgets.forApp(data));
+		app.put("newFiles", AppNewFiles.forApp(data));
 		app.put("extensions", FolderExtensions.fromDescriptor(data.get("extensions")));
 		app.put("dashboard", org.mintjams.rt.cms.internal.dashboard.DashboardCards.forApp(appYmlNode.getSession(), relPath, data));
 		return app;

@@ -188,6 +188,7 @@ installs them, and removing it is what takes them away.
 | --- | --- | --- |
 | `content-browser` | extensions of the Content Browser, turned on by a folder's `.extensions.yml` (a provisioning descriptor can add the item there) | [webtop-content-browser.md](webtop-content-browser.md) |
 | `dashboard` | sections and cards of the Dashboard, with their providers | [webtop-dashboard.md](webtop-dashboard.md) |
+| `new-file` | file types of *New File*, in the Content Browser and on the desktop, with the content a new file starts with | [webtop-content-browser.md](webtop-content-browser.md) |
 | `desktop` | handlers of desktop sessions: a desktop app on the user's computer reads and saves a file through `/bin/desktop.cgi` | [desktop-apps.md](desktop-apps.md) |
 
 The classes these name are sources of the workspace (`/usr/local/classes`),

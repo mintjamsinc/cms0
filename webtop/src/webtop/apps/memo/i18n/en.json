@@ -332,5 +332,6 @@
 	"app.memo.error.saveFile": "Failed to save memo",
 	"app.memo.error.conflict": "The memo was changed elsewhere. Save it under another name.",
 	"app.memo.error.checkin": "Failed to checkin",
-	"app.memo.error.checkpoint": "Failed to create checkpoint"
+	"app.memo.error.checkpoint": "Failed to create checkpoint",
+	"app.memo.new-file.memo.title": "Memo"
 }

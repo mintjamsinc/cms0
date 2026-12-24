@@ -16,7 +16,7 @@ import { BUILD_VERSION } from "../../utils/build-version.js";
 import { Dates } from "../../utils/dates.js";
 import { nodeToInspectorTarget, THUMBNAIL_PROPERTY, type InspectorTarget } from "../../lib/inspector-target.js";
 import { SWATCH_COLORS, SWATCH_COLOR_MAP } from "../../lib/color-palette.js";
-import { NEW_FILE_TYPES, withExtension } from "../../lib/new-file-types.js";
+import { newFileContent, newFileTitleKey, newFileTypesOf, withExtension, type NewFileType } from "../../lib/new-file-types.js";
 import { readArchiveManifest } from "./archive-manifest.js";
 import { ExtensionHost, toExtensionItem, type ExtensionBanner, type ExtensionColumn, type ExtensionState } from "./extensions.js";
 import {
@@ -744,12 +744,13 @@ export const App = {
 			newFileDialog: {
 				visible: false,
 				name: '',
-				fileType: 'text',
+				// The types the installed apps declare, read when the dialog opens.
+				types: [] as NewFileType[],
+				fileType: '',
 				isLoading: false,
 				errorMessage: '',
 			},
 			// versionHistoryDialog / propTypeOptions moved to wt-inspector.
-			fileTypeOptions: NEW_FILE_TYPES,
 			// Selection state. The Shift anchor and the keyboard cursor are held
 			// as item ids rather than row indexes: the list is re-sorted,
 			// filtered and reloaded underneath them, and a stale id resolves to
@@ -1375,7 +1376,8 @@ export const App = {
 		newFileNameExists(): boolean {
 			const name = this.newFileDialog.name.trim();
 			if (!name) return false;
-			const fileType = this.fileTypeOptions.find((opt: any) => opt.id === this.newFileDialog.fileType) || this.fileTypeOptions[0];
+			const fileType = this.newFileDialog.types.find((t: NewFileType) => t.id === this.newFileDialog.fileType);
+			if (!fileType) return false;
 			const fullName = withExtension(name, fileType);
 			return this.items.some((item: any) => item.name.toLowerCase() === fullName.toLowerCase());
 		},
@@ -3823,7 +3825,7 @@ export const App = {
 			// selection, reachable from both an item and empty space.
 			if (!vm.xpathSearchActive) {
 				menuItems.push({ id: 'new-folder', label: vm.t('app.content-browser.menu.newFolder', undefined, 'New Folder'), icon: 'bi-folder-plus' });
-				menuItems.push({ id: 'new-file', label: vm.t('app.content-browser.menu.newFile', undefined, 'New File'), icon: 'bi-file-earmark-plus' });
+				if (vm.newFileTypes().length > 0) menuItems.push({ id: 'new-file', label: vm.t('app.content-browser.menu.newFile', undefined, 'New File'), icon: 'bi-file-earmark-plus' });
 				menuItems.push({ id: 'upload-files', label: vm.t('app.content-browser.menu.uploadFiles', undefined, 'Upload Files'), icon: 'bi-upload' });
 				menuItems.push({ id: 'upload-folder', label: vm.t('app.content-browser.menu.uploadFolder', undefined, 'Upload Folder'), icon: 'bi-folder-symlink' });
 				menuItems.push({ id: 'import-archive', label: vm.t('app.content-browser.menu.import', undefined, 'Import…'), icon: 'bi-box-arrow-in-down' });
@@ -3987,7 +3989,7 @@ export const App = {
 			const backgroundExtensionItems = vm._extMenu([]);
 			const menuItems: { id: string; label: string; icon?: string; danger?: boolean; type?: string }[] = [];
 			menuItems.push({ id: 'new-folder', label: vm.t('app.content-browser.menu.newFolder', undefined, 'New Folder'), icon: 'bi-folder-plus' });
-			menuItems.push({ id: 'new-file', label: vm.t('app.content-browser.menu.newFile', undefined, 'New File'), icon: 'bi-file-earmark-plus' });
+			if (vm.newFileTypes().length > 0) menuItems.push({ id: 'new-file', label: vm.t('app.content-browser.menu.newFile', undefined, 'New File'), icon: 'bi-file-earmark-plus' });
 			menuItems.push({ id: 'upload-files', label: vm.t('app.content-browser.menu.uploadFiles', undefined, 'Upload Files'), icon: 'bi-upload' });
 			menuItems.push({ id: 'upload-folder', label: vm.t('app.content-browser.menu.uploadFolder', undefined, 'Upload Folder'), icon: 'bi-folder-symlink' });
 			menuItems.push({ id: 'import-archive', label: vm.t('app.content-browser.menu.import', undefined, 'Import…'), icon: 'bi-box-arrow-in-down' });
@@ -5593,7 +5595,8 @@ export const App = {
 		showNewFileDialog() {
 			const vm = this;
 			vm.newFileDialog.name = '';
-			vm.newFileDialog.fileType = 'text';
+			vm.newFileDialog.types = vm.newFileTypes();
+			vm.newFileDialog.fileType = vm.newFileDialog.types[0]?.id || '';
 			vm.newFileDialog.errorMessage = '';
 			vm.newFileDialog.isLoading = false;
 			vm.newFileDialog.visible = true;
@@ -5609,13 +5612,15 @@ export const App = {
 			const vm = this;
 			vm.newFileDialog.visible = false;
 			vm.newFileDialog.name = '';
-			vm.newFileDialog.fileType = 'text';
 			vm.newFileDialog.errorMessage = '';
 			vm.newFileDialog.isLoading = false;
 		},
-		getSelectedFileType() {
-			const vm = this;
-			return vm.fileTypeOptions.find((opt: any) => opt.id === vm.newFileDialog.fileType) || vm.fileTypeOptions[0];
+		/** The types the installed apps offer now (extensions.new-file of their app.yml). */
+		newFileTypes(): NewFileType[] {
+			return newFileTypesOf((window.parent as any).Webtop?.apps);
+		},
+		getSelectedFileType(): NewFileType | undefined {
+			return this.newFileDialog.types.find((t: NewFileType) => t.id === this.newFileDialog.fileType);
 		},
 		async submitNewFile() {
 			const vm = this;
@@ -5627,6 +5632,7 @@ export const App = {
 			}
 
 			const fileType = vm.getSelectedFileType();
+			if (!fileType) return;
 			name = withExtension(name, fileType);
 
 			vm.newFileDialog.isLoading = true;
@@ -5634,8 +5640,15 @@ export const App = {
 
 			try {
 				const contentService = vm.instance.api.content;
-				// Create the file with the type's initial content (ASCII, as base64), empty by default
-				await contentService.createFile(vm.currentPath, name, fileType.mimeType, fileType.content ? btoa(fileType.content) : '');
+				const folder = vm.currentPath;
+				// The app that declares the type makes the content
+				const content = await newFileContent(fileType, { name, folder }, {
+					rootUrl: new URL('../../', document.baseURI).href,
+					api: vm.instance.api,
+					userId: vm.instance.currentUser?.id || null,
+					locale: vm.localization.locale || null,
+				});
+				await contentService.createFile(folder, name, fileType.mimeType, content);
 				vm.closeNewFileDialog();
 				// Reload the current directory to show the new file
 				await vm.load(vm.currentPath);
@@ -6223,28 +6236,32 @@ export const App = {
 			if (!trigger || !vm.instance) return;
 			if (vm.newFileDialog.isLoading) return;
 			const rect = trigger.getBoundingClientRect();
-			const items = (vm.fileTypeOptions as any[]).map((o: any) => ({
+			const items = (vm.newFileDialog.types as NewFileType[]).map((o) => ({
 				id: o.id,
-				label: `${vm.fileTypeLabel(o)} (${o.extension})`,
+				label: vm.fileTypeLabel(o),
 				selected: o.id === vm.newFileDialog.fileType,
 			}));
+			// As tall as the screen has room for under the button, so that the
+			// types need no scrolling where they fit.
+			const frameTop = window.frameElement?.getBoundingClientRect().top ?? 0;
 			const handle = vm.instance.popup.open({
 				anchor: rect,
 				placement: 'bottom-start',
 				minWidth: rect.width,
+				maxHeight: Math.max(160, window.parent.innerHeight - frameTop - rect.bottom - 16),
 				items,
 			});
 			const result = await handle.result;
 			if (result == null) return;
 			vm.newFileDialog.fileType = String(result);
 		},
-		// Localized display label for a file-type option.
-		fileTypeLabel(o: any): string {
-			return this.t('app.content-browser.filetype.' + o.labelKey, undefined, o.label);
+		// "Label (.ext)", the label from the bundle of the app that declares the type.
+		fileTypeLabel(o: NewFileType): string {
+			return `${translate(this.localization, this.instance, newFileTitleKey(o), undefined, o.title, o.relPath)} (${o.extension})`;
 		},
 		newFileTypeLabel(): string {
-			const o = (this.fileTypeOptions as any[]).find((x: any) => x.id === this.newFileDialog.fileType);
-			return o ? `${this.fileTypeLabel(o)} (${o.extension})` : '';
+			const o = this.getSelectedFileType();
+			return o ? this.fileTypeLabel(o) : '';
 		},
 		// Copy the archive's export-source path(s) to the clipboard, with the same
 		// icon-swap feedback the inspector's path-copy uses.

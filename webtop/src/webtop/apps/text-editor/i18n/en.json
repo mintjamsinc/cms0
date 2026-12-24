@@ -51,5 +51,14 @@
 	"app.text-editor.error.saveFile": "Failed to save file",
 	"app.text-editor.error.conflict": "The file was changed elsewhere. Save it under another name.",
 	"app.text-editor.error.checkin": "Failed to checkin",
-	"app.text-editor.error.checkpoint": "Failed to create checkpoint"
+	"app.text-editor.error.checkpoint": "Failed to create checkpoint",
+	"app.text-editor.new-file.text.title": "Text Document",
+	"app.text-editor.new-file.markdown.title": "Markdown",
+	"app.text-editor.new-file.html.title": "HTML Document",
+	"app.text-editor.new-file.css.title": "CSS Stylesheet",
+	"app.text-editor.new-file.javascript.title": "JavaScript",
+	"app.text-editor.new-file.json.title": "JSON",
+	"app.text-editor.new-file.yml.title": "YAML Document",
+	"app.text-editor.new-file.xml.title": "XML Document",
+	"app.text-editor.new-file.csv.title": "CSV"
 }

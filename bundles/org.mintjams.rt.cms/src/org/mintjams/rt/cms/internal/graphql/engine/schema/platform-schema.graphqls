@@ -1403,7 +1403,9 @@ type App {
   silent: Boolean!
   """Desktop widgets the app offers (`extensions.widgets` of app.yml)."""
   widgets: [AppWidget!]!
-  """The modules the app adds to other apps (`extensions` of app.yml, e.g. `extensions.content-browser`; not `dashboard` and `widgets`, which have fields of their own). A folder's .extensions.yml turns them on by name."""
+  """The file types the app adds to "New File" (`extensions.new-file` of app.yml)."""
+  newFiles: [AppNewFile!]!
+  """The modules the app adds to other apps (`extensions` of app.yml, e.g. `extensions.content-browser`; not `dashboard`, `widgets` and `new-file`, which have fields of their own). A folder's .extensions.yml turns them on by name."""
   extensions: [AppExtension!]!
   """What the app adds to the Dashboard (`extensions.dashboard` of app.yml): its sections, and the cards the caller may see."""
   dashboard: AppDashboard!
@@ -1495,6 +1497,20 @@ type AppWidget {
   arrange: String!
   """Size on the desktop grid, in cells; null when the app declares none."""
   cells: AppWidgetCells
+}
+
+"""A file type of "New File", in the Content Browser and on the desktop."""
+type AppNewFile {
+  """The name of the type within the app; the type is `<app relPath>/<identifier>`."""
+  identifier: String!
+  title: String
+  """With its leading dot, e.g. .sheet; appended to the name entered."""
+  extension: String!
+  mimeType: String!
+  """The place in the list, lower first."""
+  order: Int!
+  """ES module inside the app directory, relative to it, that makes the content of a new file. Null: the file starts empty."""
+  module: String
 }
 
 """A widget's size on the desktop grid, in cells (1 to 8 each way)."""

@@ -9,7 +9,7 @@
 format: cms-package
 formatVersion: 1
 id: jp.mintjams.bpmn-modeler
-version: 1.1.1
+version: 1.2.0
 title: BPMN Modeler
 description: Designs the flow of work, such as requests and approvals, as BPMN 2.0 process definitions.
 vendor:

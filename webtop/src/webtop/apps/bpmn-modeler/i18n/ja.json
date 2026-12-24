@@ -413,5 +413,6 @@
 	"app.bpmn-modeler.subtype.compensationCatch": "補償キャッチ",
 	"app.bpmn-modeler.subtype.compensationThrow": "補償スロー",
 	"app.bpmn-modeler.subtype.linkCatch": "リンクキャッチ",
-	"app.bpmn-modeler.subtype.linkThrow": "リンクスロー"
+	"app.bpmn-modeler.subtype.linkThrow": "リンクスロー",
+	"app.bpmn-modeler.new-file.bpmn.title": "BPMN ドキュメント"
 }

@@ -11,13 +11,21 @@ actions:
     icon: open
     label: Open
 # What Sheet adds to other apps. `memo.table` is a block of the Memo app: a
-# sheet shown as a table in a memo (memo/table.ts).
+# sheet shown as a table in a memo (memo/table.ts). `new-file.sheet` is the
+# type "New File" offers; new-file.ts makes what a new sheet holds.
 extensions:
   memo:
     table:
       title: Sheet
       icon: bi-table
       module: memo/table.js
+  new-file:
+    sheet:
+      title: Sheet
+      extension: .sheet
+      mimeType: application/vnd.mintjams.cms.sheet+json
+      order: 30
+      module: new-file.js
 minimumWidth: 640
 minimumHeight: 480
 customWindowControls: true

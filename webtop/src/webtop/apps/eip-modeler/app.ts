@@ -37,7 +37,7 @@ import {
 } from '../../lib/camel/engine.js';
 import { escapeXml, storeToXml } from './camel-serializer.js';
 
-// The type a route file is saved as (app.yml, lib/new-file-types.ts). Files
+// The type a route file is saved as (app.yml). Files
 // of the former 'application/x-camel-route' still open.
 const EIP_MIME = 'application/vnd.webtop.eip+xml';
 

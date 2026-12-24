@@ -4,7 +4,7 @@ import { openApp, revealInContentBrowser } from '../../lib/open-file.js';
 import type { Node, Property } from "../../graphql/types.js";
 import { BUILD_VERSION } from "../../utils/build-version.js";
 import { nodeToInspectorTarget, type InspectorTarget } from "../../lib/inspector-target.js";
-import { NEW_FILE_TYPES } from "../../lib/new-file-types.js";
+import { mimeTypeByName } from "../../lib/new-file-types.js";
 import { saveAsLabels, saveAsFormatLabel, type SaveAsFormat, type SaveAsSaved } from "../../lib/save-as.js";
 import { openFileHandle, cloudFileHandle, repositoryFileHandle, fileRefOfDragItem, FileConflictError, type FileHandle, type FileHandleKind, type FileRef } from "../../lib/file-handle.js";
 import {
@@ -215,12 +215,12 @@ function guessExtensionFromMime(mimeType: string): string {
 }
 
 // Extension → MIME type, for "Save As" with a name whose extension differs
-// from the open file's: the types "New File" offers, plus the ones the
-// preview knows. The open file's own type wins when the extension is its own.
+// from the open file's, where no app declares a type of that extension for
+// "New File": the ones the preview knows. The open file's own type wins when
+// the extension is its own.
 const MIME_BY_EXTENSION: Record<string, string> = (() => {
 	const map: Record<string, string> = {};
 	for (const [mime, ext] of Object.entries(MIME_TO_EXTENSION)) map[ext] = mime;
-	for (const t of NEW_FILE_TYPES) map[t.extension.replace(/^\./, '').toLowerCase()] = t.mimeType;
 	map.htm = 'text/html';
 	map.markdown = 'text/markdown';
 	map.yml = 'application/yaml';
@@ -237,6 +237,8 @@ function extensionOf(name: string): string {
 function mimeTypeForName(name: string, currentName: string, currentMimeType: string): string {
 	const ext = extensionOf(name);
 	if (ext && ext === extensionOf(currentName) && currentMimeType) return currentMimeType;
+	const declared = mimeTypeByName(name, null);
+	if (declared !== 'application/octet-stream') return declared;
 	if (ext && MIME_BY_EXTENSION[ext]) return MIME_BY_EXTENSION[ext];
 	return currentMimeType || 'text/plain';
 }

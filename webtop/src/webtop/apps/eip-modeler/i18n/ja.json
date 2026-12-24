@@ -249,5 +249,6 @@
 	"app.eip-modeler.error.doTryRequiresCatch": "doTry には通常、少なくとも1つの「Catch」分岐が必要です",
 	"app.eip-modeler.error.doTryOneFinally": "doTry に指定できる「Finally」分岐は1つまでです",
 	"app.eip-modeler.error.doTryBranchEmpty": "「Catch」または「Finally」分岐の先にステップがありません",
-	"app.eip-modeler.error.beanRefRequired": "Bean 参照またはタイプを入力してください"
+	"app.eip-modeler.error.beanRefRequired": "Bean 参照またはタイプを入力してください",
+	"app.eip-modeler.new-file.eip.title": "EIP/ルートドキュメント"
 }

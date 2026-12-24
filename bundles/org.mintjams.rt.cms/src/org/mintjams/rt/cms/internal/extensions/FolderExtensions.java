@@ -36,6 +36,7 @@ import javax.jcr.Session;
 
 import org.mintjams.rt.cms.internal.dashboard.DashboardCards;
 import org.mintjams.rt.cms.internal.desktop.DesktopHandlers;
+import org.mintjams.rt.cms.internal.graphql.AppNewFiles;
 import org.mintjams.rt.cms.internal.graphql.AppWidgets;
 import org.snakeyaml.engine.v2.api.Load;
 import org.snakeyaml.engine.v2.api.LoadSettings;
@@ -72,8 +73,8 @@ import org.snakeyaml.engine.v2.api.LoadSettings;
  * declares; it never says which code runs.</p>
  *
  * <p>{@code extensions} in {@code app.yml} also holds what an app adds to the
- * Dashboard ({@code dashboard}) and the desktop ({@code widgets}). Those are
- * not modules and are always on; their own readers take them
+ * Dashboard ({@code dashboard}), the desktop ({@code widgets}) and "New File"
+ * ({@code new-file}). Those are always on; their own readers take them
  * ({@link #declared}), and a folder's file cannot turn them on or off.</p>
  */
 public final class FolderExtensions {
@@ -97,11 +98,12 @@ public final class FolderExtensions {
 
 	/**
 	 * The kinds under {@code extensions} that are not modules: each is read by
-	 * its own reader ({@code App.dashboard}, {@code App.widgets}, the handlers
-	 * of desktop sessions), not into {@code App.extensions}.
+	 * its own reader ({@code App.dashboard}, {@code App.widgets},
+	 * {@code App.newFiles}, the handlers of desktop sessions), not into
+	 * {@code App.extensions}.
 	 */
 	private static final Set<String> DECLARATION_KINDS = Set.of(DashboardCards.KIND, AppWidgets.KIND,
-			DesktopHandlers.KIND);
+			AppNewFiles.KIND, DesktopHandlers.KIND);
 
 	/**
 	 * What an {@code app.yml} declares for one kind under {@code extensions}
@@ -120,7 +122,8 @@ public final class FolderExtensions {
 	 * {@code AppExtension} list of the {@code App} type: the extensions that
 	 * are modules of the app, such as those of the Content Browser. An entry
 	 * without a usable name or module is dropped, and so are the kinds read
-	 * elsewhere ({@code dashboard}, {@code widgets}, {@code desktop}).
+	 * elsewhere ({@code dashboard}, {@code widgets}, {@code new-file},
+	 * {@code desktop}).
 	 */
 	@SuppressWarnings("unchecked")
 	public static List<Map<String, Object>> fromDescriptor(Object extensionsObj) {
@@ -141,8 +144,7 @@ public final class FolderExtensions {
 				}
 				Map<String, Object> value = (Map<String, Object>) entry.getValue();
 				Object module = value.get("module");
-				if (!(module instanceof String) || !MODULE_PATTERN.matcher((String) module).matches()
-						|| ((String) module).contains("..")) {
+				if (!isModule(module)) {
 					continue;
 				}
 				Map<String, Object> extension = new LinkedHashMap<>();
@@ -156,6 +158,12 @@ public final class FolderExtensions {
 			}
 		}
 		return extensions;
+	}
+
+	/** Whether {@code module} names a script inside the app directory. */
+	public static boolean isModule(Object module) {
+		return module instanceof String && MODULE_PATTERN.matcher((String) module).matches()
+				&& !((String) module).contains("..");
 	}
 
 	/** Whether {@code use} has the form {@code <app relPath>/<name>}. */

@@ -281,6 +281,28 @@ const runtimeConfig = (() => {
   };
 })();
 
+// An app's new-file.ts: what a new file of its types holds (`extensions.new-file`
+// in app.yml, lib/new-file-types.ts). A second bundle next to app.js. The shell
+// loads it too, which has no import map, so it carries everything it uses and
+// the build fails if it takes something from the Webtop.
+function makeNewFileConfig(name) {
+  return makeConfig({
+    name,
+    app: true,
+    input: `src/webtop/apps/${name}/new-file.ts`,
+    outputFile: `dist/webtop/apps/${name}/new-file.js`,
+    firstPlugins: [{
+      name: 'self-contained',
+      resolveId(source, importer) {
+        if (SHARED_PACKAGES.test(source) || runtimeModuleOf(source, importer)) {
+          this.error(`apps/${name}/new-file.ts must not import ${source}: the shell, which has no import map, loads this bundle.`);
+        }
+        return null;
+      },
+    }],
+  });
+}
+
 // Standard webtop app config: src/webtop/apps/<name>/app.ts ->
 // dist/webtop/apps/<name>/app.js, with index.html/assets/app.yml and the
 // app-scoped i18n bundles copied, and any CSS under assets/css/ minified in
@@ -589,15 +611,19 @@ const stickyNotesConfigs = [
 // numberplace);
 // the rest are plain makeAppConfig targets.
 const specialConfigs = {
+  ...Object.fromEntries(['text-editor', 'bpmn-modeler', 'eip-modeler'].map(name => [name, [makeAppConfig(name), makeNewFileConfig(name)]])),
   'webtop': [webtopCoreConfig, runtimeConfig],
   'webtop-ui-standalone': uiStandaloneConfig,
   'webtop-markdown': markdownEditorConfig,
   'webtop-memo': memoEditorConfig,
   // The Memo app links ../../ui/wt-memo.css; copied with it too, so a build
   // of the memo target alone is complete (the same file webtop-memo minifies).
-  'memo': makeAppConfig('memo', { extraCopyTargets: [{ src: 'src/webtop/ui/wt-memo.css', dest: 'dist/webtop/ui' }] }),
+  'memo': [
+    makeAppConfig('memo', { extraCopyTargets: [{ src: 'src/webtop/ui/wt-memo.css', dest: 'dist/webtop/ui' }] }),
+    makeNewFileConfig('memo'),
+  ],
   'pdf-viewer': pdfViewerConfig,
-  'sheet': [sheetConfig, sheetMemoConfig],
+  'sheet': [sheetConfig, sheetMemoConfig, makeNewFileConfig('sheet')],
   'radio': radioConfig,
   'mail': mailConfig,
   'chat': chatConfig,

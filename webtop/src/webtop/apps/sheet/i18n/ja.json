@@ -84,5 +84,6 @@
 	"app.sheet.memo.setup.failed": "シートを作成できませんでした。",
 	"app.sheet.memo.cloud": "クラウドストレージのシートは、メモに表示できません。Content Browser のリポジトリにあるシートをドロップしてください。",
 	"app.sheet.memo.setup.dropHint": "または、Content Browser からシートをここにドロップしてください。",
-	"app.sheet.memo.setup.saveFirst": "先にメモを保存してください。その後、隣にシートを作成するか、Content Browser からシートをここにドロップできます。"
+	"app.sheet.memo.setup.saveFirst": "先にメモを保存してください。その後、隣にシートを作成するか、Content Browser からシートをここにドロップできます。",
+	"app.sheet.new-file.sheet.title": "シート"
 }

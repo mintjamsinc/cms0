@@ -342,6 +342,90 @@ its facets, the Folder column of a result, opening a cloud file in an app of
 the Webtop) and what stays with the provider (Google documents and Office
 files open in its editor).
 
+## New File
+
+*New File*, in the Content Browser and in the menu of the desktop, offers the
+file types the installed apps declare. The Webtop has none of its own: an
+editor brings the types it edits, and they go when the app is uninstalled.
+With no type declared, the menus do not show *New File*.
+
+```yaml
+# apps/sheet/app.yml
+extensions:
+  new-file:
+    sheet:
+      title: Sheet
+      extension: .sheet
+      mimeType: application/vnd.mintjams.cms.sheet+json
+      order: 30
+      module: new-file.js
+```
+
+| Key | |
+| --- | --- |
+| `title` | The name in the list, when the app's bundles have no `app.<relPath>.new-file.<name>.title`. |
+| `extension` | Required, with its leading dot; it may have several parts (`.min.js`). Appended to the name entered unless it is there already. Two types may share one, as XML and EIP do: the file gets the MIME type of the type chosen, and where only the name is known the first in the list counts. |
+| `mimeType` | Required. The type the file is created with. |
+| `order` | The place in the list, lower first; types without one come last (1000). The first type is the one chosen when the dialog opens. The bundled apps use 10 to 130. |
+| `module` | A `.js` / `.mjs` file inside the app directory that makes the content of a new file. Without it the file starts empty. |
+
+A type without a usable extension or MIME type is dropped, and so is one
+whose `module` leaves the app directory. The types are always on: a folder's
+`.extensions.yml` has no say in them. The server hands them out as
+`App.newFiles`.
+
+The app decides what a new file holds. The module's default export is called
+with a context when a file is created, and answers with the function that
+makes the content:
+
+```js
+export default function (ctx) {
+	return {
+		async create(file) {
+			return `<h1>${file.name}</h1>`;
+		},
+	};
+}
+```
+
+| | |
+| --- | --- |
+| `file` | `type` (the name in `app.yml`, so one module can serve several types), `name` (the full file name), `folder` (its path) and `mimeType`. |
+| `ctx` | `api` (as an app's `instance.api`), `userId`, `locale` and `t(id, params, fallback)`, a string of the module's own app. |
+| Answer | A string, written as UTF-8, or bytes: a `Blob`, an `ArrayBuffer` or a typed array. An empty string makes an empty file. |
+
+The file is created with that content in one step. When the module cannot be
+loaded, throws, answers with anything else or takes longer than 30 seconds,
+**no file is created** and the dialog stays open: it shows the message of an
+error `create` threw, or that the file could not be created.
+
+The module must be self-contained. The desktop's dialog belongs to the shell,
+which has no import map, so `@webtop/runtime/…` cannot be imported there; the
+build of a bundled app fails when its `new-file.ts` imports from the Webtop.
+
+What the bundled types start with:
+
+| Type | Content |
+| --- | --- |
+| HTML | An empty page: the language of the user, UTF-8, the viewport and the file name as its title. |
+| Memo, Sheet | An empty memo, an empty workbook. |
+| BPMN | A process with its start event, named after the file and **not executable**: in `/etc/bpm/processes` it is no process definition until *Is Executable* is turned on in the BPMN Modeler. |
+| EIP | A route from a `direct:` endpoint to a log step: once deployed it is idle until another route calls it. |
+| The others | Nothing. |
+
+The process id, the route id and the endpoint are new for every file, so a new
+file never becomes a version of another process or replaces another route. A
+type whose files are deployed where they are written should start the same
+way, with content that does nothing by itself.
+
+The declared extensions also tell the type of a file in cloud storage that
+the drive does not know (see [webtop-cloud-storage.md](webtop-cloud-storage.md)).
+
+Source: `lib/new-file-types.ts` (both dialogs),
+`org.mintjams.rt.cms.internal.graphql.AppNewFiles` (the declaration),
+the `new-file.ts` of `text-editor`, `memo`, `sheet`, `bpmn-modeler` and
+`eip-modeler` (the content).
+
 ## Extensions
 
 Another app can add to the Content Browser, in the folders that ask for it:
@@ -375,9 +459,10 @@ The Content Browser reads `extensions.content-browser` only, and ignores
 every other key under `extensions` — in `app.yml` as in `.extensions.yml`.
 The same `extensions` holds what an app adds to the Dashboard
 (`extensions.dashboard`, [webtop-dashboard.md](webtop-dashboard.md)) and
-the desktop widgets (`extensions.widgets`); those are not modules, are not
-turned on by folders, and are not listed in `App.extensions` but in
-`App.dashboard` and `App.widgets`. Nor are the handlers of desktop sessions
+the desktop widgets (`extensions.widgets`) and the types of *New File*
+(`extensions.new-file`, above); those are not turned on by folders, and are
+not listed in `App.extensions` but in `App.dashboard`, `App.widgets` and
+`App.newFiles`. Nor are the handlers of desktop sessions
 (`extensions.desktop`, [desktop-apps.md](desktop-apps.md)), which the server
 alone reads.
 

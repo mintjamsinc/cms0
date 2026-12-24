@@ -8,7 +8,7 @@
 import { GraphQLClient } from '../graphql/client.js';
 import { WEBTOP_MUTATIONS, WEBTOP_QUERIES } from '../graphql/queries/webtop.js';
 import { UrlUtils } from '../utils/url.js';
-import { Application, type AppExtension, type AppWidget } from './webtop-service.js';
+import { Application, type AppExtension, type AppNewFile, type AppWidget } from './webtop-service.js';
 
 // =============================================================================
 // Types
@@ -254,6 +254,7 @@ interface AppNode {
   actions?: AppActionNode[] | null;
   widgets?: AppWidget[] | null;
   extensions?: AppExtension[] | null;
+  newFiles?: AppNewFile[] | null;
 }
 
 interface ListAppsQueryResult {
@@ -513,6 +514,7 @@ export class WebtopServiceGraphQL {
       silent: node.silent ?? false,
       widgets: node.widgets ?? [],
       extensions: node.extensions ?? [],
+      newFiles: node.newFiles ?? [],
     });
   }
 }

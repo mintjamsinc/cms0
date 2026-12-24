@@ -159,8 +159,10 @@ built-in English description (`MimeTypes.description()`), then to the MIME
 type itself, so a type no bundle names still shows something. The names live
 in the global bundle `file-kinds.<locale>.json`; a unit that brings its own
 file type (an add-on's `application/vnd.…`) adds its name in its own global
-bundle under the same key. The `webtop.fileType.*` keys are a different thing:
-the choices of the New File dialog.
+bundle under the same key. The choices of the New File dialog are a
+different thing: each is named by the app that declares it, in the app's own
+bundle, under **`app.<appId>.new-file.<name>.title`**, falling back to the
+`title` in `app.yml`.
 
 App **action** labels (`app.yml` `actions.<id>.label`) are not surfaced in any
 shell UI today, so there is nothing to translate yet. When an action becomes
