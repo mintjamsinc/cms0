@@ -14,8 +14,8 @@
 #     administrators only (deploying a form or process equals deploying an
 #     application). Administrators bypass ACLs, so no allow entry is needed for
 #     them.
-#   - The root of a workspace grants jcr:read to everyone, so the start form is
-#     closed with an explicit deny.
+#   - The root of a workspace grants jcr:read to everyone, so the folder of
+#     the forms is closed with an explicit deny.
 
 users:
   # Non-interactive service account for the dispatch script (BPMN runAs).
@@ -32,9 +32,11 @@ nodes:
       - user: searchindex-service-user
         privileges: jcr:read
         effect: allow
-  # Rebuilding the index: only administrators may start
-  # the process, so only they read its start form (documents/bpm-task-forms.md).
-  - path: /etc/bpm/forms/system/searchindex/start.html
+  # Rebuilding the index: only administrators may start the
+  # process, so only they read its forms (documents/bpm-task-forms.md). The
+  # folder is closed, not the files: they are placed after this is applied.
+  - path: /etc/bpm/forms/system/searchindex
+    primaryType: nt:folder
     acl:
       - principal: everyone
         privileges: jcr:read

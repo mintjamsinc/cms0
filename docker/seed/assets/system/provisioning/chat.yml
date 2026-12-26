@@ -79,9 +79,11 @@ nodes:
       - user: chat-service-user
         privileges: jcr:read
         effect: allow
-  # Removing old messages: only administrators may start
-  # the process, so only they read its start form (documents/bpm-task-forms.md).
-  - path: /etc/bpm/forms/webtop/chat/start.html
+  # Removing old messages: only administrators may start and finish the
+  # process, so only they read its forms (documents/bpm-task-forms.md). The
+  # folder is closed, not the files: they are placed after this is applied.
+  - path: /etc/bpm/forms/webtop/chat
+    primaryType: nt:folder
     acl:
       - principal: everyone
         privileges: jcr:read

@@ -48,14 +48,11 @@ nodes:
         effect: deny
   - path: /var/lib/packages/incoming
     primaryType: nt:folder
-  # Installing and uninstalling a package: only administrators may start
-  # the process, so only they read its start form (documents/bpm-task-forms.md).
-  - path: /etc/bpm/forms/system/packages/start.html
-    acl:
-      - principal: everyone
-        privileges: jcr:read
-        effect: deny
-  - path: /etc/bpm/forms/system/packages/uninstall-start.html
+  # Installing and uninstalling a package: only administrators may start the
+  # process, so only they read its forms (documents/bpm-task-forms.md). The
+  # folder is closed, not the files: they are placed after this is applied.
+  - path: /etc/bpm/forms/system/packages
+    primaryType: nt:folder
     acl:
       - principal: everyone
         privileges: jcr:read

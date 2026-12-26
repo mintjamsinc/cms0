@@ -54,13 +54,19 @@ read `/etc/bpm/forms`, so a process is open to all until its form is closed.
   engine are not checked. Neither are the steps after the start: who does a
   task is the matter of its assignee and candidates.
 - Each version of a process is checked against the form it names itself.
+- A provisioning descriptor is applied before the files are placed, so at a
+  first installation it cannot set the access of a form file, which is not
+  there yet. Let it create the folder (`primaryType: nt:folder`) and close
+  that. When others do the tasks of the process, keep the start form in a
+  folder of its own: the assignees have to read the forms of their tasks.
 
 `ProcessDefinition.startFormReadable` in GraphQL tells a client the same:
 `false` when access to the form is denied, `null` without a start form.
 
-The start forms that come with the platform (installing and uninstalling a
-package, applying provisioning descriptors, rebuilding the search index and
-removing old chat messages) are closed to everyone but administrators.
+The forms of the processes that come with the platform (installing and
+uninstalling a package, applying provisioning descriptors, rebuilding the
+search index and removing old chat messages) are closed to everyone but
+administrators.
 
 ## Who may change a process or a task
 

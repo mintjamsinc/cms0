@@ -49,9 +49,11 @@ nodes:
       - principal: everyone
         privileges: jcr:read
         effect: deny
-  # Applying descriptors: only administrators may start
-  # the process, so only they read its start form (documents/bpm-task-forms.md).
-  - path: /etc/bpm/forms/system/provisioning/start.html
+  # Applying descriptors: only administrators may start the
+  # process, so only they read its forms (documents/bpm-task-forms.md). The
+  # folder is closed, not the files: they are placed after this is applied.
+  - path: /etc/bpm/forms/system/provisioning
+    primaryType: nt:folder
     acl:
       - principal: everyone
         privileges: jcr:read
