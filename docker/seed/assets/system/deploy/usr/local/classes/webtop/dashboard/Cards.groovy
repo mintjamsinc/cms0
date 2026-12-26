@@ -78,8 +78,8 @@ class Cards {
 
 	static Map taskCounts(Map card, Map variables) {
 		Map data = card.graphql.query('''
-			query($assignee: String, $candidateUser: String, $candidateGroups: [String!], $timeZone: String) {
-				taskCounts(assignee: $assignee, candidateUser: $candidateUser, candidateGroups: $candidateGroups, timeZone: $timeZone) {
+			query($assignee: String, $candidateUser: String, $candidateGroups: [String!], $claimableBy: String, $timeZone: String) {
+				taskCounts(assignee: $assignee, candidateUser: $candidateUser, candidateGroups: $candidateGroups, claimableBy: $claimableBy, timeZone: $timeZone) {
 					total unassigned overdue dueToday dueThisWeek
 				}
 			}

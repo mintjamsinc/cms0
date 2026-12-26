@@ -83,6 +83,12 @@ unlock and not before, so a write by an administrator to a node someone else
 locked is refused like anyone's: unlock first. A session-scoped lock is not
 released this way; it goes with its session or its timeout.
 
+The Webtop follows the same rule in the context menu of the Content Browser
+and in the Inspector: *Unlock* is disabled for a lock the user cannot
+release, and an administrator is asked to confirm before a lock of another
+user is released. In a selection of several items, only the locks the user can
+release are released.
+
 ## Timeouts
 
 A timeout bounds how long a crashed owner — process kill, OOM, power loss, cases

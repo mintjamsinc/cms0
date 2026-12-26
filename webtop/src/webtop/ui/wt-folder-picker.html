@@ -5,7 +5,7 @@
 				<div class="wt-folder-picker-tree">
 					<wt-tree :items="items" :selected="selected" :expanded="expanded"
 						@update:selected="selected = $event.detail" @update:expanded="expanded = $event.detail"
-						@toggle="onToggle($event.detail)" @select="onSelect($event.detail)">
+						@toggle="onToggle($event.detail)" @select.stop="onSelect($event.detail)">
 						<template v-slot:item="n">
 							<i class="bi" :class="n.node.placeholder ? 'bi-three-dots' : (n.expanded ? 'bi-folder2-open' : 'bi-folder')"></i>
 							<span class="wt-tree-label">{{ n.node.label }}</span>

@@ -43,6 +43,20 @@ import "../../components/wt-inspector.js";
 // present in this document too. initUi() is awaited next to the inspector
 // template injection in appLaunch, ahead of the readiness gate.
 import { initUi } from "../../ui/index.js";
+import { createShellPopupAdapter } from "../../ui/shell-popup-adapter.js";
+import {
+	clearedCondition,
+	conditionHasValue,
+	conditionsToXPath,
+	findProperty,
+	readConditions,
+	schemaPropertyGroups,
+	standardPropertyGroup,
+	xpathString,
+	type PropertyCondition,
+	type PropertyGroup,
+} from "../../lib/property-conditions.js";
+import { conditionsOfSmartFolder } from "./smart-folder-conditions.js";
 import type { WtToastMessage } from "../../ui/index.js";
 
 // Fetch and inject the wt-inspector <template> tag. Mirrors the shell's
@@ -300,14 +314,6 @@ const FACET_TAG_LIMIT = 50;
 /** The facet clause every count-only statement carries. */
 const FACET_CLAUSE = `facet accumulate @jcr:mimeType, @mi:orientation, @mi:color, top(@mi:tags, ${FACET_TAG_LIMIT})`;
 
-/** An XPath string literal. A value with an apostrophe is double-quoted instead. */
-function xpathString(value: string): string {
-	if (value.includes("'")) {
-		return '"' + value.replace(/"/g, '') + '"';
-	}
-	return "'" + value + "'";
-}
-
 /** The kind a MIME type belongs to. */
 function facetKindOf(mimeType: string): string {
 	const type = (mimeType || '').toLowerCase();
@@ -434,12 +440,6 @@ function tokenizeFullText(s: string): FullTextToken[] {
 	return tokens;
 }
 
-// Escape a string for embedding in a single-quoted XPath literal, matching the
-// convention JcrXPathQuery reads (backslash -> \\, single quote -> \').
-function escapeXPathLiteral(s: string): string {
-	return s.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-}
-
 // Quote a term for jcr:contains' full-text syntax: "…", with " and \
 // escaped by a backslash.
 function quoteFullTextTerm(s: string): string {
@@ -507,7 +507,7 @@ class FullTextParser {
 			if (!t.value) throw new Error('Empty term');
 			// One term of the full-text syntax: quoted, so a phrase keeps
 			// its words together and a word is never read as OR or -.
-			return "jcr:contains(., '" + escapeXPathLiteral(quoteFullTextTerm(t.value)) + "')";
+			return `jcr:contains(., ${xpathString(quoteFullTextTerm(t.value))})`;
 		}
 		throw new Error('Unexpected token: ' + t.type);
 	}
@@ -643,6 +643,13 @@ export const App = {
 				items: [] as ContentItem[],
 				isLoading: false,
 				errorMessage: '',
+			},
+			// Asks before an administrator releases locks other users hold.
+			// `items` are all the items to unlock, `others` those locked by others.
+			unlockDialog: {
+				visible: false,
+				items: [] as ContentItem[],
+				others: [] as ContentItem[],
 			},
 			deleteMonitor: null as null | {
 				jobId: string;
@@ -828,33 +835,9 @@ export const App = {
 			filterDateTo: '' as string,
 			filterDateFromInclusive: true,
 			filterDateToInclusive: true,
-			// Custom dropdowns (wt-select) open state
-			// XPath search state
-			xpathSelectedSchema: '' as string,
-			xpathConditions: [] as {
-				id: number;
-				propertyKey: string;
-				type: string;
-				// String
-				stringValue: string;
-				// Number (Long/Double)
-				numberFrom: string;
-				numberTo: string;
-				numberFromInclusive: boolean;
-				numberToInclusive: boolean;
-				// Boolean
-				booleanValue: '' | 'true' | 'false';
-				// Date
-				dateMode: 'none' | 'today' | 'pastN' | 'range';
-				datePastN: number;
-				dateFrom: string;
-				dateTo: string;
-				dateFromInclusive: boolean;
-				dateToInclusive: boolean;
-				// Choices (OR selection)
-				selectedChoices: string[];
-			}[],
-			xpathNextConditionID: 1,
+			// The conditions of the sidebar's Properties section
+			// (lib/property-conditions.ts), entered in <wt-property-conditions>.
+			xpathConditions: [] as PropertyCondition[],
 			xpathSearchActive: false,
 			xpathSearchLoading: false,
 			xpathSearchError: '' as string,
@@ -945,10 +928,9 @@ export const App = {
 			detailResizeStartWidth: 0,
 			_boundResizeMove: null as ((e: MouseEvent) => void) | null,
 			_boundResizeUp: null as (() => void) | null,
-			// Detail panel: schema cache. Kept here because the XPath search
-			// feature (see xpathSchemaProperties / openXpathSchemaDropdown) also
-			// reads it. wt-inspector loads its own copy independently.
-			availableSchemas: [] as { key: string; label: string; properties: { key: string; label: string; displayFormat?: string; choices?: { value: string; label: string }[]; readOnly?: boolean; multiple?: boolean; editorType?: string; rows?: number; query?: { xpath: string; labelKey: string } }[] }[],
+			// The schemas of the Schema Manager, as the groups a search condition is
+			// chosen from (see loadAvailableSchemas).
+			schemaGroups: [] as PropertyGroup[],
 			// Inspector-only state — properties / ACL / property-editor / version-history /
 			// CodeMirror / MIME / encoding editors all moved to wt-inspector.
 			// Clipboard state for copy/cut/paste
@@ -1021,21 +1003,54 @@ export const App = {
 			return this.filterText.trim() !== '' || this.filterDateMode !== 'none';
 		},
 		// XPath search computed properties
-		xpathSchemaProperties(): { key: string; label: string; type: string; choices?: { value: string; label: string }[]; multiple?: boolean }[] {
-			if (!this.xpathSelectedSchema) return [];
-			const schema = (this.availableSchemas as any[]).find(s => s.key === this.xpathSelectedSchema);
-			if (!schema) return [];
-			return schema.properties.map((p: any) => ({
-				key: p.key,
-				label: p.label || p.key,
-				type: p.type || 'STRING',
-				choices: p.choices,
-				multiple: p.multiple,
-			}));
+		// What a condition can be made on: the properties every file has, then
+		// those of each schema of the Schema Manager.
+		propertyGroups(): PropertyGroup[] {
+			const t = (key: string, fallback: string) => this.t('app.content-browser.property.' + key, undefined, fallback);
+			return [
+				standardPropertyGroup({
+					standard: t('standard', 'Standard'),
+					created: t('created', 'Created'),
+					createdBy: t('createdBy', 'Created by'),
+					lastModified: t('lastModified', 'Modified'),
+					lastModifiedBy: t('lastModifiedBy', 'Modified by'),
+					mimeType: t('mimeType', 'Kind (MIME type)'),
+					name: t('name', 'Name'),
+					contentLength: t('contentLength', 'Size (bytes)'),
+				}),
+				...(this.schemaGroups as PropertyGroup[]),
+			];
 		},
-		xpathAvailableProperties(): { key: string; label: string; type: string; choices?: { value: string; label: string }[]; multiple?: boolean }[] {
-			const usedKeys = (this.xpathConditions as any[]).map(c => c.propertyKey);
-			return (this.xpathSchemaProperties as any[]).filter(p => !usedKeys.includes(p.key));
+		conditionLabels(): Record<string, string> {
+			const t = (key: string, fallback: string) => this.t('app.content-browser.condition.' + key, undefined, fallback);
+			return {
+				add: t('add', 'Add a condition…'),
+				noMatch: t('noMatch', 'No property matches.'),
+				typeConflict: t('typeConflict', 'Schemas define it with different types.'),
+				remove: t('remove', 'Remove the condition'),
+				removeValue: t('removeValue', 'Remove this value'),
+				removeRange: t('removeRange', 'Remove this range'),
+				or: t('or', 'or'),
+				equals: t('equals', 'Equals'),
+				startsWith: t('startsWith', 'Starts with'),
+				endsWith: t('endsWith', 'Ends with'),
+				contains: t('contains', 'Contains'),
+				gte: this.t('app.content-browser.filter.gteSwitch', undefined, 'Greater than or equal'),
+				gt: this.t('app.content-browser.filter.gtSwitch', undefined, 'Greater than'),
+				lte: this.t('app.content-browser.filter.lteSwitch', undefined, 'Less than or equal'),
+				lt: this.t('app.content-browser.filter.ltSwitch', undefined, 'Less than'),
+				clear: this.t('app.content-browser.filter.clear', undefined, 'Clear'),
+				days: this.t('app.content-browser.filter.days', undefined, 'Days'),
+				min: this.t('app.content-browser.search.min', undefined, 'Min'),
+				max: this.t('app.content-browser.search.max', undefined, 'Max'),
+				any: this.t('app.content-browser.search.any', undefined, 'Any'),
+				true: this.t('app.content-browser.search.true', undefined, 'True'),
+				false: this.t('app.content-browser.search.false', undefined, 'False'),
+				anyTime: this.t('app.content-browser.search.anyTime', undefined, 'Any time'),
+				today: this.t('app.content-browser.search.today', undefined, 'Today'),
+				pastNDays: this.t('app.content-browser.search.pastNDays', undefined, 'Past N days'),
+				dateRange: this.t('app.content-browser.search.dateRange', undefined, 'Date range'),
+			};
 		},
 		// Result of compiling fullTextKeyword: predicate fragment (or null) and parse error.
 		fullTextCompiled(): { predicate: string | null; error: string | null } {
@@ -1101,10 +1116,10 @@ export const App = {
 			}
 			return (this.fullTextCompiled as any).error || this.t('app.content-browser.search.fullTextHint');
 		},
-		// True when the Search section has anything to search by (full-text or schema condition).
+		// True when the Search section has anything to search by (full-text or a condition).
 		hasSearchInput(): boolean {
 			const ft = (this.fullTextKeyword as string).trim();
-			return ft.length > 0 || (this.xpathConditions as any[]).length > 0;
+			return ft.length > 0 || (this.xpathConditions as PropertyCondition[]).length > 0;
 		},
 		// True while either of the two writers of `items` is in flight. The two
 		// are mutually exclusive, so this is what a refresh has to wait on.
@@ -1112,7 +1127,7 @@ export const App = {
 			return (this.isNavigating as boolean) || (this.xpathSearchLoading as boolean);
 		},
 		// The XPath predicates of the search inputs: the full-text expression
-		// and the schema conditions of the sidebar's Search section. The facet
+		// and the conditions of the sidebar's Properties section. The facet
 		// selection adds its own on top (see _xpathStatement).
 		xpathBaseConditions(): string[] {
 			const conditions: string[] = [];
@@ -1120,63 +1135,9 @@ export const App = {
 			if (ft.predicate) {
 				conditions.push(ft.predicate);
 			}
-			for (const cond of this.xpathConditions as any[]) {
-				if (!cond.propertyKey) continue;
-				const prop = (this.xpathSchemaProperties as any[]).find(p => p.key === cond.propertyKey);
-				if (!prop) continue;
-
-				// Choices (OR)
-				if (prop.choices && prop.choices.length > 0 && cond.selectedChoices.length > 0) {
-					const parts = cond.selectedChoices.map((v: string) => `@${cond.propertyKey}='${v}'`);
-					conditions.push(parts.length === 1 ? parts[0] : `(${parts.join(' or ')})`);
-					continue;
-				}
-
-				const baseType = prop.type.toUpperCase();
-				if (baseType === 'STRING' || baseType === 'NAME' || baseType === 'PATH' || baseType === 'URI') {
-					if (cond.stringValue.trim()) {
-						conditions.push(`jcr:contains(@${cond.propertyKey}, '${cond.stringValue.trim()}')`);
-					}
-				} else if (baseType === 'LONG' || baseType === 'DOUBLE' || baseType === 'DECIMAL') {
-					if (cond.numberFrom !== '') {
-						const op = cond.numberFromInclusive ? '>=' : '>';
-						conditions.push(`@${cond.propertyKey} ${op} ${cond.numberFrom}`);
-					}
-					if (cond.numberTo !== '') {
-						const op = cond.numberToInclusive ? '<=' : '<';
-						conditions.push(`@${cond.propertyKey} ${op} ${cond.numberTo}`);
-					}
-				} else if (baseType === 'BOOLEAN') {
-					if (cond.booleanValue === 'true' || cond.booleanValue === 'false') {
-						conditions.push(`@${cond.propertyKey}='${cond.booleanValue}'`);
-					}
-				} else if (baseType === 'DATE') {
-					// Day boundaries and datetime-local values are resolved in
-					// the user's preference time zone (OS zone when unset) and
-					// sent as the equivalent UTC instant; the server compares
-					// absolute instants, so the boundary must be the user's
-					// midnight, not UTC midnight.
-					const tz = this.localization.timeZone || undefined;
-					if (cond.dateMode === 'today') {
-						const start = Dates.startOfDay(tz);
-						conditions.push(`@${cond.propertyKey} >= xs:dateTime('${start.toISOString()}')`);
-					} else if (cond.dateMode === 'pastN') {
-						const start = Dates.startOfDay(tz, cond.datePastN);
-						conditions.push(`@${cond.propertyKey} >= xs:dateTime('${start.toISOString()}')`);
-					} else if (cond.dateMode === 'range') {
-						const from = Dates.fromZonedInputValue(cond.dateFrom, tz);
-						if (from) {
-							const op = cond.dateFromInclusive ? '>=' : '>';
-							conditions.push(`@${cond.propertyKey} ${op} xs:dateTime('${from.toISOString()}')`);
-						}
-						const to = Dates.fromZonedInputValue(cond.dateTo, tz);
-						if (to) {
-							const op = cond.dateToInclusive ? '<=' : '<';
-							conditions.push(`@${cond.propertyKey} ${op} xs:dateTime('${to.toISOString()}')`);
-						}
-					}
-				}
-			}
+			// Days begin at the user's midnight (their preference time zone, that
+			// of the system when unset), not at midnight UTC.
+			conditions.push(...conditionsToXPath(this.xpathConditions as PropertyCondition[], this.localization.timeZone || undefined));
 			return conditions;
 		},
 		// The statement of the list: the search inputs narrowed by every facet
@@ -1197,18 +1158,12 @@ export const App = {
 			const s = this.facetSelection;
 			return (s.kind ? 1 : 0) + s.orientation.length + s.format.length + s.color.length + s.tag.length;
 		},
-		// Whether a schema condition has a value entered (applied or not yet).
+		// Whether a condition has a value entered (applied or not yet).
 		xpathConditionsHaveValues(): boolean {
-			return (this.xpathConditions as any[]).some(c =>
-				c.stringValue.trim() !== '' ||
-				c.numberFrom !== '' ||
-				c.numberTo !== '' ||
-				c.booleanValue !== '' ||
-				c.dateMode !== 'none' ||
-				c.selectedChoices.length > 0);
+			return (this.xpathConditions as PropertyCondition[]).some(conditionHasValue);
 		},
 		// Whether the Narrow-down "Clear" has anything to clear: a facet or a
-		// schema condition value (see facetClearAll).
+		// condition value (see facetClearAll).
 		facetCanClear(): boolean {
 			return (this.facetSelectionCount as number) > 0 || (this.xpathConditionsHaveValues as boolean);
 		},
@@ -1592,7 +1547,7 @@ export const App = {
 			window.addEventListener('message', vm.messageListener);
 
 			// register appLaunch
-			window.appLaunch = async (instance: ApplicationInstance, options?: { initialPath?: string; select?: string; [key: string]: any }) => {
+			window.appLaunch = async (instance: ApplicationInstance, options?: { initialPath?: string; select?: string; search?: { conditions: unknown }; [key: string]: any }) => {
 				// Mark instance as raw (non-reactive) to prevent Proxy wrapping
 				// This is necessary because ApplicationInstance has private fields (#id, etc.)
 				vm.instance = this.$markRaw(instance);
@@ -1659,7 +1614,10 @@ export const App = {
 				// loaded here too: <wt-inspector> sits behind detailPanelVisible,
 				// which loadDetailPanelState() above may already have set.
 				try {
-					await Promise.all([initUi(), loadInspectorTemplate()]);
+					await Promise.all([
+						initUi({ popupAdapter: createShellPopupAdapter(instance) }),
+						loadInspectorTemplate(),
+					]);
 				} catch (e) {
 					console.warn('[ContentBrowser] Failed to load component templates:', e);
 				}
@@ -1686,6 +1644,8 @@ export const App = {
 				// (whatever initialPath says) with the item selected.
 				if (options?.select) {
 					await vm.onInspectorRevealItem({ path: locationOf(options.select) });
+				} else if (options?.search) {
+					await vm.searchFromOptions(options.search);
 				}
 
 				// Allow server sync after initialization
@@ -2253,6 +2213,10 @@ export const App = {
 								// tile that had given up on it tries again.
 								vm.items.splice(existingIdx, 1, item);
 								vm.gridMediaErrors = vm.gridMediaErrors.filter((id: string) => id !== item.id);
+							} else if (vm.xpathSearchActive) {
+								// A search result is listed, and whether the item
+								// belongs to it only the search can say.
+								continue;
 							} else {
 								// New item — add and re-sort
 								vm.items.push(item);
@@ -3816,7 +3780,7 @@ export const App = {
 			const hasCheckedOutNonRootFile = selectedItemObjects.some((i: any) => i.isCheckedOut && !i.isCollection && i.baseVersionName !== 'jcr:rootVersion');
 
 			// コンテキストメニューのアイテムを構築
-			const menuItems: { id: string; label: string; icon?: string; danger?: boolean; type?: string }[] = [];
+			const menuItems: { id: string; label: string; icon?: string; danger?: boolean; type?: string; disabled?: boolean }[] = [];
 
 			// New Folder/File, the upload actions and Import all write into the
 			// folder being browsed. A search result list has no such folder — its
@@ -3869,7 +3833,7 @@ export const App = {
 				menuItems.push({ id: 'lock-deep', label: vm.t('app.content-browser.menu.lockDeep', undefined, 'Lock Including Contents'), icon: 'bi-lock-fill' });
 			}
 			if (hasLocked) {
-				menuItems.push({ id: 'unlock', label: vm.t('app.content-browser.menu.unlock', undefined, 'Unlock'), icon: 'bi-unlock' });
+				menuItems.push({ id: 'unlock', label: vm.t('app.content-browser.menu.unlock', undefined, 'Unlock'), icon: 'bi-unlock', disabled: !selectedItemObjects.some((i: any) => vm.canUnlock(i)) });
 			}
 			// Referenceable options (only for files, not folders; exclude versionable from disable)
 			if (hasNonReferenceableFile) {
@@ -4097,7 +4061,7 @@ export const App = {
 					vm.lockItems(selectedItemObjects.filter((i: any) => !i.isLocked), true);
 					break;
 				case 'unlock':
-					vm.unlockItems(selectedItemObjects.filter((i: any) => i.isLocked));
+					vm.requestUnlock(selectedItemObjects.filter((i: any) => vm.canUnlock(i)));
 					break;
 				case 'enable-referenceable':
 					vm.enableReferenceable(selectedItemObjects.filter((i: any) => !i.isReferenceable && !i.isCollection));
@@ -4190,6 +4154,49 @@ export const App = {
 			const contentService = this.instance.api.content;
 			await this._applyToItems(items, item => contentService.lockNode(item.path, { isDeep: item.isCollection ? folderDeep : true }),
 				this.t('app.content-browser.error.lockFailed', undefined, 'Failed to lock'));
+		},
+		/**
+		 * Whether the user can release the lock of the item, as the server
+		 * decides (JcrLockManager): the owner can, and an administrator on the
+		 * owner's behalf unless the lock belongs to a session.
+		 */
+		canUnlock(item: any): boolean {
+			if (!item?.isLocked) return false;
+			const info = item.lockInfo;
+			if (info?.isLockOwner) return true;
+			return !!this.instance?.currentUser?.isAdmin && !info?.isSessionScoped;
+		},
+		/** Unlocks the items, asking first when other users hold some of the locks. */
+		requestUnlock(items: ContentItem[]) {
+			const vm = this;
+			const others = items.filter((i: any) => !i.lockInfo?.isLockOwner);
+			if (others.length === 0) {
+				vm.unlockItems(items);
+				return;
+			}
+			vm.unlockDialog.items = items;
+			vm.unlockDialog.others = others;
+			vm.unlockDialog.visible = true;
+			// Focus moves into the dialog, so that its keys reach it.
+			vm.$nextTick(() => (vm.$refs.unlockCancelButton as HTMLButtonElement | undefined)?.focus());
+		},
+		closeUnlockDialog() {
+			const vm = this;
+			vm.unlockDialog.visible = false;
+			vm.unlockDialog.items = [];
+			vm.unlockDialog.others = [];
+		},
+		submitUnlock() {
+			const vm = this;
+			const items = vm.unlockDialog.items;
+			vm.closeUnlockDialog();
+			vm.unlockItems(items);
+		},
+		onUnlockKeydown(event: KeyboardEvent) {
+			if (event.key === 'Escape') {
+				event.preventDefault();
+				this.closeUnlockDialog();
+			}
 		},
 		async unlockItems(items: ContentItem[]) {
 			const contentService = this.instance.api.content;
@@ -6118,117 +6125,7 @@ export const App = {
 		filterDateModeLabel(): string {
 			return this.dateModeLabel(this.filterDateMode);
 		},
-		async openXpathSchemaDropdown(event: MouseEvent) {
-			const vm = this;
-			const trigger = event.currentTarget as HTMLElement;
-			if (!trigger || !vm.instance) return;
-			const rect = trigger.getBoundingClientRect();
-			const items: any[] = [{
-				id: '',
-				label: vm.t('app.content-browser.search.selectSchema', undefined, 'Select schema...'),
-				selected: !vm.xpathSelectedSchema,
-			}];
-			for (const s of vm.availableSchemas as any[]) {
-				items.push({
-					id: s.key,
-					label: s.label,
-					selected: s.key === vm.xpathSelectedSchema,
-				});
-			}
-			const handle = vm.instance.popup.open({
-				anchor: rect,
-				placement: 'bottom-start',
-				minWidth: rect.width,
-				items,
-			});
-			const result = await handle.result;
-			if (result == null) return;
-			vm.xpathSelectedSchema = String(result);
-		},
-		xpathSelectedSchemaLabel(): string {
-			const s = (this.availableSchemas as any[]).find(x => x.key === this.xpathSelectedSchema);
-			return s ? s.label : '';
-		},
-		async openXpathAddConditionDropdown(event: MouseEvent) {
-			const vm = this;
-			const trigger = event.currentTarget as HTMLElement;
-			if (!trigger || !vm.instance) return;
-			const rect = trigger.getBoundingClientRect();
-			const items = (vm.xpathAvailableProperties as any[]).map(p => ({
-				id: p.key,
-				label: p.label,
-			}));
-			const handle = vm.instance.popup.open({
-				anchor: rect,
-				placement: 'bottom-start',
-				minWidth: rect.width,
-				items,
-			});
-			const result = await handle.result;
-			if (result == null) return;
-			vm.xpathAddCondition(String(result));
-		},
-		// Shared picker for the detail / property-editor schema dropdowns.
-		// Returns the chosen schema key ('' for "No schema"), or undefined
-		// when the popup was dismissed without a selection.
-		// Per-condition dropdowns (Boolean / Date)
-		async openCondBoolDropdown(cond: any, event: MouseEvent) {
-			const vm = this;
-			const trigger = event.currentTarget as HTMLElement;
-			if (!trigger || !vm.instance) return;
-			const rect = trigger.getBoundingClientRect();
-			const options: { id: string; key: string; fallback: string }[] = [
-				{ id: '', key: 'any', fallback: 'Any' },
-				{ id: 'true', key: 'true', fallback: 'True' },
-				{ id: 'false', key: 'false', fallback: 'False' },
-			];
-			const items = options.map(o => ({
-				id: o.id || '__any__',
-				label: vm.t('app.content-browser.search.' + o.key, undefined, o.fallback),
-				selected: cond.booleanValue === o.id,
-			}));
-			const handle = vm.instance.popup.open({
-				anchor: rect,
-				placement: 'bottom-start',
-				minWidth: rect.width,
-				items,
-			});
-			const result = await handle.result;
-			if (result == null) return;
-			cond.booleanValue = result === '__any__' ? '' : String(result);
-		},
-		condBoolLabel(cond: any): string {
-			const map: Record<string, { key: string; fallback: string }> = {
-				'': { key: 'any', fallback: 'Any' },
-				'true': { key: 'true', fallback: 'True' },
-				'false': { key: 'false', fallback: 'False' },
-			};
-			const m = map[cond.booleanValue] || map[''];
-			return this.t('app.content-browser.search.' + m.key, undefined, m.fallback);
-		},
-		async openCondDateDropdown(cond: any, event: MouseEvent) {
-			const vm = this;
-			const trigger = event.currentTarget as HTMLElement;
-			if (!trigger || !vm.instance) return;
-			const rect = trigger.getBoundingClientRect();
-			const items = ['none', 'today', 'pastN', 'range'].map(id => ({
-				id,
-				label: vm.dateModeLabel(id),
-				selected: cond.dateMode === id,
-			}));
-			const handle = vm.instance.popup.open({
-				anchor: rect,
-				placement: 'bottom-start',
-				minWidth: rect.width,
-				items,
-			});
-			const result = await handle.result;
-			if (result == null) return;
-			cond.dateMode = String(result);
-		},
-		condDateModeLabel(cond: any): string {
-			return this.dateModeLabel(cond.dateMode);
-		},
+
 		// Property editor dropdowns (shell-rendered popups replacing native <select>)
 		async openNewFileTypeDropdown(event: MouseEvent) {
 			const vm = this;
@@ -6299,47 +6196,6 @@ export const App = {
 			this.filterDateMode = 'none';
 		},
 		// XPath search methods
-		xpathOnAddCondition(event: Event) {
-			const select = event.target as HTMLSelectElement;
-			const propertyKey = select.value;
-			if (propertyKey) {
-				this.xpathAddCondition(propertyKey);
-				select.value = '';
-			}
-		},
-		xpathAddCondition(propertyKey: string) {
-			const prop = (this.xpathSchemaProperties as any[]).find(p => p.key === propertyKey);
-			if (!prop) return;
-			this.xpathConditions.push({
-				id: this.xpathNextConditionID++,
-				propertyKey,
-				type: prop.type || 'STRING',
-				stringValue: '',
-				numberFrom: '',
-				numberTo: '',
-				numberFromInclusive: true,
-				numberToInclusive: true,
-				booleanValue: '',
-				dateMode: 'none',
-				datePastN: 7,
-				dateFrom: '',
-				dateTo: '',
-				dateFromInclusive: true,
-				dateToInclusive: true,
-				selectedChoices: [],
-			});
-		},
-		xpathRemoveCondition(id: number) {
-			this.xpathConditions = this.xpathConditions.filter((c: any) => c.id !== id);
-		},
-		xpathToggleChoice(condition: any, value: string) {
-			const idx = condition.selectedChoices.indexOf(value);
-			if (idx >= 0) {
-				condition.selectedChoices.splice(idx, 1);
-			} else {
-				condition.selectedChoices.push(value);
-			}
-		},
 		async xpathExecuteSearch() {
 			const vm = this;
 			// A cloud location is searched by its provider (see the Cloud search section).
@@ -6558,24 +6414,14 @@ export const App = {
 			}
 			this.xpathExecuteSearch();
 		},
-		// Clears the facet selection and the values of the schema conditions.
+		// Clears the facet selection and the values of the conditions.
 		// The conditions themselves stay, so the same properties can be
-		// filled in again; the operator toggles (≥ / >) are not values and
+		// filled in again; how they compare (≥ / >, =, …) is no value and
 		// stay as they are.
 		facetClearAll() {
 			if (!this.facetCanClear) return;
 			this.facetSelection = emptyFacetSelection();
-			for (const cond of this.xpathConditions as any[]) {
-				cond.stringValue = '';
-				cond.numberFrom = '';
-				cond.numberTo = '';
-				cond.booleanValue = '';
-				cond.dateMode = 'none';
-				cond.datePastN = 7;
-				cond.dateFrom = '';
-				cond.dateTo = '';
-				cond.selectedChoices = [];
-			}
+			this.xpathConditions = (this.xpathConditions as PropertyCondition[]).map(clearedCondition);
 			this.xpathExecuteSearch();
 		},
 		// Forgets the selection and counts without running a search: the
@@ -6901,23 +6747,42 @@ export const App = {
 		_cloudFacetReset() {
 			this.cloudFacetSelection = emptyCloudFacetSelection();
 		},
+		// The `search` launch option: the folder is shown already searched, with
+		// the conditions in the sidebar, where they can be changed.
+		async searchFromOptions(search: { conditions: unknown }) {
+			const vm = this;
+			vm.sidebarPanelVisible = true;
+			vm.sidebarSectionExpanded.xpathSearch = true;
+			try {
+				vm.xpathConditions = readConditions(search.conditions, vm.propertyGroups);
+			} catch (error: any) {
+				// Searching with the conditions that could be read would show
+				// more than was asked for: say what is wrong and search nothing.
+				vm.xpathSearchActive = true;
+				vm.xpathSearchTotalCount = 0;
+				vm.items = [];
+				vm.xpathSearchError = error?.message || String(error);
+				return;
+			}
+			await vm.xpathExecuteSearch();
+		},
 		// Smart folder methods
-		// Whether there is a search to save: a schema condition, a keyword or
+		// Whether there is a search to save: a condition, a keyword or
 		// a facet selection.
 		smartFolderCanSave(): boolean {
 			return (this.hasSearchInput as boolean) || (this.facetSelectionCount as number) > 0;
 		},
 		smartFolderSaveCurrent() {
-			const hasSchemaCondition = this.xpathSelectedSchema && this.xpathConditions.length > 0;
+			const conditions = plainCopy(this.xpathConditions as PropertyCondition[]);
 			const fullText = (this.fullTextKeyword as string).trim();
 			const facets = this.facetSelectionCount > 0 ? JSON.parse(JSON.stringify(this.facetSelection)) : null;
-			if (!hasSchemaCondition && !fullText && !facets) return;
-			// The name says what the folder searches for: the schema or the
+			if (conditions.length === 0 && !fullText && !facets) return;
+			// The name says what the folder searches for: the properties or the
 			// keyword, then each facet chosen, then where.
 			const parts: string[] = [];
-			if (hasSchemaCondition) {
-				const schema = (this.availableSchemas as any[]).find(s => s.key === this.xpathSelectedSchema);
-				parts.push(schema ? schema.label : this.xpathSelectedSchema);
+			if (conditions.length > 0) {
+				parts.push(...conditions.map((c: PropertyCondition) =>
+					findProperty(this.propertyGroups as PropertyGroup[], c.property)?.label || c.property));
 			} else if (fullText) {
 				parts.push(fullText.length > 32 ? fullText.slice(0, 32) + '…' : fullText);
 			}
@@ -6929,8 +6794,7 @@ export const App = {
 				id: this.smartFolderNextID++,
 				name: `${parts.join(join)} — ${this.currentPath}`,
 				path: this.currentPath,
-				schemaKey: this.xpathSelectedSchema,
-				conditions: JSON.parse(JSON.stringify(this.xpathConditions)),
+				propertyConditions: conditions,
 				fullTextKeyword: fullText,
 				...(facets ? { facets } : {}),
 			};
@@ -7002,6 +6866,7 @@ export const App = {
 			}
 		},
 		async smartFolderExecute(id: number) {
+			const vm = this;
 			const folder = this.smartFolders.find((f: any) => f.id === id);
 			if (!folder) return;
 			// Navigate to the saved path if different
@@ -7009,14 +6874,10 @@ export const App = {
 				await this.load(folder.path);
 			}
 			// Restore search conditions
-			this.xpathSelectedSchema = folder.schemaKey || '';
-			this.xpathConditions = JSON.parse(JSON.stringify(folder.conditions || []));
-			this.xpathNextConditionID = (folder.conditions && folder.conditions.length > 0)
-				? Math.max(...folder.conditions.map((c: any) => c.id), 0) + 1
-				: 1;
+			this.xpathConditions = conditionsOfSmartFolder(plainCopy(folder), vm.schemaGroups, vm.localization.timeZone || undefined);
 			// Restore full-text keyword (older saved folders may not have this field)
 			this.fullTextKeyword = folder.fullTextKeyword || '';
-			// Open XPath section
+			// Open the Properties section
 			this.sidebarSectionExpanded.xpathSearch = true;
 			this.persistSidebarPanelState();
 			// The facets the folder was saved with; none for a folder saved
@@ -7355,42 +7216,7 @@ export const App = {
 				const cache = (window.parent as any)?.Webtop?.metadataDefinitions;
 				if (!cache || !cache.loaded) return;
 
-				const allDefs = cache.getAllDefinitions();
-				const schemas = allDefs.map((def: any) => ({
-					key: def.key || '',
-					label: def.label || def.key || '',
-					properties: (def.properties || []).map((p: any) => ({
-						key: p.key || '',
-						label: p.label || p.key || '',
-						type: p.type || 'STRING',
-						required: p.constraints?.required ?? false,
-						minLength: p.constraints?.minLength,
-						maxLength: p.constraints?.maxLength,
-						pattern: p.constraints?.pattern,
-						minValue: p.constraints?.minValue,
-						maxValue: p.constraints?.maxValue,
-						displayFormat: p.uiHint?.displayFormat || undefined,
-						choices: (p.constraints?.choices || []).length > 0
-							? p.constraints.choices.map((c: any) => ({ value: c.value || '', label: c.label || '' }))
-							: undefined,
-						readOnly: p.uiHint?.readOnly ?? false,
-						multiple: p.constraints?.multiple ?? undefined,
-						editorType: p.uiHint?.editorType || undefined,
-						rows: p.uiHint?.rows || undefined,
-						query: p.constraints?.query?.xpath
-							? { xpath: p.constraints.query.xpath, labelKey: p.constraints.query.labelKey || '' }
-							: undefined,
-						defaultValue: p.behavior?.defaultValue?.value
-							? {
-								type: p.behavior.defaultValue.type || 'STATIC',
-								value: p.behavior.defaultValue.value,
-							}
-							: undefined,
-						validation: p.uiHint?.validation || undefined,
-					})),
-				}));
-				schemas.sort((a: any, b: any) => a.label.localeCompare(b.label));
-				vm.availableSchemas = schemas;
+				vm.schemaGroups = schemaPropertyGroups(cache.getAllDefinitions());
 			} catch {
 				// Non-critical: schema loading failure should not block main UI
 			}
@@ -7479,7 +7305,7 @@ export const App = {
 			// event), or while a folder is loading — the navigating shield
 			// blocks pointer input, so action keys (paste / back / forward) are
 			// suppressed here too for parity.
-			if (vm.navEditMode || vm.fullHistoryPanelOpen || vm.renameDialog.visible || vm.deleteDialog.visible ||
+			if (vm.navEditMode || vm.fullHistoryPanelOpen || vm.renameDialog.visible || vm.deleteDialog.visible || vm.unlockDialog.visible ||
 				vm.newFolderDialog.visible || vm.newFileDialog.visible || vm.conflictDialog.visible ||
 				vm.inspectorOverlayOpen || vm.isNavigating) {
 				return;

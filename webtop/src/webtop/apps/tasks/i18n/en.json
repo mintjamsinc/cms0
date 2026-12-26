@@ -13,7 +13,7 @@
 	"app.tasks.filter.defKeywordPlaceholder": "Name, key, description…",
 	"app.tasks.filter.scope": "Scope",
 	"app.tasks.filter.scope.assigned": "Assigned to me",
-	"app.tasks.filter.scope.candidate": "Candidate (my groups)",
+	"app.tasks.filter.scope.candidate": "Available to claim",
 	"app.tasks.filter.scope.all": "All",
 	"app.tasks.filter.processDefinition": "Process definition",
 	"app.tasks.filter.clearSelection": "Clear selection",

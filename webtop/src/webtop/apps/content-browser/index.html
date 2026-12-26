@@ -455,7 +455,7 @@
 				</div>
 
 				<!-- XPath Search section: shown once a search has started, below the
-				     facets. It narrows the toolbar's query by schema condition; Apply
+				     facets. It narrows the toolbar's query by conditions on properties; Apply
 				     runs the search again with them. Like the toolbar's search button
 				     it sits outside the navigation busy shield, so it refuses to start
 				     a query while one is running. -->
@@ -469,118 +469,8 @@
 						</button>
 					</div>
 					<div v-show="sidebarSectionExpanded.xpathSearch" class="sidebar-section-body px-2">
-						<!-- Condition list (placed above Schema so newly-added conditions appear at top) -->
-						<div v-if="xpathSelectedSchema" class="xpath-conditions">
-							<div v-for="cond in xpathConditions" :key="cond.id" class="xpath-condition">
-								<div class="xpath-condition-header">
-									<span class="xpath-condition-label">{{ xpathSchemaProperties.find(p => p.key === cond.propertyKey)?.label || cond.propertyKey }}</span>
-									<button class="filter-input-clear-sm" @click="xpathRemoveCondition(cond.id)" :title="t('app.content-browser.sidebar.remove')">
-										<i class="bi bi-x"></i>
-									</button>
-								</div>
-
-								<!-- Choices (OR checkboxes) -->
-								<div v-if="xpathSchemaProperties.find(p => p.key === cond.propertyKey)?.choices?.length > 0" class="xpath-choices">
-									<label v-for="choice in xpathSchemaProperties.find(p => p.key === cond.propertyKey).choices"
-										:key="choice.value" class="xpath-choice-item">
-										<input type="checkbox" class="wt"
-											:checked="cond.selectedChoices.includes(choice.value)"
-											@change="xpathToggleChoice(cond, choice.value)">
-										<span>{{ choice.label || choice.value }}</span>
-									</label>
-								</div>
-
-								<!-- String input -->
-								<div v-else-if="cond.type === 'STRING' || cond.type === 'NAME' || cond.type === 'PATH' || cond.type === 'URI'" class="xpath-string">
-									<input type="text" class="wt" v-model="cond.stringValue"
-										:placeholder="t('app.content-browser.search.contains')">
-								</div>
-
-								<!-- Number range -->
-								<div v-else-if="cond.type === 'LONG' || cond.type === 'DOUBLE' || cond.type === 'DECIMAL'" class="xpath-number">
-									<div class="filter-date-row">
-										<button class="filter-operator-toggle" @click="cond.numberFromInclusive = !cond.numberFromInclusive">
-											{{ cond.numberFromInclusive ? '\u2265' : '>' }}
-										</button>
-										<input type="number" class="wt w-100" v-model="cond.numberFrom" :placeholder="t('app.content-browser.search.min')">
-									</div>
-									<div class="filter-date-row">
-										<button class="filter-operator-toggle" @click="cond.numberToInclusive = !cond.numberToInclusive">
-											{{ cond.numberToInclusive ? '\u2264' : '<' }}
-										</button>
-										<input type="number" class="wt w-100" v-model="cond.numberTo" :placeholder="t('app.content-browser.search.max')">
-									</div>
-								</div>
-
-								<!-- Boolean -->
-								<div v-else-if="cond.type === 'BOOLEAN'" class="xpath-boolean">
-									<div class="wt-select xpath-cond-dropdown">
-										<button type="button" class="wt-select-trigger" @click.stop="openCondBoolDropdown(cond, event)">
-											<span class="wt-select-value">{{ condBoolLabel(cond) }}</span>
-											<i class="bi bi-chevron-down wt-select-chevron"></i>
-										</button>
-									</div>
-								</div>
-
-								<!-- Date -->
-								<div v-else-if="cond.type === 'DATE'" class="xpath-date">
-									<div class="wt-select xpath-cond-dropdown">
-										<button type="button" class="wt-select-trigger" @click.stop="openCondDateDropdown(cond, event)">
-											<span class="wt-select-value">{{ condDateModeLabel(cond) }}</span>
-											<i class="bi bi-chevron-down wt-select-chevron"></i>
-										</button>
-									</div>
-									<div v-if="cond.dateMode === 'pastN'" class="filter-date-pastn">
-										<label class="filter-sublabel">{{ t('app.content-browser.filter.days') }}</label>
-										<input type="number" class="wt filter-input-narrow"
-											v-model.number="cond.datePastN" min="1">
-									</div>
-									<div v-if="cond.dateMode === 'range'" class="filter-date-range">
-										<div class="filter-date-row">
-											<button class="filter-operator-toggle" @click="cond.dateFromInclusive = !cond.dateFromInclusive">
-												{{ cond.dateFromInclusive ? '\u2265' : '>' }}
-											</button>
-											<input type="datetime-local" class="wt" v-model="cond.dateFrom">
-											<button v-if="cond.dateFrom" class="filter-input-clear-sm" @click="cond.dateFrom = ''" :title="t('app.content-browser.filter.clear')">
-												<i class="bi bi-x"></i>
-											</button>
-										</div>
-										<div class="filter-date-row">
-											<button class="filter-operator-toggle" @click="cond.dateToInclusive = !cond.dateToInclusive">
-												{{ cond.dateToInclusive ? '\u2264' : '<' }}
-											</button>
-											<input type="datetime-local" class="wt" v-model="cond.dateTo">
-											<button v-if="cond.dateTo" class="filter-input-clear-sm" @click="cond.dateTo = ''" :title="t('app.content-browser.filter.clear')">
-												<i class="bi bi-x"></i>
-											</button>
-										</div>
-									</div>
-								</div>
-							</div>
-
-						</div>
-
-						<!-- Schema selector -->
-						<div class="filter-group">
-							<label class="filter-label">{{ t('app.content-browser.search.addConditionLabel') }}</label>
-							<div class="wt-select xpath-schema-dropdown">
-								<button type="button" class="wt-select-trigger" @click.stop="openXpathSchemaDropdown(event)">
-									<span class="wt-select-value" :class="{placeholder: !xpathSelectedSchema}">
-										{{ xpathSelectedSchemaLabel() || t('app.content-browser.search.selectSchema') }}
-									</span>
-									<i class="bi bi-chevron-down wt-select-chevron"></i>
-								</button>
-							</div>
-						</div>
-
-						<!-- Add condition (only when a schema is selected) -->
-						<div v-if="xpathSelectedSchema && xpathAvailableProperties.length > 0"
-							class="wt-select xpath-add-dropdown">
-							<button type="button" class="wt-select-trigger" @click.stop="openXpathAddConditionDropdown(event)">
-								<span class="wt-select-value placeholder">{{ t('app.content-browser.search.addCondition') }}</span>
-								<i class="bi bi-chevron-down wt-select-chevron"></i>
-							</button>
-						</div>
+						<wt-property-conditions v-model="xpathConditions" :groups="propertyGroups" :time-zone="localization.timeZone"
+							default-match="contains" relative-dates :labels="conditionLabels"></wt-property-conditions>
 
 						<!-- Error message -->
 						<div v-if="xpathSearchError" class="xpath-error">{{ xpathSearchError }}</div>
@@ -1267,6 +1157,38 @@
 							<span v-if="deleteDialog.isLoading" class="spinner-border spinner-border-sm me-1"></span>
 							{{ t('app.content-browser.dialog.delete') }}
 						</button>
+					</div>
+				</div>
+			</div>
+		</div>
+
+		<!-- Asked before an administrator releases a lock another user holds. -->
+		<div v-if="unlockDialog.visible" class="dialog-overlay unlock-dialog" @keydown="onUnlockKeydown">
+			<div class="dialog-frame" style="max-width: 30rem;">
+				<div class="island p-2">
+					<div class="dialog-header">
+						<h3><i class="bi bi-unlock me-2"></i>{{ t('app.content-browser.dialog.unlockTitle', undefined, 'Unlock') }}</h3>
+					</div>
+					<div class="dialog-body">
+						<div class="mb-3">
+							<span v-if="unlockDialog.items.length === 1">
+								{{ t('app.content-browser.dialog.unlockConfirmOne', { name: unlockDialog.others[0].name, owner: lockOwnerName(unlockDialog.others[0]) }, '"{name}" is locked by {owner}. Unlock it?') }}
+							</span>
+							<span v-else>
+								{{ t('app.content-browser.dialog.unlockConfirmMany', { count: unlockDialog.items.length }, 'Unlock {count} items? Other users have locked these:') }}
+							</span>
+						</div>
+						<div v-if="unlockDialog.items.length > 1" class="delete-items-list mb-3">
+							<ul class="list-unstyled my-0">
+								<li v-for="item in unlockDialog.others" :key="item.id" class="text-truncate">
+									<i :class="[getFileIcon(item), getFileIconClass(item), 'me-1']"></i>{{ item.name }} <span class="text-muted">({{ lockOwnerName(item) }})</span>
+								</li>
+							</ul>
+						</div>
+					</div>
+					<div class="dialog-footer">
+						<button class="wt" ref="unlockCancelButton" @click="closeUnlockDialog">{{ t('app.content-browser.dialog.cancel') }}</button>
+						<button class="wt wt-primary" @click="submitUnlock">{{ t('app.content-browser.dialog.unlock', undefined, 'Unlock') }}</button>
 					</div>
 				</div>
 			</div>

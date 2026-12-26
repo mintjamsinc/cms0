@@ -566,8 +566,8 @@ defineComponent('wt-inspector', {
 			// Version history sub-view
 			detailVersionHistoryVisible: false,
 			// Quick action (lock / version control) state. actionConfirm holds
-			// the id of the destructive action awaiting confirmation in the
-			// confirmation dialog ('uncheckout'; '' = none).
+			// the id of the action awaiting confirmation in the confirmation
+			// dialog ('uncheckout', 'unlock'; '' = none).
 			actionBusy: false,
 			actionErrorMessage: '',
 			actionConfirm: '' as string,
@@ -714,6 +714,16 @@ defineComponent('wt-inspector', {
 			if (!t) return null;
 			if (Array.isArray(t)) return t.length === 1 ? t[0] : null;
 			return t;
+		},
+		// Whether the user can release the lock of the target, as the server
+		// decides (JcrLockManager): the owner can, and an administrator on the
+		// owner's behalf unless the lock belongs to a session.
+		canUnlock(this: any): boolean {
+			const target = this.singleTarget;
+			if (!target?.isLocked) return false;
+			const info = target.lockInfo;
+			if (info?.isLockOwner) return true;
+			return !!(window.parent as any)?.Webtop?.currentUser?.isAdmin && !info?.isSessionScoped;
 		},
 		multiTargets(this: any): any[] {
 			const t = this.target;
@@ -1054,6 +1064,10 @@ defineComponent('wt-inspector', {
 			this.resubscribeNodeWatch();
 			this.loadDetailData();
 			this.onConversationTargetChanged();
+		},
+		// The confirmation dialog covers the window, like the other dialogs.
+		actionConfirm(this: any) {
+			this._notifyOverlayState();
 		},
 		// Host-issued imperative command (open an overlay, etc.). The host
 		// bumps a nonce so repeated identical actions still re-trigger.
@@ -1426,7 +1440,8 @@ defineComponent('wt-inspector', {
 		_notifyOverlayState(this: any) {
 			const open = !!(this.detailVersionHistoryVisible
 				|| this.propDialog.visible
-				|| this.aclDialog.visible);
+				|| this.aclDialog.visible
+				|| this.actionConfirm);
 			this._dispatch('overlay-changed', open);
 		},
 		// Apply a host-issued command. Guarded by nonce so the same action can
@@ -2817,8 +2832,20 @@ defineComponent('wt-inspector', {
 				vm.t('webtop.inspector.action.lockFailed', undefined, 'Failed to lock'),
 			);
 		},
+		// Unlocks right away when the user holds the lock; another user's lock
+		// is confirmed via a dialog first.
+		requestUnlock(this: any) {
+			if (!this.canUnlock) return;
+			if (this.singleTarget?.lockInfo?.isLockOwner) {
+				this.actionUnlock();
+				return;
+			}
+			this.actionErrorMessage = '';
+			this.actionConfirm = 'unlock';
+		},
 		actionUnlock(this: any) {
 			const vm = this;
+			vm.actionConfirm = '';
 			vm._runQuickAction(
 				(path: string) => vm.api.content.unlockNode(path),
 				vm.t('webtop.inspector.action.unlockFailed', undefined, 'Failed to unlock'),

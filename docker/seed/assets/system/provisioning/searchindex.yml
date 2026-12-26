@@ -13,9 +13,9 @@
 #   - /etc/bpm content is deployed with the image and must stay writable by
 #     administrators only (deploying a form or process equals deploying an
 #     application). Administrators bypass ACLs, so no allow entry is needed for
-#     them; simply granting nothing to anyone else keeps /etc/bpm closed. The
-#     start/progress forms are opened by the initiator, who is an
-#     administrator, so no explicit read grant is needed there either.
+#     them.
+#   - The root of a workspace grants jcr:read to everyone, so the start form is
+#     closed with an explicit deny.
 
 users:
   # Non-interactive service account for the dispatch script (BPMN runAs).
@@ -32,3 +32,10 @@ nodes:
       - user: searchindex-service-user
         privileges: jcr:read
         effect: allow
+  # Rebuilding the index: only administrators may start
+  # the process, so only they read its start form (documents/bpm-task-forms.md).
+  - path: /etc/bpm/forms/system/searchindex/start.html
+    acl:
+      - principal: everyone
+        privileges: jcr:read
+        effect: deny

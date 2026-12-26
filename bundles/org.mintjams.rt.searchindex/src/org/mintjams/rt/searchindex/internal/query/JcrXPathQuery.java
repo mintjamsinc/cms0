@@ -2003,9 +2003,8 @@ public class JcrXPathQuery extends SearchIndexQuery {
 						return expression.query;
 					}
 
-					String escapedValue = escape(arg1.toString());
 					if (propertyName.startsWith("@")) {
-						return escape(propertyName.substring(1)) + ":*" + escapedValue + "*";
+						return escape(getFieldName(propertyName)) + ":*" + escapeInWildcard(arg1.toString()) + "*";
 					}
 
 					return null;
@@ -2063,13 +2062,12 @@ public class JcrXPathQuery extends SearchIndexQuery {
 					}
 
 					// String properties are exact, untokenized terms (StringField),
-					// so a prefix followed by an unescaped '*' is a PrefixQuery over
-					// the whole stored value. The prefix itself is escaped, which
-					// keeps a literal '*' or '?' in it from acting as a wildcard.
+					// so a prefix followed by an unescaped '*' matches over the
+					// whole stored value (see toPrefix).
 					// Note that the test is plain string semantics, as in XPath:
 					// starts-with(jcr:path, '/content') also matches /content2; end
 					// the prefix with '/' to restrict it to one subtree.
-					return escape(getFieldName(propertyName)) + ":" + escape(arg1.toString()) + "*";
+					return escape(getFieldName(propertyName)) + ":" + toPrefix(arg1.toString());
 				}
 
 				return null;
@@ -2091,7 +2089,10 @@ public class JcrXPathQuery extends SearchIndexQuery {
 			// parser is configured to allow a leading wildcard, which a pattern such
 			// as '%text%' needs.
 			private String toLuceneWildcard(String pattern) {
-				StringBuilder buf = new StringBuilder();
+				// The runs of ordinary characters, with the wildcards between them.
+				List<String> literals = new ArrayList<>();
+				StringBuilder wildcards = new StringBuilder();
+				StringBuilder literal = new StringBuilder();
 				char[] chars = pattern.toCharArray();
 				for (int i = 0; i < chars.length; i++) {
 					char c = chars[i];
@@ -2102,23 +2103,59 @@ public class JcrXPathQuery extends SearchIndexQuery {
 						if (i + 1 >= chars.length) {
 							throw new InvalidQuerySyntaxException(fStatement);
 						}
-						buf.append(escape(String.valueOf(chars[++i])));
+						literal.append(chars[++i]);
 						continue;
 					}
 
-					if (c == '%') {
-						buf.append('*');
+					if (c == '%' || c == '_') {
+						literals.add(literal.toString());
+						literal.setLength(0);
+						wildcards.append(c == '%' ? '*' : '?');
 						continue;
 					}
 
-					if (c == '_') {
-						buf.append('?');
-						continue;
-					}
+					literal.append(c);
+				}
+				literals.add(literal.toString());
 
-					buf.append(escape(String.valueOf(c)));
+				if (wildcards.length() == 0) {
+					return escape(literals.get(0));
+				}
+				if (wildcards.toString().equals("*") && literals.get(1).isEmpty()) {
+					return toPrefix(literals.get(0));
+				}
+				StringBuilder buf = new StringBuilder(escapeInWildcard(literals.get(0)));
+				for (int i = 0; i < wildcards.length(); i++) {
+					buf.append(wildcards.charAt(i)).append(escapeInWildcard(literals.get(i + 1)));
 				}
 				return buf.toString();
+			}
+
+			// The term for the values that begin with the text. The parser makes a
+			// PrefixQuery of a text with one '*' at its end, which reads the text as
+			// it is, but takes a literal '*' or '?' in it for a wildcard; such a text
+			// is written as a pattern, and the second '*' keeps it one.
+			private String toPrefix(String text) {
+				if (text.indexOf('*') < 0 && text.indexOf('?') < 0) {
+					return escape(text) + "*";
+				}
+				return escapeInWildcard(text) + "**";
+			}
+
+			// Escapes text that stands beside a wildcard in a pattern. Such a term is
+			// read twice: the query parser takes its escapes off, and what is left
+			// becomes the pattern of a WildcardQuery, in which '*', '?' and '\' mean
+			// something again. They are therefore escaped for the pattern first, and
+			// the result for the parser.
+			private String escapeInWildcard(String text) {
+				StringBuilder buf = new StringBuilder();
+				for (char c : text.toCharArray()) {
+					if (c == '*' || c == '?' || c == '\\') {
+						buf.append('\\');
+					}
+					buf.append(c);
+				}
+				return escape(buf.toString());
 			}
 		}
 	}

@@ -11,6 +11,10 @@
 // still expands, so a writable folder below it stays reachable. *New folder*
 // creates one in the picked folder and picks it.
 //
+// `read-only-folders` offers every folder the caller can see, for a choice
+// that writes nothing into it (the scope of a rule, a place to search). It
+// goes with `:allow-create="false"`.
+//
 // `select` carries the picked folder's path. `labels` keys (all optional,
 // English fallbacks): select, cancel, newFolder, newFolderName, create,
 // loading, noAccess, invalidName.
@@ -57,6 +61,8 @@ defineComponent('wt-folder-picker', {
 		labels: { type: Object, default: () => ({}) },
 		/** Offers *New folder*. */
 		allowCreate: { type: Boolean, default: true },
+		/** Offers the folders the caller may not create anything in, too. */
+		readOnlyFolders: { type: Boolean, default: false },
 	},
 	emits: ['update:open', 'select', 'close'],
 	data() {
@@ -131,7 +137,7 @@ defineComponent('wt-folder-picker', {
 				const permissions = await this.service.getPermissions(this.root);
 				const rootNode = this.findNode(this.root);
 				if (rootNode) {
-					rootNode.disabled = !(permissions && permissions.addChildren);
+					rootNode.disabled = !this.readOnlyFolders && !(permissions && permissions.addChildren);
 				}
 				await this.loadChildren(this.root);
 				this.expanded = [this.root];
@@ -189,7 +195,7 @@ defineComponent('wt-folder-picker', {
 				label: f.name,
 				children: f.hasChildren ? [this.placeholderFor(f.path)] : [],
 				loaded: !f.hasChildren,
-				disabled: !f.addChildren,
+				disabled: !this.readOnlyFolders && !f.addChildren,
 			}));
 			node.loaded = true;
 		},

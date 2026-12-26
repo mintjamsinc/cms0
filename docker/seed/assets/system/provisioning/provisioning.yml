@@ -49,3 +49,10 @@ nodes:
       - principal: everyone
         privileges: jcr:read
         effect: deny
+  # Applying descriptors: only administrators may start
+  # the process, so only they read its start form (documents/bpm-task-forms.md).
+  - path: /etc/bpm/forms/system/provisioning/start.html
+    acl:
+      - principal: everyone
+        privileges: jcr:read
+        effect: deny

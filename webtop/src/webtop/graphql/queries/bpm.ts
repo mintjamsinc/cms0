@@ -192,6 +192,7 @@ export const BPM_QUERIES = {
       $candidateUser: String
       $candidateGroup: String
       $candidateGroups: [String!]
+      $claimableBy: String
       $unassigned: Boolean
       $processInstanceId: String
       $processDefinitionId: String
@@ -215,6 +216,7 @@ export const BPM_QUERIES = {
         candidateUser: $candidateUser
         candidateGroup: $candidateGroup
         candidateGroups: $candidateGroups
+        claimableBy: $claimableBy
         unassigned: $unassigned
         processInstanceId: $processInstanceId
         processDefinitionId: $processDefinitionId
@@ -475,6 +477,7 @@ export const BPM_QUERIES = {
             suspended
             category
             startFormKey
+            startFormReadable
             app
           }
           cursor

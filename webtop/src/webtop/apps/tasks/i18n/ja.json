@@ -13,7 +13,7 @@
 	"app.tasks.filter.defKeywordPlaceholder": "名前、キー、説明…",
 	"app.tasks.filter.scope": "対象範囲",
 	"app.tasks.filter.scope.assigned": "自分に割り当て",
-	"app.tasks.filter.scope.candidate": "候補者（自分のグループ）",
+	"app.tasks.filter.scope.candidate": "引き受けられるタスク",
 	"app.tasks.filter.scope.all": "すべて",
 	"app.tasks.filter.processDefinition": "プロセス定義",
 	"app.tasks.filter.clearSelection": "選択を解除",

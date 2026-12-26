@@ -8,9 +8,14 @@
 //     <wt-autocomplete :search="findUsers" clear-on-pick @pick="stage($event.detail)"></wt-autocomplete>
 //
 // `search(keyword)` resolves to the matches, `{ value, label, description?,
-// icon?, disabled? }`; it is called a moment after the user stops typing,
-// and a reply older than the latest keyword is dropped. Without clear-on-pick
-// the input keeps the label of the choice.
+// icon?, disabled?, group? }`; it is called a moment after the user stops
+// typing (`delay` milliseconds; 0 for a list held in the page), and a reply
+// older than the latest keyword is dropped. Matches that follow each other
+// with the same `group` stand under that heading. Without clear-on-pick the
+// input keeps the label of the choice.
+//
+// With `browse` an empty input lists what there is as well: a click, or
+// Down, opens the dropdown with the answer to search('').
 //
 // Events: 'pick' (detail = the chosen match), 'change' (detail = the text,
 // fired as the user types — a host that keeps a choice drops it here),
@@ -31,9 +36,10 @@ export interface WtAutocompleteItem {
 	description?: string;
 	icon?: string;
 	disabled?: boolean;
+	/** The heading the match stands under. */
+	group?: string;
 }
 
-const SEARCH_DELAY_MS = 250;
 // A focus that leaves the input closes the inline menu after this long, so a
 // click on one of its rows is not lost.
 const BLUR_DELAY_MS = 200;
@@ -46,6 +52,10 @@ defineComponent('wt-autocomplete', {
 		placeholder: { type: String, default: '' },
 		/** Shown in the dropdown when nothing matches. */
 		emptyText: { type: String, default: 'No match.' },
+		/** Milliseconds between the last keystroke and the search. */
+		delay: { type: Number, default: 250 },
+		/** Lists the matches of '' when the empty input is clicked. */
+		browse: { type: Boolean, default: false },
 		/** Empties the input after a pick, for picking several in a row. */
 		clearOnPick: { type: Boolean, default: false },
 		/** Focuses the input once it is rendered. */
@@ -87,6 +97,7 @@ defineComponent('wt-autocomplete', {
 				icon: item.icon,
 				disabled: !!item.disabled,
 				highlighted: index === this.highlight,
+				group: item.group,
 			}));
 		},
 	},
@@ -106,7 +117,7 @@ defineComponent('wt-autocomplete', {
 			this.highlight = -1;
 			this.$emit('change', value);
 			this.cancelSearch();
-			if (!value.trim()) {
+			if (!value.trim() && !this.browse) {
 				this.runtime.seq++;
 				this.reset();
 				return;
@@ -114,7 +125,17 @@ defineComponent('wt-autocomplete', {
 			this.runtime.timer = setTimeout(() => {
 				this.runtime.timer = null;
 				this.runSearch();
-			}, SEARCH_DELAY_MS);
+			}, this.delay);
+		},
+		onClick(this: any): void {
+			if (this.browse && !this.isOpen()) {
+				this.runSearch();
+			}
+		},
+		/** The heading of an inline row: that of the first row of a group. */
+		headingAt(this: any, index: number): string {
+			const group = this.rows[index]?.group || '';
+			return index === 0 || group !== (this.rows[index - 1]?.group || '') ? group : '';
 		},
 		cancelSearch(this: any): void {
 			if (this.runtime.timer) {
@@ -125,7 +146,7 @@ defineComponent('wt-autocomplete', {
 		async runSearch(this: any): Promise<void> {
 			const keyword = this.text.trim();
 			const seq = ++this.runtime.seq;
-			if (!keyword || typeof this.search !== 'function') {
+			if ((!keyword && !this.browse) || typeof this.search !== 'function') {
 				this.reset();
 				return;
 			}
@@ -195,6 +216,10 @@ defineComponent('wt-autocomplete', {
 			this.inlineOpen = false;
 		},
 		moveHighlight(this: any, offset: number): void {
+			if (this.browse && !this.isOpen()) {
+				this.runSearch();
+				return;
+			}
 			const count = this.items.length;
 			if (!count) return;
 			this.highlight = Math.max(-1, Math.min(count - 1, this.highlight + offset));

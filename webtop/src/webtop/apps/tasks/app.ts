@@ -103,13 +103,16 @@ interface Favorites {
 
 // Server-side scope for the runtime task list. Each option maps to a single
 // listTasks call — the engine resolves the user's group membership via its
-// ReadOnlyIdentityProvider when `candidateUser` is set, so the client never
+// ReadOnlyIdentityProvider when `claimableBy` is set, so the client never
 // needs to send `candidateGroups`.
 //   assigned  → assignee = me                 (tasks I own)
-//   candidate → candidateUser = me             (tasks I could pick up)
-//   all       → neither filter applied         (admin/triage view; engine
-//                                              authorization still gates
-//                                              what the user actually sees)
+//   candidate → claimableBy = me               (tasks I can pick up: I am a
+//                                              candidate, or they name none)
+//   all       → neither filter applied         (every open task for an admin
+//                                              or a supervisor; for others the
+//                                              server leaves their own, those
+//                                              they are a candidate for, and
+//                                              those open to everyone)
 type TaskScope = 'assigned' | 'candidate' | 'all';
 
 interface Filters {
@@ -190,6 +193,12 @@ function cmsPathToFrameSrc(workspace: string, jcrPath: string): string {
 	// (e.g. /bin/cms.cgi/system/content/bpm/forms/start.html).
 	const ws = workspace ? '/' + workspace.replace(/^\//, '') : '';
 	return '/bin/cms.cgi' + ws + jcrPath;
+}
+
+// A process the user can start here: it has a start form, and the user may read
+// it (only an explicit `false` says the access is denied).
+function isStartable(d: ProcessDefinition): boolean {
+	return !!d.startFormKey && d.startFormReadable !== false;
 }
 
 // A formKey may carry a query string so the form can be cache-busted, e.g.
@@ -549,7 +558,7 @@ export const App = {
 		},
 
 		categoryItems(): any[] {
-			const cats = Array.from(new Set(this.definitions.map((d: any) => d.category).filter(Boolean) as string[])).sort();
+			const cats = Array.from(new Set(this.definitions.filter(isStartable).map((d: any) => d.category).filter(Boolean) as string[])).sort();
 			return [
 				{ value: '', label: this.t('app.tasks.filter.category.all', undefined, 'All categories') },
 				...cats.map((c: string) => ({ value: c, label: c })),
@@ -1133,13 +1142,13 @@ export const App = {
 				this.isLoading = true;
 				this.errorMessage = '';
 
-				const opts: { first: number; assignee?: string; candidateUser?: string; withSummary: boolean } = { first: 200, withSummary: true };
+				const opts: { first: number; assignee?: string; claimableBy?: string; withSummary: boolean } = { first: 200, withSummary: true };
 				if (this.filters.scope === 'assigned') {
 					opts.assignee = this.currentUserID;
 				} else if (this.filters.scope === 'candidate') {
-					opts.candidateUser = this.currentUserID;
+					opts.claimableBy = this.currentUserID;
 				}
-				// 'all': neither filter — the engine still enforces authorization.
+				// 'all': neither filter — the server decides what the user sees.
 
 				const conn = await this.bpm.listTasks(opts);
 				this.tasks = conn.edges
@@ -1263,9 +1272,9 @@ export const App = {
 			const q = this.filters.defKeyword.trim().toLowerCase();
 			return defs.filter(d => {
 				// In start mode the list shows definitions to start, so a
-				// `startFormKey` is mandatory; the engine will still enforce
-				// authorization on the actual start call.
-				if (!d.startFormKey) return false;
+				// `startFormKey` is mandatory, and one whose form the user may
+				// not read is left out; the server refuses to start it as well.
+				if (!isStartable(d)) return false;
 				if (this.filters.favoritesOnly && !this.favorites[d.key]) return false;
 				if (this.filters.category && d.category !== this.filters.category) return false;
 				if (q) {

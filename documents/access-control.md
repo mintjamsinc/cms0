@@ -189,7 +189,7 @@ configuration grant read without entries.
 - **Workflow tasks.** The BPM engine knows groups only. A user's roles are
   reported to it beside the groups, so a task's `candidateGroups` may name a
   role (`operaton:candidateGroups="site-approver"`), and the Tasks app lists
-  such tasks under "my group tasks". A task for `sales` is a candidate task of
+  such tasks under "Available to claim". A task for `sales` is a candidate task of
   the members of `sales/teamA` as well.
 
 ## Roles an app is offered to

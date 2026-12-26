@@ -73,6 +73,7 @@ import org.operaton.bpm.engine.task.Task;
 import org.operaton.bpm.engine.task.TaskQuery;
 import org.operaton.bpm.engine.variable.Variables;
 import org.mintjams.rt.cms.internal.CmsService;
+import org.mintjams.rt.cms.internal.bpm.StartForms;
 import org.mintjams.rt.cms.internal.bpm.record.ProcessRecords;
 import org.mintjams.rt.cms.internal.job.JobNodes;
 import org.mintjams.rt.cms.internal.job.JobStatus;
@@ -80,6 +81,7 @@ import org.mintjams.rt.cms.internal.graphql.type.PrincipalDisplayNameResolver;
 import org.mintjams.rt.cms.internal.job.bpm.MigrateInstancesJob;
 import org.mintjams.rt.cms.internal.util.ISO8601;
 
+import graphql.language.OperationDefinition;
 import graphql.schema.DataFetcher;
 import graphql.schema.DataFetchingEnvironment;
 import org.mintjams.rt.cms.internal.graphql.GraphQLExecutionContext;
@@ -115,7 +117,9 @@ import org.mintjams.rt.cms.internal.graphql.GraphQLExecutionContext;
  * ({@code createMigrationPlan}, and {@code migrateProcessInstance}, which
  * queues a CMS {@code MigrateInstancesJob}). The BPM subscription retyping
  * follows. All mutations run under the caller's identity (see
- * {@link #asCaller}).
+ * {@link #asCaller}). The engine checks no permission, so each one checks the
+ * caller itself: see {@link #requireAdministrator}, {@link #requireAssignee} and
+ * {@link #requireCandidate}.
  */
 public final class PlatformBpmWiringContributor implements WiringContributor {
 
@@ -172,6 +176,8 @@ public final class PlatformBpmWiringContributor implements WiringContributor {
 						(DataFetcher<Object>) PlatformBpmWiringContributor::taskLatestComment)
 				.dataFetcher("ProcessDefinition", "app",
 						(DataFetcher<Object>) PlatformBpmWiringContributor::definitionApp)
+				.dataFetcher("ProcessDefinition", "startFormReadable",
+						(DataFetcher<Object>) PlatformBpmWiringContributor::definitionStartFormReadable)
 				.dataFetcher("Query", "task", (DataFetcher<Object>) PlatformBpmWiringContributor::task)
 				.dataFetcher("Query", "tasks", (DataFetcher<Object>) PlatformBpmWiringContributor::tasks)
 				.dataFetcher("Query", "taskCounts", (DataFetcher<Object>) PlatformBpmWiringContributor::taskCounts)
@@ -282,6 +288,7 @@ public final class PlatformBpmWiringContributor implements WiringContributor {
 	}
 
 	private static Object processDefinitionXml(DataFetchingEnvironment environment) throws Exception {
+		requireAdministrator(environment);
 		String id = environment.getArgument("id");
 		if (id == null || id.isEmpty()) {
 			return null;
@@ -297,7 +304,7 @@ public final class PlatformBpmWiringContributor implements WiringContributor {
 		}
 	}
 
-	private static Object processInstance(DataFetchingEnvironment environment) {
+	private static Object processInstance(DataFetchingEnvironment environment) throws Exception {
 		String id = environment.getArgument("id");
 		if (id == null || id.isEmpty()) {
 			return null;
@@ -305,7 +312,14 @@ public final class PlatformBpmWiringContributor implements WiringContributor {
 		ProcessEngine engine = engine(environment);
 		HistoricProcessInstance historic = engine.getHistoryService()
 				.createHistoricProcessInstanceQuery().processInstanceId(id).singleResult();
-		return (historic != null) ? mapHistoricProcessInstance(engine, historic, true) : null;
+		if (historic == null) {
+			return null;
+		}
+		boolean withVariables = environment.getSelectionSet().contains("variables");
+		if (withVariables) {
+			requireInvolved(callerSession(environment), engine, id);
+		}
+		return mapHistoricProcessInstance(engine, historic, withVariables);
 	}
 
 	private static Object processInstances(DataFetchingEnvironment environment) {
@@ -367,7 +381,8 @@ public final class PlatformBpmWiringContributor implements WiringContributor {
 		return connection(items, first, after);
 	}
 
-	private static Object activityHistory(DataFetchingEnvironment environment) {
+	private static Object activityHistory(DataFetchingEnvironment environment) throws Exception {
+		requireAdministrator(environment);
 		String processInstanceId = environment.getArgument("processInstanceId");
 		if (processInstanceId == null || processInstanceId.isEmpty()) {
 			throw new IllegalArgumentException("processInstanceId is required");
@@ -495,23 +510,27 @@ public final class PlatformBpmWiringContributor implements WiringContributor {
 		if (inst == null) {
 			return null;
 		}
-		if (!isAdminOrSupervisor(session) && !userId.equals(inst.getStartUserId())) {
-			boolean held = engine.getHistoryService().createHistoricTaskInstanceQuery()
-					.processInstanceId(id).taskAssignee(userId).count() > 0;
-			if (!held) {
-				try {
-					held = engine.getHistoryService().createHistoricTaskInstanceQuery()
-							.processInstanceId(id).taskInvolvedUser(userId).count() > 0;
-				} catch (Exception ignore) {
-					// no identity link history at this level
-				}
-			}
-			if (!held) {
-				// Not theirs: indistinguishable from an instance that does not exist.
-				return null;
-			}
+		if (!isAdminOrSupervisor(session) && !userId.equals(inst.getStartUserId())
+				&& !heldTaskIn(engine, id, userId)) {
+			// Not theirs: indistinguishable from an instance that does not exist.
+			return null;
 		}
 		return mapHistoryEntry(inst, displayNames(environment));
+	}
+
+	/** Whether the user holds or held a task of the process instance (see {@link #heldTaskInstanceIds}). */
+	private static boolean heldTaskIn(ProcessEngine engine, String processInstanceId, String userId) {
+		if (engine.getHistoryService().createHistoricTaskInstanceQuery()
+				.processInstanceId(processInstanceId).taskAssignee(userId).count() > 0) {
+			return true;
+		}
+		try {
+			return engine.getHistoryService().createHistoricTaskInstanceQuery()
+					.processInstanceId(processInstanceId).taskInvolvedUser(userId).count() > 0;
+		} catch (Exception ignore) {
+			// no identity link history at this level
+			return false;
+		}
 	}
 
 	/** The filters of {@code processHistory}, applied to a fresh query. */
@@ -657,7 +676,7 @@ public final class PlatformBpmWiringContributor implements WiringContributor {
 		return steps;
 	}
 
-	private static Object task(DataFetchingEnvironment environment) {
+	private static Object task(DataFetchingEnvironment environment) throws Exception {
 		String id = environment.getArgument("id");
 		if (id == null || id.isEmpty()) {
 			return null;
@@ -667,12 +686,19 @@ public final class PlatformBpmWiringContributor implements WiringContributor {
 		if (task == null) {
 			return null;
 		}
+		requireInvolved(callerSession(environment), engine, task.getProcessInstanceId());
 		Map<String, Map<String, Object>> instanceMap = buildProcessInstanceMap(engine, Collections.singletonList(task));
 		return mapTask(engine, task, true, instanceMap);
 	}
 
-	private static Object tasks(DataFetchingEnvironment environment) {
+	/**
+	 * Open tasks. An Admin and a Supervisor see all of them; anyone else sees
+	 * their own, those they are a candidate for (also while another candidate
+	 * holds them) and those open to everyone.
+	 */
+	private static Object tasks(DataFetchingEnvironment environment) throws Exception {
 		ProcessEngine engine = engine(environment);
+		String claimableBy = environment.getArgument("claimableBy");
 		int first = firstArg(environment, 20);
 		String after = environment.getArgument("after");
 		String assignee = environment.getArgument("assignee");
@@ -711,7 +737,7 @@ public final class PlatformBpmWiringContributor implements WiringContributor {
 		if (candidateGroups != null && !candidateGroups.isEmpty()) {
 			q.taskCandidateGroupIn(candidateGroups);
 		}
-		if (Boolean.TRUE.equals(unassigned)) {
+		if (Boolean.TRUE.equals(unassigned) || (claimableBy != null && !claimableBy.isEmpty())) {
 			q.taskUnassigned();
 		}
 		if (processInstanceId != null && !processInstanceId.isEmpty()) {
@@ -765,7 +791,17 @@ public final class PlatformBpmWiringContributor implements WiringContributor {
 			q.desc();
 		}
 
-		List<Task> tasks = q.list();
+		List<Task> tasks = new ArrayList<>(q.list());
+		if (claimableBy != null && !claimableBy.isEmpty()) {
+			Set<String> claimable = idsOfTasksOpenTo(engine, claimableBy);
+			tasks.removeIf(task -> !claimable.contains(task.getId()));
+		}
+		javax.jcr.Session session = callerSession(environment);
+		if (!isAdminOrSupervisor(session)) {
+			String userId = session.getUserID();
+			Set<String> open = idsOfTasksOpenTo(engine, userId);
+			tasks.removeIf(task -> !userId.equals(task.getAssignee()) && !open.contains(task.getId()));
+		}
 		Map<String, Map<String, Object>> instanceMap = buildProcessInstanceMap(engine, tasks);
 		List<Map<String, Object>> items = new ArrayList<>();
 		for (Task task : tasks) {
@@ -774,8 +810,30 @@ public final class PlatformBpmWiringContributor implements WiringContributor {
 		return connection(items, first, after);
 	}
 
+	/**
+	 * The tasks the user is a candidate for, held by somebody or not, and those
+	 * nobody holds that name no candidate: everyone can claim these.
+	 */
+	private static Set<String> idsOfTasksOpenTo(ProcessEngine engine, String userId) {
+		Set<String> ids = new HashSet<>();
+		for (Task task : engine.getTaskService().createTaskQuery().taskCandidateUser(userId)
+				.includeAssignedTasks().list()) {
+			ids.add(task.getId());
+		}
+		for (Task task : openToEveryone(engine).list()) {
+			ids.add(task.getId());
+		}
+		return ids;
+	}
+
+	private static TaskQuery openToEveryone(ProcessEngine engine) {
+		return engine.getTaskService().createTaskQuery().taskUnassigned()
+				.withoutCandidateUsers().withoutCandidateGroups();
+	}
+
 	private static Object taskCounts(DataFetchingEnvironment environment) {
 		ProcessEngine engine = engine(environment);
+		String claimableBy = environment.getArgument("claimableBy");
 		String assignee = environment.getArgument("assignee");
 		String candidateUser = environment.getArgument("candidateUser");
 		List<String> candidateGroups = environment.getArgument("candidateGroups");
@@ -802,6 +860,12 @@ public final class PlatformBpmWiringContributor implements WiringContributor {
 			unassignedQ.taskCandidateUser(candidateUser);
 		}
 		long unassigned = unassignedQ.count();
+		if (claimableBy != null && !claimableBy.isEmpty()) {
+			// What this user can claim: none of it is held by anyone.
+			total = engine.getTaskService().createTaskQuery().taskCandidateUser(claimableBy).count()
+					+ openToEveryone(engine).count();
+			unassigned = total;
+		}
 		long assigned = total - unassigned;
 
 		TaskQuery overdueQ = engine.getTaskService().createTaskQuery().dueBefore(new Date());
@@ -841,7 +905,8 @@ public final class PlatformBpmWiringContributor implements WiringContributor {
 		return counts;
 	}
 
-	private static Object incident(DataFetchingEnvironment environment) {
+	private static Object incident(DataFetchingEnvironment environment) throws Exception {
+		requireAdministrator(environment);
 		String id = environment.getArgument("id");
 		if (id == null || id.isEmpty()) {
 			return null;
@@ -898,6 +963,7 @@ public final class PlatformBpmWiringContributor implements WiringContributor {
 		String businessKey = (String) input.get("businessKey");
 		Map<String, Object> vars = toVariableMap((List<Map<String, Object>>) input.get("variables"));
 		return asCaller(environment, engine -> {
+			requireStartFormReadable(environment, engine, definitionKey, definitionId);
 			ProcessInstance instance;
 			if (definitionKey != null && !definitionKey.isEmpty()) {
 				instance = (businessKey != null)
@@ -914,7 +980,31 @@ public final class PlatformBpmWiringContributor implements WiringContributor {
 		});
 	}
 
+	/**
+	 * Refuses to start a process whose start form the caller may not read. Only
+	 * this mutation checks it: a process started by a route or a script through
+	 * the engine is the work of the one who wrote that route or script. A
+	 * definition that does not exist is left for the engine to report.
+	 */
+	private static void requireStartFormReadable(DataFetchingEnvironment environment, ProcessEngine engine,
+			String definitionKey, String definitionId) throws Exception {
+		ProcessDefinitionQuery q = engine.getRepositoryService().createProcessDefinitionQuery();
+		if (definitionKey != null && !definitionKey.isEmpty()) {
+			q.processDefinitionKey(definitionKey).latestVersion();
+		} else if (definitionId != null && !definitionId.isEmpty()) {
+			q.processDefinitionId(definitionId);
+		} else {
+			return;
+		}
+		ProcessDefinition def = q.singleResult();
+		if (def != null) {
+			StartForms.checkReadable(callerSession(environment),
+					engine.getFormService().getStartFormKey(def.getId()));
+		}
+	}
+
 	private static Object suspendProcessInstance(DataFetchingEnvironment environment) throws Exception {
+		requireAdministrator(environment);
 		String id = requireId(environment.getArgument("id"));
 		return asCaller(environment, engine -> {
 			engine.getRuntimeService().suspendProcessInstanceById(id);
@@ -923,6 +1013,7 @@ public final class PlatformBpmWiringContributor implements WiringContributor {
 	}
 
 	private static Object activateProcessInstance(DataFetchingEnvironment environment) throws Exception {
+		requireAdministrator(environment);
 		String id = requireId(environment.getArgument("id"));
 		return asCaller(environment, engine -> {
 			engine.getRuntimeService().activateProcessInstanceById(id);
@@ -931,6 +1022,7 @@ public final class PlatformBpmWiringContributor implements WiringContributor {
 	}
 
 	private static Object cancelProcessInstance(DataFetchingEnvironment environment) throws Exception {
+		requireAdministrator(environment);
 		String id = requireId(environment.getArgument("id"));
 		String reason = environment.getArgument("reason");
 		return asCaller(environment, engine -> {
@@ -941,6 +1033,7 @@ public final class PlatformBpmWiringContributor implements WiringContributor {
 	}
 
 	private static Object deleteProcessInstance(DataFetchingEnvironment environment) throws Exception {
+		requireAdministrator(environment);
 		String id = requireId(environment.getArgument("id"));
 		boolean skip = Boolean.TRUE.equals(environment.getArgument("skipCustomListeners"));
 		return asCaller(environment, engine -> {
@@ -953,7 +1046,14 @@ public final class PlatformBpmWiringContributor implements WiringContributor {
 	private static Object setProcessVariables(DataFetchingEnvironment environment) throws Exception {
 		String processInstanceId = requireId(environment.getArgument("processInstanceId"));
 		Map<String, Object> vars = toVariableMap((List<Map<String, Object>>) environment.getArgument("variables"));
+		javax.jcr.Session session = callerSession(environment);
 		return asCaller(environment, engine -> {
+			// A task form writes the variables of the process its task belongs to.
+			if (!isAdminOrSupervisor(session) && engine.getTaskService().createTaskQuery()
+					.processInstanceId(processInstanceId).taskAssignee(session.getUserID()).count() == 0) {
+				throw new javax.jcr.AccessDeniedException(
+						"Only the assignee of a task of this process can change its variables.");
+			}
 			// REPLACE semantics: remove existing variables not present in the incoming set.
 			Map<String, Object> existing = engine.getRuntimeService().getVariables(processInstanceId);
 			List<String> toRemove = new ArrayList<>();
@@ -1160,9 +1260,11 @@ public final class PlatformBpmWiringContributor implements WiringContributor {
 	private static Object claimTask(DataFetchingEnvironment environment) throws Exception {
 		String taskId = requireTaskId(environment.getArgument("taskId"));
 		Integer expectedRevision = environment.getArgument("expectedRevision");
-		String userId = callerSession(environment).getUserID();
+		javax.jcr.Session session = callerSession(environment);
+		String userId = session.getUserID();
 		return asCaller(environment, engine -> {
 			onTask(engine, taskId, expectedRevision, task -> {
+				requireCandidate(session, engine, task);
 				engine.getTaskService().claim(taskId, userId);
 				return null;
 			});
@@ -1173,8 +1275,10 @@ public final class PlatformBpmWiringContributor implements WiringContributor {
 	private static Object unclaimTask(DataFetchingEnvironment environment) throws Exception {
 		String taskId = requireTaskId(environment.getArgument("taskId"));
 		Integer expectedRevision = environment.getArgument("expectedRevision");
+		javax.jcr.Session session = callerSession(environment);
 		return asCaller(environment, engine -> {
 			onTask(engine, taskId, expectedRevision, task -> {
+				requireAssignee(session, task.getAssignee());
 				engine.getTaskService().claim(taskId, null);
 				return null;
 			});
@@ -1245,8 +1349,13 @@ public final class PlatformBpmWiringContributor implements WiringContributor {
 		if (assignee == null || assignee.isEmpty()) {
 			throw new IllegalArgumentException("assignee is required");
 		}
+		javax.jcr.Session session = callerSession(environment);
 		return asCaller(environment, engine -> {
-			engine.getTaskService().setAssignee(taskId, assignee);
+			onTask(engine, taskId, null, task -> {
+				requireAssignee(session, task.getAssignee());
+				engine.getTaskService().setAssignee(taskId, assignee);
+				return null;
+			});
 			return getTaskMap(engine, taskId);
 		});
 	}
@@ -1280,8 +1389,13 @@ public final class PlatformBpmWiringContributor implements WiringContributor {
 		if (assignee == null || assignee.isEmpty()) {
 			throw new IllegalArgumentException("assignee is required");
 		}
+		javax.jcr.Session session = callerSession(environment);
 		return asCaller(environment, engine -> {
-			engine.getTaskService().delegateTask(taskId, assignee);
+			onTask(engine, taskId, null, task -> {
+				requireAssignee(session, task.getAssignee());
+				engine.getTaskService().delegateTask(taskId, assignee);
+				return null;
+			});
 			return getTaskMap(engine, taskId);
 		});
 	}
@@ -1347,12 +1461,17 @@ public final class PlatformBpmWiringContributor implements WiringContributor {
 		String taskId = requireTaskId(environment.getArgument("taskId"));
 		Map<String, Object> vars = toVariableMap((List<Map<String, Object>>) environment.getArgument("variables"));
 		boolean local = Boolean.TRUE.equals(environment.getArgument("local"));
+		javax.jcr.Session session = callerSession(environment);
 		return asCaller(environment, engine -> {
-			if (local) {
-				engine.getTaskService().setVariablesLocal(taskId, vars);
-			} else {
-				engine.getTaskService().setVariables(taskId, vars);
-			}
+			onTask(engine, taskId, null, task -> {
+				requireAssignee(session, task.getAssignee());
+				if (local) {
+					engine.getTaskService().setVariablesLocal(taskId, vars);
+				} else {
+					engine.getTaskService().setVariables(taskId, vars);
+				}
+				return null;
+			});
 			return getTaskMap(engine, taskId);
 		});
 	}
@@ -1406,6 +1525,7 @@ public final class PlatformBpmWiringContributor implements WiringContributor {
 
 	@SuppressWarnings("unchecked")
 	private static Object deployProcess(DataFetchingEnvironment environment) throws Exception {
+		requireAdministrator(environment);
 		Map<String, Object> raw = environment.getArgument("input");
 		Map<String, Object> input = (raw != null) ? raw : new HashMap<>();
 		String name = (String) input.get("name");
@@ -1443,6 +1563,7 @@ public final class PlatformBpmWiringContributor implements WiringContributor {
 	}
 
 	private static Object deleteDeployment(DataFetchingEnvironment environment) throws Exception {
+		requireAdministrator(environment);
 		String id = requireId(environment.getArgument("id"));
 		boolean cascade = Boolean.TRUE.equals(environment.getArgument("cascade"));
 		return asCaller(environment, engine -> {
@@ -1452,6 +1573,7 @@ public final class PlatformBpmWiringContributor implements WiringContributor {
 	}
 
 	private static Object suspendProcessDefinition(DataFetchingEnvironment environment) throws Exception {
+		requireAdministrator(environment);
 		String id = requireId(environment.getArgument("id"));
 		boolean includeInstances = Boolean.TRUE.equals(environment.getArgument("includeInstances"));
 		return asCaller(environment, engine -> {
@@ -1463,6 +1585,7 @@ public final class PlatformBpmWiringContributor implements WiringContributor {
 	}
 
 	private static Object activateProcessDefinition(DataFetchingEnvironment environment) throws Exception {
+		requireAdministrator(environment);
 		String id = requireId(environment.getArgument("id"));
 		boolean includeInstances = Boolean.TRUE.equals(environment.getArgument("includeInstances"));
 		return asCaller(environment, engine -> {
@@ -1476,6 +1599,7 @@ public final class PlatformBpmWiringContributor implements WiringContributor {
 	// ---- mutations: incidents (mirror BpmMutationExecutor) -----------------
 
 	private static Object setJobRetries(DataFetchingEnvironment environment) throws Exception {
+		requireAdministrator(environment);
 		Map<String, Object> raw = environment.getArgument("input");
 		Map<String, Object> input = (raw != null) ? raw : new HashMap<>();
 		String incidentId = (String) input.get("incidentId");
@@ -1513,6 +1637,7 @@ public final class PlatformBpmWiringContributor implements WiringContributor {
 	}
 
 	private static Object resolveIncident(DataFetchingEnvironment environment) throws Exception {
+		requireAdministrator(environment);
 		String id = requireId(environment.getArgument("id"));
 		return asCaller(environment, engine -> {
 			// resolveIncident only accepts custom incidents; the engine throws for
@@ -1523,6 +1648,7 @@ public final class PlatformBpmWiringContributor implements WiringContributor {
 	}
 
 	private static Object setIncidentAnnotation(DataFetchingEnvironment environment) throws Exception {
+		requireAdministrator(environment);
 		Map<String, Object> raw = environment.getArgument("input");
 		Map<String, Object> input = (raw != null) ? raw : new HashMap<>();
 		String id = (String) input.get("id");
@@ -1564,6 +1690,7 @@ public final class PlatformBpmWiringContributor implements WiringContributor {
 	 * mappings before committing via {@link #migrateProcessInstance}.
 	 */
 	private static Object createMigrationPlan(DataFetchingEnvironment environment) throws Exception {
+		requireAdministrator(environment);
 		Map<String, Object> raw = environment.getArgument("input");
 		Map<String, Object> input = (raw != null) ? raw : new HashMap<>();
 		String sourceId = (String) input.get("sourceProcessDefinitionId");
@@ -1589,6 +1716,7 @@ public final class PlatformBpmWiringContributor implements WiringContributor {
 	 */
 	@SuppressWarnings("unchecked")
 	private static Object migrateProcessInstance(DataFetchingEnvironment environment) throws Exception {
+		requireAdministrator(environment);
 		Map<String, Object> raw = environment.getArgument("input");
 		Map<String, Object> input = (raw != null) ? raw : new HashMap<>();
 		String sourceId = (String) input.get("sourceProcessDefinitionId");
@@ -1747,9 +1875,117 @@ public final class PlatformBpmWiringContributor implements WiringContributor {
 		return (task instanceof TaskEntity) ? Integer.valueOf(((TaskEntity) task).getRevision()) : null;
 	}
 
+	/** An Admin, or the server itself: the shared Dashboard cards query as a service, which is no user. */
+	private static boolean isAdministrator(javax.jcr.Session session) {
+		org.mintjams.jcr.Session caller = org.mintjams.jcr.Session.class.cast(session);
+		return caller.isAdmin() || caller.isSystem() || caller.isService();
+	}
+
+	/**
+	 * For what only the BPM Console offers, an app for administrators: the engine
+	 * runs without authorization, so nothing else would stop anyone signed in
+	 * from calling it directly.
+	 */
+	private static void requireAdministrator(DataFetchingEnvironment environment) throws Exception {
+		if (!isAdministrator(callerSession(environment))) {
+			throw new javax.jcr.AccessDeniedException("This operation requires the administrator role.");
+		}
+	}
+
+	/** Refuses to change a task that is not the caller's, unless the caller is an Admin or a Supervisor. */
+	private static void requireAssignee(javax.jcr.Session session, String assignee) throws Exception {
+		if (!session.getUserID().equals(assignee) && !isAdminOrSupervisor(session)) {
+			throw new javax.jcr.AccessDeniedException((assignee == null)
+					? "This task is not assigned to anyone. Claim it before changing it."
+					: "Only the assignee can change this task.");
+		}
+	}
+
+	/**
+	 * Refuses to show a task of a process instance, or its variables, to somebody
+	 * who has nothing to do with it: they carry what its participants entered.
+	 * Those who may read them are who started it, who holds or held a task of it, and who
+	 * can claim one of its open tasks - so that a form shows its values to a
+	 * person whose first task it is, before the task is claimed - and an Admin or
+	 * a Supervisor.
+	 */
+	private static void requireInvolved(javax.jcr.Session session, ProcessEngine engine, String processInstanceId)
+			throws Exception {
+		if (!isInvolved(session, engine, processInstanceId)) {
+			throw new javax.jcr.AccessDeniedException("Only those involved in this process can read this.");
+		}
+	}
+
+	private static boolean isInvolved(javax.jcr.Session session, ProcessEngine engine, String processInstanceId)
+			throws Exception {
+		if (isAdminOrSupervisor(session)) {
+			return true;
+		}
+		String userId = session.getUserID();
+		if (processInstanceId != null) {
+			HistoricProcessInstance inst = engine.getHistoryService().createHistoricProcessInstanceQuery()
+					.processInstanceId(processInstanceId).singleResult();
+			if ((inst != null && userId.equals(inst.getStartUserId()))
+					|| heldTaskIn(engine, processInstanceId, userId)) {
+				return true;
+			}
+			for (Task task : engine.getTaskService().createTaskQuery().processInstanceId(processInstanceId).list()) {
+				// A task somebody holds is not open to everyone, though it may
+				// name no candidate: it was given to its assignee directly.
+				if (userId.equals(task.getAssignee()) || isCandidate(engine, task.getId(), userId)
+						|| (task.getAssignee() == null && !namesCandidates(engine, task.getId()))) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Whether the task is the payload of an event. The task events go to every
+	 * client as the signal to query again, and no caller session is left to check
+	 * by then, so what people wrote in the process is not shown in them.
+	 */
+	private static boolean isEventPayload(DataFetchingEnvironment environment) {
+		return environment.getOperationDefinition().getOperation() == OperationDefinition.Operation.SUBSCRIPTION;
+	}
+
+	private static boolean namesCandidates(ProcessEngine engine, String taskId) {
+		for (IdentityLink link : engine.getTaskService().getIdentityLinksForTask(taskId)) {
+			if (IdentityLinkType.CANDIDATE.equals(link.getType())) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** Whether the user is a candidate of the task, as a user or through a group or a role. */
+	private static boolean isCandidate(ProcessEngine engine, String taskId, String userId) {
+		return engine.getTaskService().createTaskQuery().taskId(taskId)
+				.taskCandidateUser(userId).includeAssignedTasks().count() > 0;
+	}
+
+	/**
+	 * Refuses to claim a task that names its candidates, unless the caller is one
+	 * of them - as a user, or through a group or a role - or an Admin or a
+	 * Supervisor. A task without candidates is open to everyone. Who is a
+	 * candidate is the engine's answer, the same the list of the tasks one can
+	 * claim is made with.
+	 */
+	private static void requireCandidate(javax.jcr.Session session, ProcessEngine engine, TaskEntity task)
+			throws Exception {
+		String userId = session.getUserID();
+		if (userId.equals(task.getAssignee()) || isAdminOrSupervisor(session)) {
+			return;
+		}
+		if (namesCandidates(engine, task.getId()) && !isCandidate(engine, task.getId(), userId)) {
+			throw new javax.jcr.AccessDeniedException("Only a candidate for this task can claim it.");
+		}
+	}
+
 	/** Whether the caller is an Admin or holds the {@code supervisor} role. */
 	private static boolean isAdminOrSupervisor(javax.jcr.Session session) throws Exception {
-		if (org.mintjams.jcr.Session.class.cast(session).isAdmin()) {
+		if (isAdministrator(session)) {
 			return true;
 		}
 		return org.mintjams.jcr.Workspace.class.cast(session.getWorkspace())
@@ -1872,11 +2108,11 @@ public final class PlatformBpmWiringContributor implements WiringContributor {
 	}
 
 	private static Object taskComments(DataFetchingEnvironment environment) {
-		return commentsOfTask(environment);
+		return isEventPayload(environment) ? new ArrayList<>() : commentsOfTask(environment);
 	}
 
 	private static Object taskLatestComment(DataFetchingEnvironment environment) {
-		return last(commentsOfTask(environment));
+		return isEventPayload(environment) ? null : last(commentsOfTask(environment));
 	}
 
 	private static Object historyComments(DataFetchingEnvironment environment) {
@@ -1913,6 +2149,9 @@ public final class PlatformBpmWiringContributor implements WiringContributor {
 	}
 
 	private static Object taskSubject(DataFetchingEnvironment environment) {
+		if (isEventPayload(environment)) {
+			return null;
+		}
 		Map<String, Object> task = sourceMap(environment);
 		ProcessEngine engine = engine(environment);
 		String definitionId = stringOf(task, "processDefinitionId");
@@ -1922,6 +2161,9 @@ public final class PlatformBpmWiringContributor implements WiringContributor {
 	}
 
 	private static Object taskLatestRecord(DataFetchingEnvironment environment) {
+		if (isEventPayload(environment)) {
+			return null;
+		}
 		Map<String, Object> task = sourceMap(environment);
 		ProcessEngine engine = engine(environment);
 		String definitionId = stringOf(task, "processDefinitionId");
@@ -1931,6 +2173,25 @@ public final class PlatformBpmWiringContributor implements WiringContributor {
 
 	private static Object definitionApp(DataFetchingEnvironment environment) {
 		return ProcessRecords.app(engine(environment), stringOf(sourceMap(environment), "id"));
+	}
+
+	private static Object definitionStartFormReadable(DataFetchingEnvironment environment) {
+		String formKey = stringOf(sourceMap(environment), "startFormKey");
+		if (formKey == null || formKey.isEmpty()) {
+			return null;
+		}
+		try {
+			StartForms.checkReadable(callerSession(environment), formKey);
+			return true;
+		} catch (javax.jcr.AccessDeniedException ex) {
+			return false;
+		} catch (javax.jcr.RepositoryException ex) {
+			// One form key that cannot be looked up must not fail the whole list;
+			// opening the form tells what is wrong with it.
+			CmsService.getLogger(PlatformBpmWiringContributor.class)
+					.warn("The start form could not be looked up: " + formKey, ex);
+			return true;
+		}
 	}
 
 	private static Object historyApp(DataFetchingEnvironment environment) {

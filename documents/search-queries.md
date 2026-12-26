@@ -127,7 +127,24 @@ syntax. To search for the words as typed, quote each term and escape `"` and
 `\` in it.
 
 `jcr:contains(@prop, 'text')` on a property is different: it matches the
-items whose value of `prop` contains the text as one piece, with no syntax.
+items whose value of `prop` contains the text as one piece, with no syntax:
+`*`, `?` and `\` in it are the characters themselves. Upper and lower case
+are told apart.
+It works on the built-in string properties too (`@jcr:name`, `@jcr:createdBy`,
+`@jcr:lastModifiedBy`, `@jcr:mimeType`).
+
+A string property is compared in four ways:
+
+| The value | Condition |
+| --- | --- |
+| is the text | `@mi:title = 'text'` |
+| begins with it | `fn:starts-with(@mi:title, 'text')` |
+| ends with it | `jcr:like(@mi:title, '%text')` |
+| contains it | `jcr:contains(@mi:title, 'text')` |
+
+In `jcr:like`, `%` stands for any characters and `_` for one; to search for
+`%`, `_` or `\` itself, put a backslash before it (`'%50\%'` ends with
+`50%`). The other functions have no such characters.
 
 ### Analyzer settings in an existing installation
 

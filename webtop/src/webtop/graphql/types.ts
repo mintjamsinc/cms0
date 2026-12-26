@@ -534,6 +534,8 @@ export interface ProcessDefinition {
   tenantId?: string;
   category?: string;
   startFormKey?: string;
+  /** False when the user may not read the start form, and so not start the process; null without a start form. */
+  startFormReadable?: boolean | null;
   /** The Webtop app the process belongs to (relPath); selected by the process lists. */
   app?: string | null;
 }

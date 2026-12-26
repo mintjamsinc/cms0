@@ -92,6 +92,7 @@
 	"webtop.inspector.action.openContainingFolder": "格納フォルダーを開く",
 	"webtop.inspector.action.lock": "ロック",
 	"webtop.inspector.action.unlock": "ロック解除",
+	"webtop.inspector.action.unlockConfirm": "「{name}」は {owner} がロックしています。ロックを解除しますか？",
 	"webtop.inspector.action.enableVersionControl": "バージョン管理を有効化",
 	"webtop.inspector.action.checkout": "チェックアウト",
 	"webtop.inspector.action.checkin": "チェックイン",

@@ -26,6 +26,17 @@ import type { UiInitOptions, UiPopupAdapter } from './ui-config.js';
 export { VDOM, defineComponent } from '@mintjamsinc/ichigojs';
 export { getUiOptions } from './ui-config.js';
 export type { UiInitOptions, UiPopupAdapter, UiSelectPopupRequest } from './ui-config.js';
+// What a page that uses <wt-property-conditions> needs around it.
+export {
+	conditionsToXPath,
+	conditionHasValue,
+	conflictingProperties,
+	findProperty,
+	readConditions,
+	schemaPropertyGroups,
+	standardPropertyGroup,
+} from '../lib/property-conditions.js';
+export type { PropertyCondition, PropertyDefinition, PropertyGroup } from '../lib/property-conditions.js';
 
 let cssReady: Promise<void> | undefined;
 

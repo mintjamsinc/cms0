@@ -67,6 +67,8 @@ export interface ListTasksOptions {
   candidateUser?: string;
   candidateGroup?: string;
   candidateGroups?: string[];
+  /** The tasks this user can claim: those nobody holds that they are a candidate for, or that name no candidate. */
+  claimableBy?: string;
   unassigned?: boolean;
   processInstanceId?: string;
   processDefinitionId?: string;
@@ -146,6 +148,7 @@ export class BpmServiceGraphQL {
         candidateUser: options.candidateUser,
         candidateGroup: options.candidateGroup,
         candidateGroups: options.candidateGroups,
+        claimableBy: options.claimableBy,
         unassigned: options.unassigned,
         processInstanceId: options.processInstanceId,
         processDefinitionId: options.processDefinitionId,

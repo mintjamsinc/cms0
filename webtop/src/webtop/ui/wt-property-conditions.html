@@ -1,0 +1,80 @@
+<template id="wt-property-conditions">
+	<div class="wt-property-conditions" @click.outside="menu = null">
+		<div v-for="row of rows" :key="row.key" class="wt-property-condition">
+			<div class="wt-property-condition-header">
+				<span class="text-truncate" :title="row.property">{{ row.label }}</span>
+				<button type="button" class="wt-property-condition-remove" :title="text('remove', 'Remove')"
+					@click="remove(row.index)">
+					<i class="bi bi-x"></i>
+				</button>
+			</div>
+
+			<div class="wt-property-condition-body">
+				<!-- One of a list -->
+				<label v-for="choice of row.choices" :key="choice.value"
+					class="wt-property-condition-choice">
+					<input type="checkbox" class="wt" :checked="choice.checked" @change="toggleChoice(row.index, choice.value)">
+					<span>{{ choice.label }}</span>
+				</label>
+
+				<!-- Text: one way of comparing, one or more values -->
+				<div v-for="(value, i) of row.texts" :key="i" class="wt-property-condition-row">
+					<button v-if="i === 0" type="button" class="wt-property-condition-operator" :title="row.matchName"
+						:aria-label="row.matchName" @click.stop="openMatches(row, $event)">{{ row.symbol }}</button>
+					<span v-else class="wt-property-condition-or">{{ text('or', 'or') }}</span>
+					<input type="text" class="wt" :value="value" @input="setValue(row.index, i, $event.target.value)"
+						@change.stop="setValue(row.index, i, $event.target.value.trim())">
+					<button v-if="row.texts.length > 1" type="button" class="wt-property-condition-remove"
+						:title="text('removeValue', 'Remove this value')" @click="removeValue(row.index, i)">
+						<i class="bi bi-x"></i>
+					</button>
+					<div v-if="i === 0 && menu === row.key" class="wt-select-menu">
+						<button v-for="m of matches" :key="m.value" type="button" class="wt-select-item"
+							:class="{ selected: m.value === row.match }" @click.stop="setMatch(row.index, m.value)">{{ m.label }}</button>
+					</div>
+				</div>
+
+				<wt-select v-if="row.kind === 'boolean'" :model-value="row.boolean" :items="booleans"
+					@change="setBoolean(row.index, $event.detail)"></wt-select>
+
+				<!-- Dates: how the range is given -->
+				<wt-select v-if="row.kind === 'date' && relativeDates" :model-value="row.dateMode" :items="dateModes"
+					@change="setDateMode(row.index, $event.detail)"></wt-select>
+				<div v-if="row.dateMode === 'pastN'" class="wt-property-condition-row">
+					<span>{{ text('days', 'Days') }}</span>
+					<input type="number" class="wt" min="1" :value="row.days" @input="setDays(row.index, $event.target)">
+				</div>
+
+				<!-- Numbers and dates: from and to, one or more pairs -->
+				<template v-for="(range, i) of row.ranges" :key="i">
+					<div v-if="i > 0" class="wt-property-condition-row">
+						<span class="wt-property-condition-or">{{ text('or', 'or') }}</span>
+						<span class="wt-property-condition-space"></span>
+						<button type="button" class="wt-property-condition-remove" :title="text('removeRange', 'Remove this range')"
+							@click="removeRange(row.index, i)">
+							<i class="bi bi-x"></i>
+						</button>
+					</div>
+					<div v-for="bound of range" :key="bound.end" class="wt-property-condition-row">
+						<button type="button" class="wt-property-condition-operator" :title="bound.operatorName"
+							:aria-label="bound.operatorName" @click="toggleBound(row.index, i, bound.end)">{{ bound.operator }}</button>
+						<input :type="row.kind === 'date' ? 'datetime-local' : 'number'" step="any" class="wt" :value="bound.value"
+							:placeholder="bound.placeholder" @input="setBound(row.index, i, bound.end, $event.target)" @change.stop>
+						<button v-if="bound.clearable" type="button" class="wt-property-condition-remove"
+							:title="text('clear', 'Clear')" @click="clearBound(row.index, i, bound.end)">
+							<i class="bi bi-x"></i>
+						</button>
+					</div>
+				</template>
+
+				<button v-if="row.canAdd" type="button" class="wt-property-condition-add" @click="addValue(row.index)">
+					<i class="bi bi-plus"></i>{{ text('or', 'or') }}
+				</button>
+			</div>
+		</div>
+
+		<wt-autocomplete :search="findProperties" :delay="0" browse clear-on-pick
+			:placeholder="text('add', 'Add a condition…')" :empty-text="text('noMatch', 'No property matches.')"
+			@pick="add($event.detail.value)" @change.stop></wt-autocomplete>
+	</div>
+</template>

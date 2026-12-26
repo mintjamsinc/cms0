@@ -30,6 +30,8 @@ export interface UiSuggestionPopupItem {
 	/** The row the keyboard is on. */
 	highlighted?: boolean;
 	disabled?: boolean;
+	/** The heading the row stands under; rows of one group follow each other. */
+	group?: string;
 }
 
 /**

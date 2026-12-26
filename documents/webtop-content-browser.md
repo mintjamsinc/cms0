@@ -8,7 +8,7 @@ shows for a video or audio file.
 
 ## Search results
 
-A search (the keyword box at the top, or the *Search* section of the sidebar)
+A search (the keyword box at the top, or the *Properties* section of the sidebar)
 is one XPath statement over `nt:file` nodes under the current folder. The
 statement is sent through the platform's `xpath` GraphQL query and answered
 **one page at a time** (`SEARCH_PAGE_SIZE` rows, 100). The first page is shown
@@ -38,13 +38,76 @@ loaded, on the client, as before.
 A page that arrives after the search was closed, or after another search was
 started, is dropped (`_xpathSearchSeq`).
 
-The magnifier with an empty keyword box (and no schema condition) lists every
+The magnifier with an empty keyword box (and no condition) lists every
 file under the current folder: the starting point for narrowing by facet.
+
+## Conditions on properties
+
+While a search result is listed, the *Properties* section of the sidebar
+narrows it by the values of properties. *Add a condition* offers the standard
+properties (created, created by, modified, modified by, MIME type, name, size)
+and, under the name of each schema, the properties defined in the Schema
+Manager; typing narrows the list by the schema's name, the label and the key.
+Conditions on properties of different schemas can be combined. A property that
+two schemas define with different types is listed but cannot be chosen, and
+binary and reference properties are left out. *Apply* runs the search again.
+
+| Property | Condition |
+| --- | --- |
+| String, name, path, URI | `=` equals, `A…` starts with, `…A` ends with, `…A…` contains; several values |
+| With a list of choices | the checked ones |
+| Boolean | true or false |
+| Number | from and to, each with or without the bound itself; several ranges |
+| Date | today, the past N days, or ranges as for a number, entered in the user's time zone |
+
+The conditions must all hold; of the values, or the ranges, of one condition,
+any may. Strings are compared as they are, upper and lower case told apart.
+
+The section is the shared component `<wt-property-conditions>`
+(`ui/wt-property-conditions.ts`), whose value is a list of plain condition
+objects (`lib/property-conditions.ts`). Smart folders keep that list
+(`propertyConditions`); one saved earlier, with `schemaKey` and
+`conditions`, is still read and finds the same files.
+
+### Opening the Content Browser already searched
+
+An app that opens the Content Browser can have it show a search. The
+conditions are in the sidebar, so the user sees what was searched for and can
+change it. From a task form, for example ([bpm-task-forms.md](bpm-task-forms.md),
+*openApp*; an app uses the ways in
+[webtop-app-windows.md](webtop-app-windows.md)):
+
+```js
+host.openApp(contentBrowserId, {
+  initialPath: '/content/legal',
+  search: {
+    conditions: [
+      { property: 'contract:type', type: 'STRING', match: 'equals', values: ['A', 'B'] },
+      { property: 'contract:endDate', type: 'DATE', ranges: [{ to: '2017-01-14T16:00:00Z' }] },
+    ],
+  },
+});
+```
+
+| Key | Meaning |
+| --- | --- |
+| `property` | the property's name; required |
+| `type` | its type (`STRING`, `LONG`, `DATE`, …). Left out, it is that of the schema that defines the property, or else told from the values. Better given: the schemas may not have it |
+| `match` | for strings: `equals` (the default), `startsWith`, `endsWith`, `contains` |
+| `values` | the values, any of which may match: strings, numbers, booleans |
+| `ranges` | for numbers and dates: `{ from, to, fromExclusive, toExclusive }`, any of which may match. A date is an ISO 8601 instant; `from` or `to` may be left out |
+| `sinceDaysAgo` | for dates: from the start of the day that many days ago; `0` is today |
+
+A condition has one of `values`, `ranges` and `sinceDaysAgo`. One that cannot
+be read, an unknown key included, stops the search with a message instead of
+being skipped: a condition less would list files that were not asked for. An
+empty list lists every file under the folder. `select` takes precedence over
+`search`.
 
 ## Facets
 
 While a search result is listed, the sidebar shows **facets** in place of the
-*Favorites*, *Smart folders* and *Search* sections; closing the search (the ×
+*Favorites* and *Smart folders* sections; closing the search (the ×
 in the search bar) brings those back. Each entry shows how many results
 choosing it would leave.
 
@@ -62,11 +125,10 @@ one. *Clear* in the panel's header removes every choice; closing the search
 does the same.
 
 *Save* in the panel's header saves the search as a smart folder, facets
-included (the Search section's own save button is hidden while the facets
-show). The folder stores the selection next to the keyword and conditions
+included. The folder stores the selection next to the keyword and conditions
 (`facets` in its definition; folders saved earlier have none) and restores it
-when run. Its name lists what it searches for, then where: the schema or the
-keyword, each chosen facet, and the path, for example
+when run. Its name lists what it searches for, then where: the properties of
+the conditions or the keyword, each chosen facet, and the path, for example
 *Images・Portrait・#event — /content/photos*.
 
 The smart folders and the favorites are kept for each workspace (see *Settings

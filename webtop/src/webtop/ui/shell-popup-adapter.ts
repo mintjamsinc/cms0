@@ -26,7 +26,7 @@ import {
 } from './ui-config.js';
 
 function suggestionRows(items: UiSuggestionPopupItem[]): any[] {
-	return items.map((item, index) => ({
+	const rows = items.map((item, index) => ({
 		id: String(index),
 		label: item.label,
 		description: item.description,
@@ -34,6 +34,18 @@ function suggestionRows(items: UiSuggestionPopupItem[]): any[] {
 		highlighted: !!item.highlighted,
 		disabled: !!item.disabled,
 	}));
+	if (!items.some((item) => item.group)) {
+		return rows;
+	}
+	const groups: { label: string; items: any[] }[] = [];
+	items.forEach((item, index) => {
+		const label = item.group || '';
+		if (groups.length === 0 || groups[groups.length - 1].label !== label) {
+			groups.push({ label, items: [] });
+		}
+		groups[groups.length - 1].items.push(rows[index]);
+	});
+	return groups;
 }
 
 /** The adapter of a frame inside the app's window. */

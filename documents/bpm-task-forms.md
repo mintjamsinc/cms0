@@ -36,6 +36,64 @@ refuse to run against a host older than it expects.
 if (!host || host.version < 3) throw new Error('Tasks host is too old for this form');
 ```
 
+## Who may start a process
+
+The read access of the **start form** decides it. Take the read access of the
+form's node (or of its folder) away from everyone and give it to the groups,
+roles or people who may start the process: the others no longer see the process
+in the start list of the Tasks app, and `startProcess` refuses them with
+`FORBIDDEN`, whichever client calls it. By default everyone who signs in may
+read `/etc/bpm/forms`, so a process is open to all until its form is closed.
+
+- Only access that is **denied** closes a process. One whose form file is
+  missing stays in the list, and opening it says that the form was not found.
+- A process without a start form is not checked: it is not in the start list,
+  and there is nothing to set an access on. Give it a start form to limit who
+  starts it.
+- Routes (`bpm:startProcess`) and scripts that start a process through the
+  engine are not checked. Neither are the steps after the start: who does a
+  task is the matter of its assignee and candidates.
+- Each version of a process is checked against the form it names itself.
+
+`ProcessDefinition.startFormReadable` in GraphQL tells a client the same:
+`false` when access to the form is denied, `null` without a start form.
+
+The start forms that come with the platform (installing and uninstalling a
+package, applying provisioning descriptors, rebuilding the search index and
+removing old chat messages) are closed to everyone but administrators.
+
+## Who may change a process or a task
+
+The engine itself checks no permission, so the GraphQL API does, for every
+client:
+
+| Operation | Who |
+|-----------|-----|
+| `completeTask`, `addTaskComment`, `setTaskVariables`, `unclaimTask`, `setTaskAssignee`, `assignTask`, `delegateTask` | The assignee of the task, an administrator or a supervisor |
+| `claimTask` | The candidates of the task (users, and the members of its candidate groups or roles), an administrator or a supervisor; everyone when the task names no candidate |
+| `setProcessVariables` | The assignee of an open task of the process, an administrator or a supervisor |
+| `deployProcess`, `deleteDeployment`; suspending, activating, cancelling, deleting and migrating processes; retrying, resolving and annotating incidents; `processDefinitionXml`, `activityHistory`, `incident` | Administrators: these are the operations of the BPM Console |
+
+Reading a task (`task`) or the variables of a process (`processInstance`; the
+host's `getTaskVariables()`, `getTaskWithVariables()` and `getProcessVariables()`) is
+for those involved in it, and is refused to others with `FORBIDDEN`: who started
+the process, who holds or held a task of it, the candidates of its open tasks
+(everyone while a task that nobody holds names no candidate), an administrator
+or a supervisor. A form thus shows its values to a candidate before the task is
+claimed. The lists (`tasks`, `processInstances`) carry no variables.
+
+The task list (`tasks`) shows an administrator and a supervisor every open task.
+Anyone else gets their own tasks, those they are a candidate for (also while
+another candidate holds them, so that one sees who is on it) and those that
+nobody holds and that name no candidate. In the Tasks app that is "All";
+"Available to claim" (`claimableBy`) is what the user can claim now. The task
+events go to every client as the signal to query again, without the subject,
+the records and the comments of the process.
+
+A candidate claims a task before the form writes variables
+(`host.claimTask()`), as before completing it. Routes and scripts that use the
+engine directly are not checked.
+
 ## Method summary
 
 | Group | Members |

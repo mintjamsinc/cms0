@@ -56,6 +56,7 @@ import './wt-dropzone.js';
 import './wt-folder-picker.js';
 import './wt-cloud-picker.js';
 import './wt-save-as.js';
+import './wt-property-conditions.js';
 
 /**
  * Registered component tags. One entry per component; kept in sync with the
@@ -87,6 +88,7 @@ const COMPONENT_TAGS = [
 	'wt-folder-picker',
 	'wt-cloud-picker',
 	'wt-save-as',
+	'wt-property-conditions',
 ];
 
 let uiReady: Promise<void> | undefined;

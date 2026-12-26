@@ -92,6 +92,7 @@
 	"webtop.inspector.action.openContainingFolder": "Open Containing Folder",
 	"webtop.inspector.action.lock": "Lock",
 	"webtop.inspector.action.unlock": "Unlock",
+	"webtop.inspector.action.unlockConfirm": "\"{name}\" is locked by {owner}. Unlock it?",
 	"webtop.inspector.action.enableVersionControl": "Enable Version Control",
 	"webtop.inspector.action.checkout": "Checkout",
 	"webtop.inspector.action.checkin": "Checkin",

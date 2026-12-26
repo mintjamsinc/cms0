@@ -9,8 +9,8 @@ class MyDay {
 	static Map snapshot(scriptAPI, Map card, String userId) {
 		String timeZone = card.timeZone as String;
 		Map mine = Cards.taskCounts(card, [assignee: userId, timeZone: timeZone]);
-		// With the user alone the engine looks up the groups and the roles the user holds.
-		Map claim = Cards.taskCounts(card, [candidateUser: userId, timeZone: timeZone]);
+		// The same tasks the Tasks app lists as available to claim.
+		Map claim = Cards.taskCounts(card, [claimableBy: userId, timeZone: timeZone]);
 		int open = Cards.num(mine.total);
 		int dueToday = Cards.num(mine.dueToday);
 		int overdue = Cards.num(mine.overdue);

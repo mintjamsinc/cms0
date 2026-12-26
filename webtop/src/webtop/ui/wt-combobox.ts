@@ -11,7 +11,8 @@
 //         @change="applyZone($event.detail)"></wt-combobox>
 //
 // `search(keyword)` answers the matches, `{ value, label, description?,
-// icon?, disabled? }`, at once or as a promise. It is called with '' when the
+// icon?, disabled?, group? }`, at once or as a promise; matches that follow
+// each other with the same `group` stand under that heading. It is called with '' when the
 // field is opened and when it is emptied (answer the first choices, or
 // nothing), and `delay` milliseconds after the user stops typing: 250 by
 // default, for a search on the server; 0 for a list held in the page. A reply
@@ -50,6 +51,8 @@ export interface WtComboboxItem {
 	description?: string;
 	icon?: string;
 	disabled?: boolean;
+	/** The heading the match stands under. */
+	group?: string;
 }
 
 // A focus that leaves the input closes the inline menu after this long, so a
@@ -137,10 +140,16 @@ defineComponent('wt-combobox', {
 				icon: item.icon,
 				disabled: !!item.disabled,
 				highlighted: index === this.highlight,
+				group: item.group,
 			}));
 		},
 	},
 	methods: {
+		/** The heading of an inline row: that of the first row of a group. */
+		headingAt(this: any, index: number): string {
+			const group = this.rows[index]?.group || '';
+			return index === 0 || group !== (this.rows[index - 1]?.group || '') ? group : '';
+		},
 		onUnmount(this: any): void {
 			this.cancelSearch();
 			this.runtime.seq++;

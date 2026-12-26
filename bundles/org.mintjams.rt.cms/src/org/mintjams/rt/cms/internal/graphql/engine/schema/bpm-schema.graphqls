@@ -38,25 +38,41 @@ extend type Query {
   """Deployed process definitions (Relay connection)."""
   processDefinitions(first: Int = 100, after: String, key: String, name: String, latestVersion: Boolean, suspended: Boolean): ProcessDefinitionConnection!
 
-  """The raw BPMN 2.0 XML of a process definition."""
+  """The raw BPMN 2.0 XML of a process definition. Administrators only."""
   processDefinitionXml(id: ID!): String
 
-  """A single process instance (active or historic) by id, with its variables."""
+  """
+  A single process instance (active or historic) by id. Its variables are
+  shown to those involved only: who started the process, who holds or held a
+  task of it, who can claim one of its open tasks, an Admin or a Supervisor;
+  anyone else who selects them gets FORBIDDEN.
+  """
   processInstance(id: ID!): ProcessInstance
 
   """Process instances (active + historic; Relay connection)."""
   processInstances(first: Int = 20, after: String, definitionKey: String, definitionId: String, businessKey: String, active: Boolean, suspended: Boolean, withIncidents: Boolean, startedBefore: DateTime, startedAfter: DateTime): ProcessInstanceConnection!
 
-  """Historic activity instances of a process instance, in start-time order."""
+  """Historic activity instances of a process instance, in start-time order. Administrators only."""
   activityHistory(processInstanceId: ID!): [ActivityInstance!]!
 }
 
 extend type Query {
-  """A single task by id (with candidate users/groups and variables)."""
+  """
+  A single task by id, with its candidate users and groups. It is shown
+  to those involved only: who started the process, who holds or held a
+  task of it, who can claim one of its open tasks, an Admin or a Supervisor;
+  anyone else gets FORBIDDEN.
+  """
   task(id: ID!): Task
 
-  """Tasks (Relay connection), with extensive filtering and sorting."""
-  tasks(first: Int = 20, after: String, assignee: String, assigneeIn: [String!], candidateUser: String, candidateGroup: String, candidateGroups: [String!], unassigned: Boolean, processInstanceId: String, processDefinitionId: String, processDefinitionKey: String, taskDefinitionKey: String, dueBefore: DateTime, dueAfter: DateTime, createdBefore: DateTime, createdAfter: DateTime, priority: Int, priorityHigherThanOrEquals: Int, priorityLowerThanOrEquals: Int, sortBy: TaskSortField, sortOrder: SortOrder): TaskConnection!
+  """
+  Open tasks (Relay connection), with extensive filtering and sorting. An Admin
+  or a Supervisor sees all of them; anyone else sees their own, those they are a
+  candidate for (also while another candidate holds them) and those that nobody
+  holds and that name no candidate. `claimableBy` lists what that user can claim:
+  the tasks nobody holds that they are a candidate for or that name no candidate.
+  """
+  tasks(first: Int = 20, after: String, assignee: String, assigneeIn: [String!], candidateUser: String, candidateGroup: String, candidateGroups: [String!], claimableBy: String, unassigned: Boolean, processInstanceId: String, processDefinitionId: String, processDefinitionKey: String, taskDefinitionKey: String, dueBefore: DateTime, dueAfter: DateTime, createdBefore: DateTime, createdAfter: DateTime, priority: Int, priorityHigherThanOrEquals: Int, priorityLowerThanOrEquals: Int, sortBy: TaskSortField, sortOrder: SortOrder): TaskConnection!
 
   """
   Aggregate task counts for a dashboard (assignee or candidate scope).
@@ -69,7 +85,7 @@ extend type Query {
   operating-system time zone and an unrecognised zone degrades gracefully
   rather than failing the whole query.
   """
-  taskCounts(assignee: String, candidateUser: String, candidateGroups: [String!], timeZone: String): TaskCounts!
+  taskCounts(assignee: String, candidateUser: String, candidateGroups: [String!], claimableBy: String, timeZone: String): TaskCounts!
 }
 
 """
@@ -130,13 +146,13 @@ type Task {
   localVariables: [ProcessVariable!]!
   """The Webtop app the process belongs to (the relPath of the app, from the process's `app` property); null when it names none."""
   app: String
-  """The subject of the process (its `subject` property), with the values of the variables it names as they are now; null when it declares none."""
+  """The subject of the process (its `subject` property), with the values of the variables it names as they are now; null when it declares none, and in an event."""
   subject: ProcessText
-  """The latest record of the process: the last step somebody took, with the body written there; null when nothing is recorded."""
+  """The latest record of the process: the last step somebody took, with the body written there; null when nothing is recorded, and in an event."""
   latestRecord: ProcessRecord
-  """The comments people wrote in the process, oldest first: at its tasks, and on the process itself. Select it for a single task, not for a list."""
+  """The comments people wrote in the process, oldest first: at its tasks, and on the process itself. Select it for a single task, not for a list. Empty in an event."""
   comments: [ProcessComment!]!
-  """The latest comment written in the process; null when there is none."""
+  """The latest comment written in the process; null when there is none, and in an event."""
   latestComment: ProcessComment
 }
 
@@ -220,7 +236,7 @@ type TaskCounts {
 }
 
 extend type Query {
-  """A single incident by id (stack trace included by default)."""
+  """A single incident by id (stack trace included by default). Administrators only."""
   incident(id: ID!, includeStackTrace: Boolean = true): Incident
 
   """Incidents (Relay connection); stack traces omitted unless requested."""
@@ -266,28 +282,36 @@ type IncidentEdge {
 # -----------------------------------------------------------------------------
 
 extend type Mutation {
-  """Start a process instance by definitionKey or definitionId, with variables."""
+  """
+  Start a process instance by definitionKey or definitionId, with variables.
+
+  Refused with FORBIDDEN when the process has a start form in the repository
+  that the caller may not read: the read access of the start form decides who
+  may start the process. A process without a start form is not checked.
+  """
   startProcess(input: StartProcessInput!): ProcessInstance!
 
-  """Suspend a process instance; returns the (historic) instance."""
+  """Suspend a process instance; returns the (historic) instance. Administrators only."""
   suspendProcessInstance(id: ID!): ProcessInstance
 
-  """Activate a suspended process instance; returns the (historic) instance."""
+  """Activate a suspended process instance; returns the (historic) instance. Administrators only."""
   activateProcessInstance(id: ID!): ProcessInstance
 
-  """Cancel (delete) a running process instance; returns true."""
+  """Cancel (delete) a running process instance; returns true. Administrators only."""
   cancelProcessInstance(id: ID!, reason: String): Boolean!
 
-  """Delete a process instance (optionally skipping custom listeners); returns true."""
+  """Delete a process instance (optionally skipping custom listeners); returns true. Administrators only."""
   deleteProcessInstance(id: ID!, skipCustomListeners: Boolean): Boolean!
 
-  """Replace a process instance's variables (REPLACE semantics: omitted names are removed)."""
+  """Replace a process instance's variables (REPLACE semantics: omitted names are removed). Authorized for Admin, Supervisor, or the assignee of an open task of the instance."""
   setProcessVariables(processInstanceId: ID!, variables: [ProcessVariableInput!]!): ProcessInstance
 }
 
 extend type Mutation {
   """
-  Claim a task for the current (caller) user.
+  Claim a task for the current (caller) user. A task that names candidate users
+  or groups can be claimed by them (and by an Admin or a Supervisor) only; one
+  without candidates by everyone.
 
   `expectedRevision` (here and on the other task mutations that take it) is the
   `Task.revision` the caller last read: when the task has changed since, the
@@ -296,16 +320,16 @@ extend type Mutation {
   """
   claimTask(taskId: ID!, expectedRevision: Int): Task!
 
-  """Release a claimed task (clears the assignee)."""
+  """Release a claimed task (clears the assignee). Authorized for Admin, Supervisor, or the task's current assignee."""
   unclaimTask(taskId: ID!, expectedRevision: Int): Task!
 
-  """Assign a task to a specific user."""
+  """Assign a task to a specific user. Authorized for Admin, Supervisor, or the task's current assignee."""
   assignTask(taskId: ID!, assignee: String!): Task!
 
   """Set a task's assignee (null to unassign). Authorized for Admin, Supervisor, or the task's current assignee."""
   setTaskAssignee(taskId: ID!, assignee: String, expectedRevision: Int): Task!
 
-  """Delegate a task to another user."""
+  """Delegate a task to another user. Authorized for Admin, Supervisor, or the task's current assignee."""
   delegateTask(taskId: ID!, assignee: String!): Task!
 
   """
@@ -320,7 +344,7 @@ extend type Mutation {
   """
   completeTask(input: CompleteTaskInput!): Task
 
-  """Set variables on a task (local or process-scoped)."""
+  """Set variables on a task (local or process-scoped). Authorized for Admin, Supervisor, or the task's current assignee."""
   setTaskVariables(taskId: ID!, variables: [ProcessVariableInput!]!, local: Boolean = false): Task!
 
   """
@@ -360,16 +384,16 @@ type TaskComment {
 }
 
 extend type Mutation {
-  """Deploy a process definition from one or more resources (BPMN XML, etc.)."""
+  """Deploy a process definition from one or more resources (BPMN XML, etc.). Administrators only."""
   deployProcess(input: DeployProcessInput!): Deployment!
 
-  """Delete a deployment (cascade removes its process instances and history)."""
+  """Delete a deployment (cascade removes its process instances and history). Administrators only."""
   deleteDeployment(id: ID!, cascade: Boolean = false): Boolean!
 
-  """Suspend a process definition (optionally its running instances); returns the updated definition."""
+  """Suspend a process definition (optionally its running instances); returns the updated definition. Administrators only."""
   suspendProcessDefinition(id: ID!, includeInstances: Boolean): ProcessDefinition
 
-  """Activate a suspended process definition (optionally its instances); returns the updated definition."""
+  """Activate a suspended process definition (optionally its instances); returns the updated definition. Administrators only."""
   activateProcessDefinition(id: ID!, includeInstances: Boolean): ProcessDefinition
 }
 
@@ -397,13 +421,13 @@ input DeploymentResourceInput {
 }
 
 extend type Mutation {
-  """Restore retries on the Job behind a failedJob incident (re-run on next executor cycle). Returns the refreshed incident."""
+  """Restore retries on the Job behind a failedJob incident (re-run on next executor cycle). Returns the refreshed incident. Administrators only."""
   setJobRetries(input: SetJobRetriesInput!): Incident
 
-  """Resolve a custom incident (the engine rejects failedJob/failedExternalTask — use setJobRetries for those). Returns true."""
+  """Resolve a custom incident (the engine rejects failedJob/failedExternalTask — use setJobRetries for those). Returns true. Administrators only."""
   resolveIncident(id: ID!): Boolean!
 
-  """Set or clear (null/empty) an incident's operator annotation; returns the refreshed incident."""
+  """Set or clear (null/empty) an incident's operator annotation; returns the refreshed incident. Administrators only."""
   setIncidentAnnotation(input: SetIncidentAnnotationInput!): Incident
 }
 
@@ -420,10 +444,10 @@ input SetIncidentAnnotationInput {
 }
 
 extend type Mutation {
-  """Build a migration plan preview (mapEqualActivities by default). The plan is not persisted until migrateProcessInstance runs."""
+  """Build a migration plan preview (mapEqualActivities by default). The plan is not persisted until migrateProcessInstance runs. Administrators only."""
   createMigrationPlan(input: CreateMigrationPlanInput!): MigrationPlan!
 
-  """Queue a process-instance migration as a CMS JobManager job; returns the job handle (subscribe to jobProgress(jobId))."""
+  """Queue a process-instance migration as a CMS JobManager job; returns the job handle (subscribe to jobProgress(jobId)). Administrators only."""
   migrateProcessInstance(input: MigrateProcessInstanceInput!): MigrationJob!
 }
 
@@ -506,6 +530,12 @@ type ProcessDefinition {
   suspended: Boolean!
   category: String
   startFormKey: String
+  """
+  Whether the caller may read the start form, and so start the process: false
+  only when access to the form is denied (startProcess is then refused). Null
+  when the process has no start form.
+  """
+  startFormReadable: Boolean
   """The Webtop app the process belongs to (its `app` property); null when it names none."""
   app: String
 }
