@@ -283,6 +283,13 @@ export class MailApi {
 		return data.testMailAccount;
 	}
 
+	/** Tries the sign-in of an account in error again; the error is gone when it works. */
+	async recheckAccount(id: string): Promise<MailAccount> {
+		const data = await this.#client.mutation<{ recheckMailAccount: MailAccount }>(
+			`mutation ($id: ID!) { recheckMailAccount(id: $id) { ${ACCOUNT_FIELDS} } }`, { id });
+		return data.recheckMailAccount;
+	}
+
 	async sync(accountId?: string): Promise<void> {
 		await this.#client.mutation('mutation ($accountId: ID) { syncMail(accountId: $accountId) }',
 			{ accountId: accountId ?? null });

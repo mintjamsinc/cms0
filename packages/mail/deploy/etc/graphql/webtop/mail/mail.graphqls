@@ -285,6 +285,12 @@ extend type Mutation {
   testMailAccount(input: MailAccountInput!): MailTestResult!
   """Asks for a synchronization of one account, or of all when omitted."""
   syncMail(accountId: ID): Boolean!
+  """
+  Tries the sign-in of an account whose last synchronization failed and returns
+  the account: without the error when the sign-in works again, with the present
+  reason when it does not. Changes nothing for an account that is not in error.
+  """
+  recheckMailAccount(id: ID!): MailAccount!
   """Fetches `days` more days of mail before the oldest fetched so far."""
   fetchOlderMail(accountId: ID!, days: Int!): Boolean!
   """Returns the number of messages changed."""

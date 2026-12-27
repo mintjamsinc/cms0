@@ -692,31 +692,6 @@ textarea.memo-dataset-input {
 	font-size: 0.875rem;
 }
 
-/* Forms and confirmations (rename, delete): in the Inspector pane while the
-   block is active, under the header otherwise. */
-
-.memo-dataset-panel {
-	display: flex;
-	flex-direction: column;
-	gap: 0.5rem;
-	padding: 0.75rem;
-	border-bottom: 1px solid var(--input-border-color);
-	background-color: rgb(from var(--primary-color) r g b / 0.04);
-}
-
-.memo-dataset-panel-title {
-	font-weight: 600;
-}
-
-.memo-dataset-panel-text {
-	line-height: 1.5;
-}
-
-.memo-dataset-panel-buttons {
-	display: flex;
-	gap: 0.5rem;
-}
-
 /* Choices in the column dialog: one line per value with its swatch dot; the
    dot opens the shell's swatch grid (the EIP Console's band chip and picker). */
 
@@ -940,12 +915,6 @@ textarea.memo-dataset-input {
 .memo-dataset-pane-noprint {
 	opacity: 0.6;
 	text-decoration: line-through;
-}
-
-.memo-dataset-pane .memo-dataset-panel {
-	border: none;
-	border-radius: 0.375rem;
-	padding: 0.5rem;
 }
 
 /* Board */

@@ -207,6 +207,12 @@ class MailApi {
 		return true;
 	}
 
+	/** Tries the sign-in of an account in error again (MailSync.recheck). */
+	Map recheckAccount(String accountId) {
+		MailSync.recheck(context, accountId);
+		return toAccount(accounts.get(accountId));
+	}
+
 	boolean fetchOlder(String accountId, int days) {
 		MailSync.requestOlder(context, accountId, days);
 		return true;

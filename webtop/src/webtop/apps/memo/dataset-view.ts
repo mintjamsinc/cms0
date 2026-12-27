@@ -107,6 +107,15 @@ const CHIP_TEXT_COLOR = '#202124';
 
 // What the block needs from the hosting app. Kept as callbacks so the node
 // view, which lives outside the reactive component, never holds a Proxy.
+/** How the rename dialog asks for something other than a row's name. */
+export interface RenameOptions {
+	title: string;
+	/** Caption of the field. */
+	label: string;
+	/** What goes in place of an empty name; without it a name is required. */
+	emptyName?: string;
+}
+
 export interface DatasetViewHost {
 	api(): any;
 	popup(): any;
@@ -126,15 +135,15 @@ export interface DatasetViewHost {
 	// the active one, so a block going away cannot unseat its successor.
 	activatePane(pane: DatasetPane): void;
 	deactivatePane(pane: DatasetPane): void;
-	// Show the Inspector: the user asked for a form that lives in the pane.
-	revealPane(): void;
 	// Ask the user to confirm a deletion in the app's own dialog (the same
 	// kind as the unsaved-changes one). Resolves to whether they confirmed.
-	confirmDelete(title: string, message: string): Promise<boolean>;
-	// Ask the user for a row's new name in the app's own dialog, starting from
-	// `name`. `apply` does the renaming; when it rejects, the dialog shows the
-	// error and stays open.
-	promptRename(name: string, apply: (name: string) => Promise<void>): void;
+	// `run` does the deleting while the dialog is still open; when it rejects,
+	// the dialog shows the error and stays open.
+	confirmDelete(title: string, message: string, run?: () => Promise<void>): Promise<boolean>;
+	// Ask the user for the new name of a row, or of what `options` says, in the
+	// app's own dialog, starting from `name`. `apply` does the renaming; when it
+	// rejects, the dialog shows the error and stays open.
+	promptRename(name: string, apply: (name: string) => Promise<void>, options?: RenameOptions): void;
 	// Ask the user for a column's settings in the app's own dialog, starting
 	// from `draft`. `column` is the column edited, null for a new one; once a
 	// column exists its key, type and multiplicity are fixed. `apply` checks
@@ -220,6 +229,8 @@ interface DescriptorProperty {
 	required?: boolean;
 	// Absent means printed; only `false` is written.
 	print?: boolean;
+	// What a new row starts with: a list for a multi-valued column.
+	default?: string | number | boolean | (string | number | boolean)[];
 	choices?: (DescriptorChoice | string)[];
 	[extra: string]: any;
 }
@@ -259,11 +270,12 @@ interface TemplateEntry {
 }
 
 // A choice while it is edited in the column dialog; `color` is a swatch key,
-// '' for none.
+// '' for none; `isDefault` when a new row starts with it.
 export interface ChoiceDraft {
 	value: string;
 	label: string;
 	color: string;
+	isDefault: boolean;
 }
 
 // A column while it is edited in the column dialog.
@@ -275,6 +287,45 @@ export interface ColumnDraft {
 	required: boolean;
 	print: boolean;
 	choices: ChoiceDraft[];
+	// What a new row starts with, as a cell's editor shows it ('true' for a
+	// checked box, TODAY for the day a row is added). A column with choices
+	// marks them instead.
+	defaultText: string;
+}
+
+/** The default of a DATE column that stands for the day a row is added. */
+export const TODAY = 'today';
+
+/** Whether the column dialog offers a default for a column of this kind. */
+export function hasDefaultField(type: DatasetPropertyType, multiple: boolean): boolean {
+	return !(type === 'BOOLEAN' && multiple);
+}
+
+// Whether `text` can be the default of a column of `type`.
+function isDefaultOf(type: DatasetPropertyType, text: string): boolean {
+	switch (type) {
+		case 'LONG': return /^[+-]?\d+$/.test(text) && Number.isSafeInteger(Number(text));
+		case 'DOUBLE': case 'DECIMAL': return /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/.test(text);
+		case 'BOOLEAN': return text === 'true' || text === 'false';
+		case 'DATE': return text === TODAY;
+		default: return text !== '';
+	}
+}
+
+// Set or clear the default of a descriptor's column. Numbers stay text, which
+// keeps their digits as they were typed.
+function writeDefault(entry: DescriptorProperty, type: DatasetPropertyType, multiple: boolean, values: string[]): void {
+	const items = type === 'BOOLEAN' ? values.map(v => v === 'true') : values;
+	if (items.length === 0) delete entry.default;
+	else entry.default = multiple ? items : items[0];
+}
+
+// The values a new row starts with in `column`. A descriptor can be written by
+// hand: what the column cannot hold, or is not among its choices, is left out.
+// TODAY is given as it is; it becomes a day when the row is added.
+function defaultValuesOf(column: DatasetProperty): string[] {
+	return (column.defaultValues || []).filter(v => isDefaultOf(column.type, v)
+		&& (column.choices.length === 0 || column.choices.some(c => c.value === v)));
 }
 
 // The blocks on the page, so the app can have the ones still being set up
@@ -548,11 +599,6 @@ class DatasetNodeView implements NodeView, EditingBlock {
 	private unwatch: (() => void) | null = null;
 	private reloadTimer: ReturnType<typeof setTimeout> | null = null;
 	private destroyed = false;
-	// The form or confirmation in progress (rename, delete).
-	// Shown in the Inspector pane while the block is active, under the header
-	// otherwise; kept as one element so a re-render never loses what the user
-	// typed.
-	private panel: HTMLElement | null = null;
 	private editingCell: { rowPath: string; name: string } | null = null;
 	// A reload that came due while a cell was being edited. Rendering replaces
 	// the table, and with it the editor, so it waits for the edit to finish.
@@ -682,10 +728,8 @@ class DatasetNodeView implements NodeView, EditingBlock {
 		this.active = true;
 		this.dom.classList.add('is-editing');
 		editingStarted(this);
-		// The panel, if one is open, moves from over the rows to the pane; a
-		// block without a folder shows its setup in place of the note.
-		if (this.panel) this.host.revealPane();
-		if (this.panel || !this.attrs.path) this.render();
+		// A block without a folder shows its setup in place of the note.
+		if (!this.attrs.path) this.render();
 		// A host that refuses the block (its tab is not the active one)
 		// answers by deactivating it.
 		this.host.activatePane(this.pane);
@@ -697,9 +741,6 @@ class DatasetNodeView implements NodeView, EditingBlock {
 		this.active = false;
 		this.dom.classList.remove('is-editing');
 		editingEnded(this);
-		// A form left open belongs to the block the user has left; the pane it
-		// lived in is gone with the activation.
-		this.panel = null;
 		this.host.deactivatePane(this.pane);
 		if (!this.destroyed) this.render();
 	}
@@ -987,9 +1028,6 @@ class DatasetNodeView implements NodeView, EditingBlock {
 		const attrs = this.attrs;
 		this.dom.dataset.view = attrs.view;
 		this.dom.append(this.pill, this.renderHeader());
-		// A form opened while the block is not edited (deleting a row, say) shows
-		// over the rows; the edited block shows it in the pane.
-		if (this.panel && !this.active) this.dom.appendChild(this.panel);
 		if (!attrs.path) {
 			this.dom.appendChild(this.active ? this.renderSetup() : this.renderUnset());
 			this.renderPane();
@@ -1233,15 +1271,12 @@ class DatasetNodeView implements NodeView, EditingBlock {
 
 	// The block's Inspector face: the dataset's name, path and row count, and
 	// the column list, where columns are added, edited and deleted. Rebuilt
-	// with the block; the open form (this.panel) is carried over as one
-	// element.
+	// with the block.
 	private renderPane(): void {
 		const pane = this.paneEl;
 		pane.replaceChildren();
 		const attrs = this.attrs;
 		const dataset = this.dataset;
-		// Over the rows, not here, while the block is not edited (see render).
-		const panel = this.active ? this.panel : null;
 
 		pane.appendChild(el('div', 'detail-section-header', this.t('app.memo.dataset.title', undefined, 'Dataset')));
 		const info = el('div', 'detail-section-body memo-dataset-pane-info');
@@ -1284,10 +1319,7 @@ class DatasetNodeView implements NodeView, EditingBlock {
 		}
 		pane.appendChild(info);
 
-		if (!dataset) {
-			if (panel) pane.appendChild(panel);
-			return;
-		}
+		if (!dataset) return;
 
 		const columns = this.orderedColumns();
 		const head = el('div', 'detail-section-header');
@@ -1298,9 +1330,7 @@ class DatasetNodeView implements NodeView, EditingBlock {
 		pane.appendChild(head);
 
 		const body = el('div', 'detail-section-body memo-dataset-pane-columns');
-		if (panel) {
-			body.appendChild(panel);
-		} else if (columns.length === 0) {
+		if (columns.length === 0) {
 			body.appendChild(el('div', 'text-muted small', this.t('app.memo.dataset.pane.noColumns', undefined, 'No columns yet. Add one with "+".')));
 		} else {
 			const list = el('div', 'memo-dataset-pane-list');
@@ -1535,7 +1565,8 @@ class DatasetNodeView implements NodeView, EditingBlock {
 	}
 
 	// The "+ New row" input: Enter creates a memo in the folder, with the
-	// given column preset (a board lane's value, a calendar day).
+	// given column preset (a board lane's value, '' in its "No value" lane; a
+	// calendar day).
 	private renderNewRowInput(preset?: { column: DatasetProperty; text: string }, placeholder?: string): HTMLInputElement {
 		const input = el('input', 'memo-dataset-new-row');
 		input.type = 'text';
@@ -1698,7 +1729,7 @@ class DatasetNodeView implements NodeView, EditingBlock {
 			for (const row of laneRows) cards.appendChild(this.renderCard(row, cardColumns));
 			laneEl.appendChild(cards);
 			if (!this.managed) laneEl.appendChild(this.renderNewRowInput(
-				lane.value !== null ? { column, text: lane.value } : undefined,
+				{ column, text: lane.value ?? '' },
 				this.t('app.memo.dataset.board.newRow', undefined, '+ New'),
 			));
 			// The "No value" lane of a required column takes no cards: a drop
@@ -2318,9 +2349,12 @@ class DatasetNodeView implements NodeView, EditingBlock {
 	}
 
 	private toPropertyValue(column: DatasetProperty, text: string): any | null {
-		const trimmed = text.trim();
+		return this.toTypedValue(column, column.multiple ? this.splitMultiple(text) : [text]);
+	}
+
+	private toTypedValue(column: DatasetProperty, items: string[]): any | null {
+		const trimmed = (items[0] || '').trim();
 		if (column.multiple) {
-			const items = this.splitMultiple(text);
 			if (items.length === 0) return null;
 			switch (column.type) {
 				case 'LONG': return { longArrayValue: items.map(Number) };
@@ -2364,18 +2398,28 @@ class DatasetNodeView implements NodeView, EditingBlock {
 
 	// ---- rows ----
 
-	// Create an empty memo in the folder, with one column preset when asked
-	// (a board lane's value, a calendar day).
+	// Create an empty memo in the folder, with the columns' default values. A
+	// preset column (a board lane's value, a calendar day) takes the preset
+	// instead, '' for no value.
 	private async createRow(title: string, preset?: { column: DatasetProperty; text: string }): Promise<void> {
 		const path = this.attrs.path;
 		const name = this.rowFileName(title);
 		const content = this.host.api().content;
 		const body = JSON.stringify({ version: 1, type: 'tiptap', doc: { type: 'doc', content: [{ type: 'paragraph' }] } });
 		const created: GNode = await content.createFile(path, name, MEMO_MIME, toBase64(body));
-		if (preset) {
-			const row: Row = { path: created?.path || `${path}/${name}`, name, title: memoTitle(name), values: {} };
-			await this.storeValue(row, preset.column, preset.text);
+		const inputs: PropertyInput[] = [];
+		for (const column of this.dataset?.properties || []) {
+			const value = preset && preset.column.key === column.key
+				? this.toPropertyValue(column, preset.text)
+				: this.toTypedValue(column, defaultValuesOf(column).map(v => column.type === 'DATE' ? `${this.todayString()}T00:00` : v));
+			if (value != null) inputs.push({ name: column.name, value } as PropertyInput);
 		}
+		// The row is there whatever comes of its values.
+		this.scheduleReload();
+		if (inputs.length === 0) return;
+		const result = await content.setProperties(created?.path || `${path}/${name}`, inputs);
+		const errors = result?.errors || [];
+		if (errors.length > 0) throw new Error(errors.map((e: any) => e.message).join('; '));
 		this.scheduleReload();
 	}
 
@@ -2413,7 +2457,7 @@ class DatasetNodeView implements NodeView, EditingBlock {
 		const content = this.host.api().content;
 		await content.deleteNode(row.path);
 		this.rows = this.rows.filter(r => r.path !== row.path);
-		this.render();
+		if (!this.destroyed) this.render();
 	}
 
 	private openRowMenu(event: MouseEvent, row: Row): void {
@@ -2434,9 +2478,9 @@ class DatasetNodeView implements NodeView, EditingBlock {
 		handle.result.then((id: string | null) => {
 			if (id === 'open') this.host.openPath(row.path);
 			else if (id === 'rename') this.openRowRenameDialog(row);
-			else if (id === 'delete') this.confirm(
+			else if (id === 'delete') void this.host.confirmDelete(
+				this.t('app.memo.dataset.row.deleteDialog.title', undefined, 'Delete row'),
 				this.t('app.memo.dataset.row.deleteConfirm', { name: row.title }, `Delete "${row.title}"? The memo and its values are removed.`),
-				this.t('app.memo.dataset.delete', undefined, 'Delete'),
 				() => this.deleteRow(row),
 			);
 		});
@@ -2483,7 +2527,7 @@ class DatasetNodeView implements NodeView, EditingBlock {
 				}
 				case 'reload': void this.reload(); break;
 				case 'showAll': this.setAttrs({ hidden: [] }); break;
-				case 'rename': this.openRenameForm(); break;
+				case 'rename': this.openRenameDialog(); break;
 				case 'saveTemplate': this.openTemplateForm(); break;
 				case 'unlink': this.setAttrs({ path: '' }); break;
 				case 'remove': this.removeBlock(); break;
@@ -2525,52 +2569,10 @@ class DatasetNodeView implements NodeView, EditingBlock {
 
 	// ---- forms and confirmations ----
 
-	// Show a form: in the Inspector pane, which the host is asked to reveal,
-	// while the block is edited; over the rows otherwise.
-	private showPanel(panel: HTMLElement): void {
-		this.panel = panel;
-		if (this.active) this.host.revealPane();
-		this.render();
-	}
-
-	private closePanel(): void {
-		this.panel = null;
-		this.render();
-	}
-
-	private confirm(message: string, action: string, run: () => Promise<void>): void {
-		const panel = el('div', 'memo-dataset-panel');
-		panel.appendChild(el('div', 'memo-dataset-panel-text', message));
-		const buttons = el('div', 'memo-dataset-panel-buttons');
-		const ok = el('button', 'wt wt-danger wt-slim', action);
-		ok.type = 'button';
-		const cancel = el('button', 'wt wt-slim', this.t('app.memo.dataset.cancel', undefined, 'Cancel'));
-		cancel.type = 'button';
-		const errorLine = el('div', 'memo-dataset-message text-danger');
-		errorLine.style.display = 'none';
-		ok.addEventListener('click', async () => {
-			ok.disabled = true;
-			try {
-				await run();
-				if (!this.destroyed) this.closePanel();
-			} catch (e: any) {
-				errorLine.textContent = e?.message || String(e);
-				errorLine.style.display = '';
-				ok.disabled = false;
-			}
-		});
-		cancel.addEventListener('click', () => this.closePanel());
-		buttons.appendChild(ok);
-		buttons.appendChild(cancel);
-		panel.appendChild(buttons);
-		panel.appendChild(errorLine);
-		this.showPanel(panel);
-	}
-
 	private confirmDeleteColumn(column: DatasetProperty): void {
-		this.confirm(
+		void this.host.confirmDelete(
+			this.t('app.memo.dataset.deleteColumnDialog.title', undefined, 'Delete column'),
 			this.t('app.memo.dataset.deleteColumnConfirm', { label: column.label || column.key }, `Delete column "${column.label || column.key}"? Values already stored on rows are kept.`),
-			this.t('app.memo.dataset.delete', undefined, 'Delete'),
 			() => this.rewriteDescriptor(doc => {
 				doc.properties = (doc.properties || []).filter(p => p.key !== column.key);
 			}),
@@ -2600,48 +2602,18 @@ class DatasetNodeView implements NodeView, EditingBlock {
 		});
 	}
 
-	private openRenameForm(): void {
-		if (!this.dataset) return;
-		const panel = el('div', 'memo-dataset-panel');
-		panel.appendChild(el('div', 'memo-dataset-panel-title', this.t('app.memo.dataset.rename', undefined, 'Rename dataset…').replace(/…$/, '')));
-		const field = el('label', 'wt-field');
-		field.appendChild(el('span', 'wt-field-label', this.t('app.memo.dataset.form.label', undefined, 'Label')));
-		const input = el('input', 'wt');
-		input.type = 'text';
-		input.value = this.dataset.label || '';
-		field.appendChild(input);
-		panel.appendChild(field);
-		const errorLine = el('div', 'memo-dataset-message text-danger');
-		errorLine.style.display = 'none';
-		const buttons = el('div', 'memo-dataset-panel-buttons');
-		const save = el('button', 'wt wt-primary wt-slim', this.t('app.memo.dataset.save', undefined, 'Save'));
-		save.type = 'button';
-		const cancel = el('button', 'wt wt-slim', this.t('app.memo.dataset.cancel', undefined, 'Cancel'));
-		cancel.type = 'button';
-		const submit = async () => {
-			save.disabled = true;
-			try {
-				const label = input.value.trim();
-				await this.rewriteDescriptor(doc => { if (label) doc.label = label; else delete doc.label; });
-				this.closePanel();
-			} catch (e: any) {
-				errorLine.textContent = e?.message || String(e);
-				errorLine.style.display = '';
-				save.disabled = false;
-			}
-		};
-		save.addEventListener('click', () => { void submit(); });
-		cancel.addEventListener('click', () => this.closePanel());
-		input.addEventListener('keydown', (e) => {
-			if (e.key === 'Enter') { e.preventDefault(); void submit(); }
-			else if (e.key === 'Escape') { e.preventDefault(); this.closePanel(); }
+	// Rename the dataset: its label only, the folder keeps its name. Left empty,
+	// the dataset goes by its id again.
+	private openRenameDialog(): void {
+		const dataset = this.dataset;
+		if (!dataset) return;
+		this.host.promptRename(dataset.label || '', (label) => this.rewriteDescriptor(doc => {
+			if (label) doc.label = label; else delete doc.label;
+		}), {
+			title: this.t('app.memo.dataset.renameDialog.title', undefined, 'Rename dataset'),
+			label: this.t('app.memo.dataset.form.label', undefined, 'Label'),
+			emptyName: dataset.id,
 		});
-		buttons.appendChild(save);
-		buttons.appendChild(cancel);
-		panel.appendChild(buttons);
-		panel.appendChild(errorLine);
-		this.showPanel(panel);
-		setTimeout(() => { input.focus(); input.select(); }, 0);
 	}
 
 	// Save the dataset's columns and this block's view settings as a template,
@@ -2685,6 +2657,7 @@ class DatasetNodeView implements NodeView, EditingBlock {
 	private openColumnForm(column: DatasetProperty | null): void {
 		if (!this.dataset) return;
 		const dataset = this.dataset;
+		const defaults = column ? defaultValuesOf(column) : [];
 		const draft: ColumnDraft = column
 			? {
 				label: column.label || '',
@@ -2693,9 +2666,10 @@ class DatasetNodeView implements NodeView, EditingBlock {
 				multiple: column.multiple,
 				required: column.required,
 				print: isPrinted(column),
-				choices: column.choices.map(c => ({ value: c.value, label: c.label && c.label !== c.value ? c.label : '', color: swatchKeyOf(c.color) })),
+				choices: column.choices.map(c => ({ value: c.value, label: c.label && c.label !== c.value ? c.label : '', color: swatchKeyOf(c.color), isDefault: defaults.includes(c.value) })),
+				defaultText: column.choices.length > 0 ? '' : defaults.join(', '),
 			}
-			: { label: '', key: '', type: 'STRING', multiple: false, required: false, print: true, choices: [] };
+			: { label: '', key: '', type: 'STRING', multiple: false, required: false, print: true, choices: [], defaultText: '' };
 		this.host.editColumn(column, draft, async (values) => {
 			const label = values.label.trim();
 			let key = column ? column.key : values.key.trim();
@@ -2711,7 +2685,9 @@ class DatasetNodeView implements NodeView, EditingBlock {
 				throw new Error(this.t('app.memo.dataset.error.duplicateKey', { key }, `A column with the key "${key}" already exists.`));
 			}
 			const type = column ? column.type : values.type;
+			const multiple = column ? column.multiple : values.multiple;
 			const declared: DescriptorChoice[] = [];
+			let defaultValues: string[] = [];
 			if (type === 'STRING') {
 				for (const choice of values.choices) {
 					const value = choice.value.trim();
@@ -2721,7 +2697,17 @@ class DatasetNodeView implements NodeView, EditingBlock {
 					if (text && text !== value) entry.label = text;
 					if (choice.color) entry.color = choice.color;
 					declared.push(entry);
+					if (choice.isDefault) defaultValues.push(value);
 				}
+			}
+			if (declared.length === 0) {
+				defaultValues = multiple ? this.splitMultiple(values.defaultText) : [values.defaultText.trim()].filter(v => v !== '');
+			}
+			const offered = hasDefaultField(type, multiple);
+			if (offered && !defaultValues.every(v => isDefaultOf(type, v))) {
+				throw new Error(type === 'LONG'
+					? this.t('app.memo.dataset.error.badDefaultInteger', undefined, 'The default value must be an integer.')
+					: this.t('app.memo.dataset.error.badDefaultNumber', undefined, 'The default value must be a number.'));
 			}
 			await this.rewriteDescriptor(doc => {
 				const properties = Array.isArray(doc.properties) ? doc.properties : [];
@@ -2737,6 +2723,7 @@ class DatasetNodeView implements NodeView, EditingBlock {
 				}
 				if (values.required) entry.required = true; else delete entry.required;
 				if (values.print) delete entry.print; else entry.print = false;
+				if (offered) writeDefault(entry, type, multiple, defaultValues);
 				if (declared.length > 0) entry.choices = declared; else delete entry.choices;
 				doc.properties = properties;
 			});
@@ -2884,6 +2871,7 @@ class DatasetNodeView implements NodeView, EditingBlock {
 					if (p.multiple) entry.multiple = true;
 					if (p.required) entry.required = true;
 					if (!isPrinted(p)) entry.print = false;
+					writeDefault(entry, p.type, p.multiple, p.defaultValues || []);
 					if (p.choices.length > 0) {
 						entry.choices = p.choices.map(c => {
 							const choice: DescriptorChoice = { value: c.value };

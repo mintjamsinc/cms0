@@ -41,7 +41,7 @@ import {
 // dataset-view.ts.
 import {
 	createDatasetViewExtension, refreshDatasetViews, relocalizeDatasetViews, DATASET_VIEW_NODE, DATASET_DROP_HANDLER, COLUMN_TYPES, suggestKey, typeIcon,
-	type DatasetPane, type ChoiceDraft, type ColumnDraft, type TemplateDraft, type TemplateScope,
+	hasDefaultField, TODAY, type DatasetPane, type RenameOptions, type ChoiceDraft, type ColumnDraft, type TemplateDraft, type TemplateScope,
 } from "./dataset-view.js";
 // Conversation block: a conversation shown inside the memo; see chat-view.ts.
 import { createChatViewExtension, refreshChatViews, relocalizeChatViews, CHAT_VIEW_NODE, type ChatThreadApi } from "./chat-view.js";
@@ -254,6 +254,10 @@ function escapeHtmlText(text: string): string {
 	return text.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
 }
 
+// Numbers the choices of the column dialog, so that the default stays with its
+// choice while others are added and removed.
+let choiceSerial = 0;
+
 export const App = {
 	data() {
 		return {
@@ -337,19 +341,29 @@ export const App = {
 			// No pane title is given on purpose: the header stays "Inspector",
 			// and the pane body carries its own "Dataset" section header.
 			datasetPane: false,
-			// "Remove block and delete dataset…" confirmation, a dialog like the
-			// unsaved-changes one; the block awaits the promise.
+			// Deletion confirmation (a dataset, its rows and columns, the choices
+			// of a dropdown), a dialog like the unsaved-changes one; the block
+			// awaits the promise. With `run`, the dialog does the deleting itself
+			// and stays open, with the error, when that fails.
 			datasetDeleteDialog: {
 				visible: false,
 				title: '',
 				message: '',
+				errorMessage: '',
+				isLoading: false,
+				run: null as null | (() => Promise<void>),
 				resolve: null as null | ((ok: boolean) => void),
 			},
-			// A dataset row's "Rename…": the block hands over the current name
-			// and what to do with the new one; the dialog stays open, with the
-			// error, when that fails.
+			// "Rename…" of a dataset row and "Rename dataset…": the block hands
+			// over the current name and what to do with the new one; the dialog
+			// stays open, with the error, when that fails. `title` and `label`
+			// are empty for a row; `emptyName` is what goes in place of an empty
+			// name, '' when a name is required.
 			datasetRenameDialog: {
 				visible: false,
+				title: '',
+				label: '',
+				emptyName: '',
 				name: '',
 				errorMessage: '',
 				isLoading: false,
@@ -370,7 +384,15 @@ export const App = {
 				multiple: false,
 				required: false,
 				print: true,
-				choices: [] as ChoiceDraft[],
+				choices: [] as (ChoiceDraft & { id: string })[],
+				// What a new row starts with: the id of a choice ('' for none;
+				// a multi-valued column marks the choices themselves), a
+				// checkbox's state, '' or TODAY for a date, or the text of the
+				// other types.
+				defaultChoice: '',
+				defaultChecked: false,
+				defaultDate: '',
+				defaultText: '',
 				keyTouched: false,
 				errorMessage: '',
 				isLoading: false,
@@ -822,27 +844,47 @@ export const App = {
 				if (state) vm.editorWide = state.wide === true;
 			} catch { /* ignore */ }
 		},
-		// ---- Dataset delete confirmation ----
-		confirmDatasetDelete(title: string, message: string): Promise<boolean> {
+		// ---- Deletion confirmation ----
+		confirmDatasetDelete(title: string, message: string, run?: () => Promise<void>): Promise<boolean> {
 			const vm = this;
 			const dialog = vm.datasetDeleteDialog;
 			if (dialog.resolve) dialog.resolve(false);
 			dialog.title = title;
 			dialog.message = message;
+			dialog.errorMessage = '';
+			dialog.isLoading = false;
+			dialog.run = run || null;
 			dialog.visible = true;
 			return new Promise((resolve) => { dialog.resolve = resolve; });
 		},
-		onDatasetDeleteDialogAction(ok: boolean) {
+		async onDatasetDeleteDialogAction(ok: boolean) {
 			const vm = this;
 			const dialog = vm.datasetDeleteDialog;
+			if (dialog.isLoading) return;
+			if (ok && dialog.run) {
+				dialog.isLoading = true;
+				dialog.errorMessage = '';
+				try {
+					await dialog.run();
+				} catch (e: any) {
+					dialog.errorMessage = e?.message || String(e);
+					return;
+				} finally {
+					dialog.isLoading = false;
+				}
+			}
 			if (dialog.resolve) dialog.resolve(ok);
 			dialog.visible = false;
+			dialog.run = null;
 			dialog.resolve = null;
 		},
-		// ---- Dataset row rename ----
-		promptDatasetRename(name: string, apply: (name: string) => Promise<void>) {
+		// ---- Dataset and row rename ----
+		promptDatasetRename(name: string, apply: (name: string) => Promise<void>, options?: RenameOptions) {
 			const vm = this;
 			const dialog = vm.datasetRenameDialog;
+			dialog.title = options?.title || '';
+			dialog.label = options?.label || '';
+			dialog.emptyName = options?.emptyName || '';
 			dialog.name = name;
 			dialog.errorMessage = '';
 			dialog.isLoading = false;
@@ -865,7 +907,7 @@ export const App = {
 			const vm = this;
 			const dialog = vm.datasetRenameDialog;
 			const name = dialog.name.trim();
-			if (!name || dialog.isLoading || !dialog.apply) return;
+			if ((!name && !dialog.emptyName) || dialog.isLoading || !dialog.apply) return;
 			dialog.isLoading = true;
 			dialog.errorMessage = '';
 			try {
@@ -894,7 +936,11 @@ export const App = {
 			dialog.multiple = draft.multiple;
 			dialog.required = draft.required;
 			dialog.print = draft.print;
-			dialog.choices = draft.choices.map((c) => ({ ...c }));
+			dialog.choices = draft.choices.map((c) => ({ ...c, id: 'c' + (++choiceSerial) }));
+			dialog.defaultChoice = dialog.choices.find((c: ChoiceDraft) => c.isDefault)?.id || '';
+			dialog.defaultChecked = draft.defaultText === 'true';
+			dialog.defaultDate = draft.type === 'DATE' ? draft.defaultText : '';
+			dialog.defaultText = draft.defaultText;
 			dialog.keyTouched = !!column;
 			dialog.errorMessage = '';
 			dialog.isLoading = false;
@@ -923,7 +969,12 @@ export const App = {
 					multiple: dialog.multiple,
 					required: dialog.required,
 					print: dialog.print,
-					choices: dialog.choices.map((c: ChoiceDraft) => ({ value: c.value, label: c.label, color: c.color })),
+					choices: dialog.choices.map((c: ChoiceDraft & { id: string }) => ({
+						value: c.value, label: c.label, color: c.color,
+						isDefault: dialog.multiple ? c.isDefault : c.id === dialog.defaultChoice,
+					})),
+					defaultText: dialog.type === 'BOOLEAN' ? (dialog.defaultChecked ? 'true' : '')
+						: dialog.type === 'DATE' ? dialog.defaultDate : dialog.defaultText,
 				});
 				dialog.visible = false;
 				dialog.apply = null;
@@ -1135,14 +1186,43 @@ export const App = {
 		},
 		addDatasetColumnChoice() {
 			const vm = this;
-			vm.datasetColumnDialog.choices.push({ value: '', label: '', color: '' });
+			vm.datasetColumnDialog.choices.push({ value: '', label: '', color: '', isDefault: false, id: 'c' + (++choiceSerial) });
 			vm.$nextTick(() => {
 				const inputs = document.querySelectorAll<HTMLInputElement>('.memo-dataset-choice-value');
 				inputs[inputs.length - 1]?.focus();
 			});
 		},
 		removeDatasetColumnChoice(index: number) {
-			this.datasetColumnDialog.choices.splice(index, 1);
+			const dialog = this.datasetColumnDialog;
+			const [removed] = dialog.choices.splice(index, 1);
+			if (removed && removed.id === dialog.defaultChoice) dialog.defaultChoice = '';
+		},
+		// Which editor the column dialog shows for the default value, '' for none.
+		datasetDefaultEditor(): '' | 'choice' | 'choices' | 'checkbox' | 'date' | 'number' | 'text' {
+			const dialog = this.datasetColumnDialog;
+			if (!hasDefaultField(dialog.type, dialog.multiple)) return '';
+			if (dialog.type === 'STRING') {
+				if (!dialog.choices.some((c: ChoiceDraft) => c.value.trim())) return 'text';
+				return dialog.multiple ? 'choices' : 'choice';
+			}
+			if (dialog.type === 'DATE') return 'date';
+			return dialog.type === 'BOOLEAN' ? 'checkbox' : 'number';
+		},
+		// The choices a default can be: the ones that have a value.
+		datasetDefaultChoices(): (ChoiceDraft & { id: string })[] {
+			return this.datasetColumnDialog.choices.filter((c: ChoiceDraft) => c.value.trim());
+		},
+		datasetDefaultChoiceItems(): { value: string; label: string }[] {
+			return [
+				{ value: '', label: this.t('app.memo.dataset.form.defaultNone', undefined, 'None') },
+				...this.datasetDefaultChoices().map((c: ChoiceDraft & { id: string }) => ({ value: c.id, label: c.label.trim() || c.value.trim() })),
+			];
+		},
+		datasetDefaultDateItems(): { value: string; label: string }[] {
+			return [
+				{ value: '', label: this.t('app.memo.dataset.form.defaultNone', undefined, 'None') },
+				{ value: TODAY, label: this.t('app.memo.dataset.form.defaultToday', undefined, "Today's date") },
+			];
 		},
 		datasetChoiceColor(key: string): string {
 			return key ? (SWATCH_COLOR_MAP[key] || '') : '';
@@ -1363,9 +1443,8 @@ export const App = {
 					userId: () => vm.instance?.currentUser?.id || '',
 					activatePane: (pane: DatasetPane) => vm.activateDatasetPane(pane),
 					deactivatePane: (pane: DatasetPane) => vm.deactivateDatasetPane(pane),
-					revealPane: () => vm.revealDatasetPane(),
-					confirmDelete: (title: string, message: string) => vm.confirmDatasetDelete(title, message),
-					promptRename: (name: string, apply: (name: string) => Promise<void>) => vm.promptDatasetRename(name, apply),
+					confirmDelete: (title: string, message: string, run?: () => Promise<void>) => vm.confirmDatasetDelete(title, message, run),
+					promptRename: (name: string, apply: (name: string) => Promise<void>, options?: RenameOptions) => vm.promptDatasetRename(name, apply, options),
 					editColumn: (column: { name: string } | null, draft: ColumnDraft, apply: (draft: ColumnDraft) => Promise<void>) => vm.promptDatasetColumn(column, draft, apply),
 					saveTemplate: (draft: TemplateDraft, apply: (draft: TemplateDraft) => Promise<void>) => vm.promptDatasetTemplate(draft, apply),
 				}),

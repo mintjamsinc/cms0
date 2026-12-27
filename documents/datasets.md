@@ -22,6 +22,7 @@ properties:
     label: Status
     type: STRING       # STRING | LONG | DOUBLE | DECIMAL | BOOLEAN | DATE
     required: true
+    default: available # what a new row starts with
     choices:
       - value: available
         label: Available
@@ -46,6 +47,7 @@ properties:
 | `properties[].multiple` | Multi-valued property. |
 | `properties[].required` | Reported to the Inspector as a required property; the Memo block does not let a cell of the column be emptied. |
 | `properties[].print` | `false` leaves the column out when the rows are printed (the Memo app hides it under `@media print`); absent means printed. |
+| `properties[].default` | What a row added from the Memo block starts with: a scalar, or a list for a multi-valued column. The server carries it as text (`defaultValues`) without checking it; the block leaves out a value the type cannot hold or that is not among the choices. A `DATE` column takes only `today`: the day the row is added, at 0:00 in the time zone of the user who adds it. |
 | `properties[].choices` | Allowed values, each `{ value, label, color }` or a bare scalar. `color` names a swatch of the shared palette (`webtop/src/webtop/lib/color-palette.ts`: `tomato`, `tangerine`, `banana`, `basil`, `sage`, `peacock`, `blueberry`, `lavender`, `grape`, `flamingo`, `graphite`); the server carries it, the client tints the value's chip with it, and an unknown name shows as no color. |
 
 Two more keys describe how the folder is used rather than what it holds:
@@ -115,6 +117,7 @@ query {
         multiple
         required
         print       # false only when the descriptor says so
+        defaultValues # `default` as a list of texts, empty for none
         choices { value label color }
       }
     }
@@ -214,11 +217,11 @@ While a block is edited, the Memo app hands its *pane* to the Inspector
 path, the row count (and how many rows were left out), and the column list.
 Columns are added, edited and deleted there; the table's column menu still
 offers "Edit column…" and "Delete column…". Adding or editing a column opens
-the app's own dialog, from the pane or the column menu alike. The other forms
-and confirmations (rename, delete column) open in the pane and, when the
-Inspector is closed, open it; a form left open when the editing ends is
-discarded. While the block is not edited, a question about a row (deleting
-it) shows over the rows instead. Switching to a board or a calendar picks the
+the app's own dialog, from the pane or the column menu alike. Deleting a
+column or a row asks in the app's dialog as well, which stays open with the
+error when the deletion fails. "Rename dataset…" of the block menu asks for the
+label in the dialog that renames a row; left empty, the dataset goes by its id.
+Switching to a board or a calendar picks the
 first usable column when none is set, and the header's picker changes it. The
 month a calendar shows is not stored: a reader lands on the current month.
 
@@ -298,7 +301,11 @@ first; a dropped folder works either way.
 `/jcr:root<path>/element(*, nt:file)` (direct children only, up to 500; the
 status line says how many were left out) and filtered of the descriptor.
 The name column is the file name without `.memo` and opens the row in a tab.
-"+ New row" creates an empty memo in the folder; the row's context menu
+"+ New row" creates an empty memo in the folder with the columns' default
+values; in a board lane or a calendar day the lane's value or the day goes
+before the column's default (the "No value" lane gives none). A row that comes
+about another way, such as a file moved into the folder, gets no defaults. The
+row's context menu
 renames it (in the app's dialog; the file is renamed, and its values go with
 it) or deletes it.
 
@@ -328,13 +335,12 @@ dialog offers two number types, "Integer" (`LONG`) and "Number (with decimals)"
 (`DECIMAL`, which keeps the digits as they were typed); `DOUBLE` is not
 offered, and a column a descriptor declares as `DOUBLE` works as before. The key and
 the type are fixed once a column exists (see "Why the id prefix"); label,
-required, print and the choices (value, label, color) can change. Deleting a
+required, print, the default value and the choices (value, label, color) can
+change; a changed default applies to rows added from then on. Deleting a
 column removes it from the descriptor only: the values already stored on the
 rows are kept, and a column added back with the same key and type shows them
 again. The block menu's "Remove block and delete dataset…" deletes the folder
-with every row in it, and then the block; since that destroys data beyond
-the memo, it asks in the app's own dialog (the same kind as the
-unsaved-changes one), not in the pane.
+with every row in it, and then the block; it asks in the same dialog.
 
 **Live updates.** The block watches the folder (`nodeChanged`, deep) and
 reloads after a change, so edits from another memo, the Inspector or the

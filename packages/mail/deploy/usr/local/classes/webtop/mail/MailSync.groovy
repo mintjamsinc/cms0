@@ -134,6 +134,60 @@ class MailSync {
 		accounts.requestRun(accountId);
 	}
 
+	/**
+	 * Tries the sign-in of an account whose last pass failed, for when the user
+	 * has just put something right: the error goes away at once when it works
+	 * instead of staying until the next pass, and says what is wrong now when it
+	 * does not. An error from after the sign-in stays, since only a pass can tell
+	 * whether it is over. Asks for a pass in any case but a refused sign-in.
+	 */
+	static void recheck(context, String accountId) {
+		MailAccounts accounts = MailAccounts.create(context);
+		Map account = accounts.get(accountId);
+		if (account == null) {
+			throw new IllegalArgumentException("No such mail account: ${accountId}".toString());
+		}
+		if (readState(context, accounts, accountId).status != 'error') {
+			return;
+		}
+
+		String error = null;
+		try {
+			openStore(accounts, account).close();
+		} catch (Throwable ex) {
+			error = describeError(ex);
+		}
+
+		// Read again: the sign-in took a while, and a pass may have run meanwhile.
+		Map state = readState(context, accounts, accountId);
+		if (state.status == 'error' && (error != null || state.errorStage != 'sync')) {
+			if (error == null) {
+				state.status = 'idle';
+				state.remove('lastError');
+				state.remove('errorStage');
+			} else {
+				state.lastError = error;
+				state.errorStage = 'signIn';
+			}
+			writeState(context, accounts, accountId, state);
+			context.session.commit();
+		}
+		if (error == null) {
+			accounts.requestRun(accountId);
+		}
+	}
+
+	/** Signs in to the incoming server of an account. The caller closes the store. */
+	private static MailStore openStore(MailAccounts accounts, Map account) {
+		return accounts.signIn(account, 'incoming') { Map creds ->
+			return MailStore.Builder.create(MailAccounts.incomingURI(account)).
+					setUsername(creds.username as String).
+					setPassword(creds.password as String).
+					setProperties(creds['properties'] as Map).
+					build();
+		};
+	}
+
 	// --- pass -------------------------------------------------------------------
 
 	/** Runs the pass. Returns true when work is left for another pass. */
@@ -156,14 +210,11 @@ class MailSync {
 		state.progress = null;
 		saveState();
 
+		// Where an error came from: recheck() settles only one of the sign-in.
+		String stage = 'signIn';
 		try {
-			def store = accounts.signIn(account, 'incoming') { Map creds ->
-				return MailStore.Builder.create(MailAccounts.incomingURI(account)).
-						setUsername(creds.username as String).
-						setPassword(creds.password as String).
-						setProperties(creds['properties'] as Map).
-						build();
-			};
+			def store = openStore(accounts, account);
+			stage = 'sync';
 			try {
 				List<Map> folders = selectFolders(store.listFolders());
 				Integer olderDays = state.fetchOlderDays as Integer;
@@ -182,6 +233,7 @@ class MailSync {
 			state.status = 'idle';
 			state.lastSuccess = System.currentTimeMillis();
 			state.remove('lastError');
+			state.remove('errorStage');
 		} catch (Throwable ex) {
 			String error = describeError(ex);
 			if (ex instanceof org.mintjams.script.ConsentRequiredException) {
@@ -200,6 +252,7 @@ class MailSync {
 			} catch (Throwable ignore) {}
 			state.status = 'error';
 			state.lastError = error;
+			state.errorStage = stage;
 			more = false;
 		} finally {
 			state.lastRun = System.currentTimeMillis();

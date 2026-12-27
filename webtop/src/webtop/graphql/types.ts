@@ -166,6 +166,8 @@ export interface DatasetProperty {
   required: boolean;
   /** Whether the column is included when the rows are printed; true unless the descriptor says `print: false`. */
   print: boolean;
+  /** What a row added by a client starts with, as text; several only for a multi-valued column, empty for nothing. */
+  defaultValues: string[];
   /** Allowed values; empty when any value of the type is allowed. */
   choices: DatasetChoice[];
 }

@@ -195,6 +195,7 @@ export const CONTENT_QUERIES = {
             multiple
             required
             print
+            defaultValues
             choices { value label color }
           }
         }

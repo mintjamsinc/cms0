@@ -59,6 +59,7 @@ import org.snakeyaml.engine.v2.api.LoadSettings;
  *     label: Status
  *     type: STRING       # STRING | LONG | DOUBLE | DECIMAL | BOOLEAN | DATE
  *     required: true
+ *     default: available # what a client gives a new row
  *     choices:
  *       - value: available
  *         label: Available
@@ -138,8 +139,8 @@ public final class Datasets {
 	 * {@code id}, {@code label}, {@code description}, {@code path} (the dataset
 	 * folder) and {@code properties}, a list of {@code key}, {@code name},
 	 * {@code label}, {@code description}, {@code type}, {@code multiple},
-	 * {@code required}, {@code print} and {@code choices} ({@code value},
-	 * {@code label}, {@code color}).
+	 * {@code required}, {@code print}, {@code defaultValues} and
+	 * {@code choices} ({@code value}, {@code label}, {@code color}).
 	 */
 	public static Map<String, Object> describe(Node node) throws RepositoryException {
 		Dataset dataset = resolve(node);
@@ -233,10 +234,24 @@ public final class Datasets {
 			}
 		}
 
+		// `default`: what a client gives the column of a row it adds, a scalar or,
+		// for a multi-valued column, a list. Carried as text, not checked against
+		// the type or the choices: the client that uses it does.
+		List<String> defaultValues = new ArrayList<>();
+		Object declaredDefault = map.get("default");
+		boolean multiple = isTrue(map.get("multiple"));
+		for (Object item : (declaredDefault instanceof List) ? (List<?>) declaredDefault
+				: Collections.singletonList(declaredDefault)) {
+			String value = (item instanceof Map || item instanceof List) ? null : asString(item);
+			if (value != null && (multiple || defaultValues.isEmpty())) {
+				defaultValues.add(value);
+			}
+		}
+
 		// A column prints unless the descriptor says otherwise.
 		Object print = map.get("print");
 		return new Property(datasetId, key, asString(map.get("label")), asString(map.get("description")), type,
-				isTrue(map.get("multiple")), isTrue(map.get("required")), (print == null) || isTrue(print), choices);
+				multiple, isTrue(map.get("required")), (print == null) || isTrue(print), defaultValues, choices);
 	}
 
 	/**
@@ -395,10 +410,11 @@ public final class Datasets {
 		private final boolean fMultiple;
 		private final boolean fRequired;
 		private final boolean fPrint;
+		private final List<String> fDefaultValues;
 		private final List<Choice> fChoices;
 
 		private Property(String datasetId, String key, String label, String description, String type,
-				boolean multiple, boolean required, boolean print, List<Choice> choices) {
+				boolean multiple, boolean required, boolean print, List<String> defaultValues, List<Choice> choices) {
 			fKey = key;
 			fName = datasetId + "_" + key;
 			fLabel = label;
@@ -407,6 +423,7 @@ public final class Datasets {
 			fMultiple = multiple;
 			fRequired = required;
 			fPrint = print;
+			fDefaultValues = Collections.unmodifiableList(new ArrayList<>(defaultValues));
 			fChoices = Collections.unmodifiableList(new ArrayList<>(choices));
 		}
 
@@ -446,6 +463,11 @@ public final class Datasets {
 			return fPrint;
 		}
 
+		/** What a client gives the column of a row it adds, as text; empty for nothing. */
+		public List<String> getDefaultValues() {
+			return fDefaultValues;
+		}
+
 		/** Allowed values, or empty when any value of the type is allowed. */
 		public List<Choice> getChoices() {
 			return fChoices;
@@ -461,6 +483,7 @@ public final class Datasets {
 			result.put("multiple", fMultiple);
 			result.put("required", fRequired);
 			result.put("print", fPrint);
+			result.put("defaultValues", fDefaultValues);
 			List<Map<String, Object>> choices = new ArrayList<>(fChoices.size());
 			for (Choice choice : fChoices) {
 				Map<String, Object> map = new LinkedHashMap<>();

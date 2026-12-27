@@ -1273,6 +1273,8 @@ type DatasetProperty {
   required: Boolean!
   """Whether the column is included when the rows are printed; true unless the descriptor says otherwise."""
   print: Boolean!
+  """What a client gives the column of a row it adds, as text: one value, or several for a multi-valued column; empty for nothing. Not checked against the type or the choices."""
+  defaultValues: [String!]!
   """Allowed values; empty when any value of the type is allowed."""
   choices: [DatasetChoice!]!
 }

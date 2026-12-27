@@ -374,31 +374,36 @@
 			</template>
 		</wt-dialog>
 
-		<!-- Dataset delete confirmation (a dataset block's "Remove block and
-		     delete dataset…") — no ✕ / Escape: the choice is explicit. -->
+		<!-- Deletion confirmation (a dataset, its rows and columns, the choices
+		     of a dropdown) — no ✕ / Escape: the choice is explicit. -->
 		<wt-dialog :open="datasetDeleteDialog.visible" :closable="false" :esc-close="false">
 			<template v-slot:title="d">
 				<i class="bi bi-trash me-2"></i>{{ datasetDeleteDialog.title }}
 			</template>
 			<template v-slot="d">
 				<p class="mt-0 mb-0">{{ datasetDeleteDialog.message }}</p>
+				<div v-if="datasetDeleteDialog.errorMessage" class="text-danger mt-2">
+					<i class="bi bi-exclamation-circle me-1"></i>{{ datasetDeleteDialog.errorMessage }}
+				</div>
 			</template>
 			<template v-slot:footer="d">
-				<button class="wt" @click="onDatasetDeleteDialogAction(false)">{{ t('common.cancel', undefined, 'Cancel') }}</button>
-				<button class="wt wt-danger" @click="onDatasetDeleteDialogAction(true)">
+				<button class="wt" @click="onDatasetDeleteDialogAction(false)" :disabled="datasetDeleteDialog.isLoading">{{ t('common.cancel', undefined, 'Cancel') }}</button>
+				<button class="wt wt-danger" @click="onDatasetDeleteDialogAction(true)" :disabled="datasetDeleteDialog.isLoading">
 					<i class="bi bi-trash me-1"></i>{{ t('app.memo.dataset.delete', undefined, 'Delete') }}
 				</button>
 			</template>
 		</wt-dialog>
 
-		<!-- Dataset row rename (a dataset block's row menu, "Rename…"). -->
+		<!-- Rename of a dataset row (its menu, "Rename…") or of the dataset (the
+		     block menu, "Rename dataset…"). -->
 		<wt-dialog :open="datasetRenameDialog.visible" size="sm" @close="closeDatasetRenameDialog">
 			<template v-slot:title="d">
-				<i class="bi bi-pencil me-2"></i>{{ t('app.memo.dataset.row.renameDialog.title', undefined, 'Rename') }}
+				<i class="bi bi-pencil me-2"></i>{{ datasetRenameDialog.title || t('app.memo.dataset.row.renameDialog.title', undefined, 'Rename') }}
 			</template>
 			<template v-slot="d">
-				<label class="dialog-label">{{ t('app.memo.dataset.nameColumn', undefined, 'Name') }}</label>
+				<label class="dialog-label">{{ datasetRenameDialog.label || t('app.memo.dataset.nameColumn', undefined, 'Name') }}</label>
 				<input type="text" class="wt w-100" ref="datasetRenameInput" v-model="datasetRenameDialog.name"
+					:placeholder="datasetRenameDialog.emptyName"
 					:disabled="datasetRenameDialog.isLoading"
 					@keydown="onDatasetRenameKeydown" />
 				<div v-if="datasetRenameDialog.errorMessage" class="text-danger mt-2">
@@ -407,7 +412,7 @@
 			</template>
 			<template v-slot:footer="d">
 				<button class="wt" @click="closeDatasetRenameDialog" :disabled="datasetRenameDialog.isLoading">{{ t('common.cancel', undefined, 'Cancel') }}</button>
-				<button class="wt wt-primary" @click="submitDatasetRename" :disabled="datasetRenameDialog.isLoading || !datasetRenameDialog.name.trim()">
+				<button class="wt wt-primary" @click="submitDatasetRename" :disabled="datasetRenameDialog.isLoading || (!datasetRenameDialog.name.trim() && !datasetRenameDialog.emptyName)">
 					<i class="bi bi-check-lg me-1"></i>{{ t('app.memo.dataset.row.renameDialog.submit', undefined, 'Rename') }}
 				</button>
 			</template>
@@ -487,6 +492,30 @@
 						</div>
 						<button type="button" class="wt wt-slim memo-dataset-choice-add" :disabled="datasetColumnDialog.isLoading"
 							@click="addDatasetColumnChoice"><i class="bi bi-plus-lg"></i> {{ t('app.memo.dataset.form.addChoice', undefined, 'Add choice') }}</button>
+					</div>
+					<!-- What a new row starts with; the editor follows the type. -->
+					<div v-if="datasetDefaultEditor()" class="wt-field memo-dataset-default">
+						<span class="wt-field-label">{{ t('app.memo.dataset.form.default', undefined, 'Default value') }}</span>
+						<wt-select v-if="datasetDefaultEditor() === 'choice'" v-model="datasetColumnDialog.defaultChoice"
+							:items="datasetDefaultChoiceItems()" :disabled="datasetColumnDialog.isLoading"></wt-select>
+						<div v-if="datasetDefaultEditor() === 'choices'" class="wt-field-options">
+							<wt-checkbox v-for="choice of datasetDefaultChoices()" :key="choice.id" v-model="choice.isDefault"
+								:disabled="datasetColumnDialog.isLoading" :label="choice.label.trim() || choice.value.trim()"></wt-checkbox>
+						</div>
+						<div v-if="datasetDefaultEditor() === 'checkbox'" class="wt-field-options">
+							<wt-checkbox v-model="datasetColumnDialog.defaultChecked" :disabled="datasetColumnDialog.isLoading"
+								:label="t('app.memo.dataset.form.defaultChecked', undefined, 'Checked')"></wt-checkbox>
+						</div>
+						<wt-select v-if="datasetDefaultEditor() === 'date'" v-model="datasetColumnDialog.defaultDate"
+							:items="datasetDefaultDateItems()" :disabled="datasetColumnDialog.isLoading"></wt-select>
+						<input v-if="datasetDefaultEditor() === 'number'" type="text" class="wt w-100" v-model="datasetColumnDialog.defaultText"
+							:inputmode="datasetColumnDialog.multiple ? 'text' : 'decimal'"
+							:placeholder="datasetColumnDialog.multiple ? t('app.memo.dataset.multiplePlaceholder', undefined, 'value, value, …') : ''"
+							:disabled="datasetColumnDialog.isLoading" />
+						<textarea v-if="datasetDefaultEditor() === 'text'" class="wt w-100" rows="2" v-model="datasetColumnDialog.defaultText"
+							:placeholder="datasetColumnDialog.multiple ? t('app.memo.dataset.multiplePlaceholder', undefined, 'value, value, …') : ''"
+							:disabled="datasetColumnDialog.isLoading"></textarea>
+						<span class="wt-field-hint">{{ t('app.memo.dataset.form.defaultHint', undefined, 'Entered when a row is added. Rows already there stay as they are.') }}</span>
 					</div>
 					<div v-if="datasetColumnDialog.errorMessage" class="text-danger">
 						<i class="bi bi-exclamation-circle me-1"></i>{{ datasetColumnDialog.errorMessage }}

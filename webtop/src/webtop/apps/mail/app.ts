@@ -55,7 +55,8 @@ import {
 	type Security,
 } from './api.js';
 import { currentToken, formatAddress, htmlToText, prefill, textToHtml } from './compose.js';
-import type { CloudEntry, LinkedAccount, LinkedAccounts } from '../../graphql/types.js';
+import { CONNECTIONS_CHANNEL } from '../../services/connections-service-graphql.js';
+import type { CloudEntry, ConnectionEvent, LinkedAccount, LinkedAccounts } from '../../graphql/types.js';
 
 type Box = 'inbox' | 'sent' | 'unread' | 'flagged' | 'trash' | 'drafts';
 
@@ -68,6 +69,9 @@ interface Selection {
 // Kept out of reactive data: ichigo.js wraps data in deep Proxies.
 let api: MailApi | null = null;
 let unwatch: (() => void) | null = null;
+let connectionsChannel: BroadcastChannel | null = null;
+/** Rechecks of accounts in error run one after the other (recheckAccounts). */
+let recheckChain: Promise<void> = Promise.resolve();
 let refreshTimer: ReturnType<typeof setTimeout> | null = null;
 let seenTimer: ReturnType<typeof setTimeout> | null = null;
 let statusTimer: ReturnType<typeof setTimeout> | null = null;
@@ -534,6 +538,8 @@ const App = {
 				vm.loadLabels();
 				vm.loadRecipients();
 				vm.startWatching();
+				// An account may have been linked again while the app was closed.
+				vm.recheckAccounts((a) => !!a.provider);
 				if (!vm.accounts.length) {
 					vm.openAccounts();
 				} else {
@@ -570,6 +576,16 @@ const App = {
 		// =====================================================================
 
 		startWatching() {
+			// A link or a grant made here, in Preferences or in another app is
+			// announced on this channel: the accounts that waited for it are tried.
+			try {
+				connectionsChannel = new BroadcastChannel(CONNECTIONS_CHANNEL);
+				connectionsChannel.onmessage = (message: MessageEvent) => {
+					const event = message.data as ConnectionEvent;
+					if (event?.type !== 'connection' || !event.ok) return;
+					this.recheckAccounts((a) => !!a.provider && (!event.provider || a.provider === event.provider));
+				};
+			} catch (_) { /* no BroadcastChannel */ }
 			const userId = this.instance?.currentUser?.id;
 			if (!userId) return;
 			// The shell's hub for this workspace, shared with the other apps: only
@@ -579,6 +595,10 @@ const App = {
 			unwatch = hub.watchNode(`/home/users/${userId}/mail`, () => this.scheduleRefresh(), true);
 		},
 		stopWatching() {
+			if (connectionsChannel) {
+				connectionsChannel.close();
+				connectionsChannel = null;
+			}
 			if (unwatch) {
 				unwatch();
 				unwatch = null;
@@ -610,6 +630,29 @@ const App = {
 				this.showStatus(this.t('app.mail.error.load', undefined, 'Mail could not be loaded.'));
 			}
 		},
+		/**
+		 * Tries the matching accounts that are in error again, so the mark beside
+		 * the name goes away as soon as the problem is solved, not with the next
+		 * synchronization. One at a time; an account no longer in error when its
+		 * turn comes is left alone.
+		 */
+		recheckAccounts(matches: (a: MailAccount) => boolean): Promise<void> {
+			recheckChain = recheckChain.then(async () => {
+				const ids = (this.accounts as MailAccount[])
+					.filter((a) => a.status.state === 'error' && matches(a))
+					.map((a) => a.id);
+				for (const id of ids) {
+					if (!api) return;
+					try {
+						const checked = await api.recheckAccount(id);
+						this.accounts = (this.accounts as MailAccount[]).map((a) => (a.id === id ? checked : a));
+					} catch (e) {
+						console.warn('[Mail] The account could not be checked again:', e);
+					}
+				}
+			});
+			return recheckChain;
+		},
 		select(accountId: string, box: Box) {
 			this.selection = { accountId, box };
 			this.checked = {};
@@ -621,7 +664,9 @@ const App = {
 		async syncNow() {
 			if (!api) return;
 			try {
-				await api.sync(this.selection.accountId || undefined);
+				const accountId = this.selection.accountId as string;
+				await api.sync(accountId || undefined);
+				this.recheckAccounts((a) => !accountId || a.id === accountId);
 				this.showStatus(this.t('app.mail.status.requested', undefined, 'Checking for new mail…'));
 			} catch (e) {
 				this.showError(e);
@@ -1423,6 +1468,10 @@ const App = {
 			try {
 				const result = await api.testAccount(this.formInput());
 				f.testResult = { ok: result.ok, messages: result.messages };
+				if (result.ok && f.id) {
+					const id = f.id;
+					this.recheckAccounts((a) => a.id === id);
+				}
 			} catch (e) {
 				f.testResult = { ok: false, messages: [errorText(e)] };
 			} finally {
@@ -1443,6 +1492,7 @@ const App = {
 				await this.loadAccounts();
 				const fresh = (this.accounts as MailAccount[]).find((a) => a.id === saved.id) || saved;
 				this.editAccount(fresh);
+				this.recheckAccounts((a) => a.id === saved.id);
 				this.toast = { text: this.t('app.mail.account.saved', undefined, 'Account saved. Mail is downloaded in the background.') };
 				this.loadList();
 			} catch (e) {

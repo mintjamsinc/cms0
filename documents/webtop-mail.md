@@ -270,6 +270,15 @@ next tick when more is left: a large download is spread over many short passes,
 each committed message by message, and resumes where it stopped after a restart.
 The status bar of the app shows the progress.
 
+An account whose last pass failed carries a warning mark beside its name. The app
+does not wait for the next pass to take it away: once the account is linked again
+(in the app, in Preferences or in another app of the same browser), its settings
+are saved, a connection test succeeds or the refresh button is pressed, it calls
+`recheckMailAccount`, which tries the sign-in at once and clears the error when it
+works. Accounts that sign in with a linked account are also tried when the app
+opens. An error from after the sign-in, such as a folder that could not be read,
+stays until a pass succeeds.
+
 To run a pass by hand, set `mail:requested` to `true` on the account's settings
 file under `/home/users/<user>/mail/accounts/`.
 

@@ -545,10 +545,20 @@
  * Accounts dialog
  * -------------------------------------------------------------------------- */
 
+/* The account list and the form scroll on their own: the dialog body hands its
+   height down to the two panes, which take whatever is left of it. The minimum
+   height is the frame's (see .dialog-frame below), never the panes': panes that
+   refuse to shrink would make the body scroll beside the form. */
+.ml-accounts-dialog .dialog-body {
+	display: flex;
+	flex-direction: column;
+}
+
 .ml-accounts {
+	flex: 1 1 auto;
 	display: flex;
 	gap: 1rem;
-	min-height: 24rem;
+	min-height: 0;
 }
 
 .ml-accounts-list {
@@ -559,11 +569,15 @@
 	flex-shrink: 0;
 	padding-right: 0.75rem;
 	border-right: 1px solid var(--dialog-border-color);
+	overflow-y: auto;
 }
 
+/* The padding keeps the focus rings of the fields inside the scrolling box. */
 .ml-accounts-form {
 	flex: 1;
 	min-width: 0;
+	padding: 0.25rem;
+	overflow-y: auto;
 }
 
 .ml-form-section {
@@ -612,8 +626,11 @@
 	background: none;
 }
 
+/* The minimum height keeps the dialog from collapsing around a short form, and
+   gives way to the shared maximum height (90%) in a low window. */
 .ml-accounts-dialog .dialog-frame {
 	max-width: 56rem;
+	min-height: min(33rem, 90%);
 }
 
 /* ----------------------------------------------------------------------------
@@ -835,6 +852,19 @@
 	border-bottom: 1px solid var(--island-border-color);
 }
 
+/* The body is written on opaque white in either theme, as a received HTML mail
+   is shown: the tokens used inside are pinned to their light values. */
+.ml-compose-text,
+.ml-compose-editor {
+	--text-color: rgb(26 27 31 / 1);
+	--text-soft-color: rgb(26 27 31 / 0.65);
+	--text-muted-color: rgb(26 27 31 / 0.5);
+	--input-border-color: rgb(0 91 193 / 0.3);
+	color-scheme: light;
+	background: #fff;
+	color: var(--text-color);
+}
+
 .ml-compose-text {
 	flex: 1;
 	min-height: 0;
@@ -843,8 +873,6 @@
 	padding: 0.75rem 1rem;
 	border: none;
 	resize: none;
-	background: none;
-	color: var(--text-color);
 	font: 14px/1.6 system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif;
 	outline: none;
 	box-sizing: border-box;
