@@ -596,7 +596,10 @@ public final class PlatformWiringContributor implements WiringContributor {
 			searchPath = "/jcr:root" + searchPath;
 		}
 		String xpathQuery = searchPath + "//element(*, nt:file)[jcr:contains(., '"
-				+ text.replace("\\", "\\\\").replace("'", "\\'") + "')]";
+				+ text.replace("\\", "\\\\").replace("'", "\\'") + "')]"
+				// Most relevant first; by path where the scores are equal, so that
+				// the pages of one search never overlap.
+				+ " order by @jcr:score descending, @jcr:path";
 
 		QueryManager queryManager = session.getWorkspace().getQueryManager();
 		RowIterator rows = queryManager.createQuery(xpathQuery, Query.XPATH).execute().getRows();

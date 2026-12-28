@@ -124,8 +124,8 @@ return the undivided decimal of a statistic.
 
 Both readers restrict the index query to the principals of the session that
 runs it (`QueryAuthorizables`, the same rule the JCR query layer applies to a
-query's nodes: nothing for a system, service or admin session, everyone for a
-guest, everyone plus the user, its groups and its roles otherwise). The counts
+query's nodes: nothing for a system, service or admin session, everyone plus
+the anonymous user for a guest, everyone plus the user, its groups and its roles otherwise). The counts
 therefore cover exactly the documents the caller could list, and a facet can
 never reveal a value from a file the caller cannot read. The script API's
 `getFacetResult()` and `getSuggestionResult()` used to skip this restriction;

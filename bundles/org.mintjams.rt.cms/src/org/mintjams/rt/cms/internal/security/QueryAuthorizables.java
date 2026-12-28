@@ -38,7 +38,8 @@ import org.mintjams.searchindex.SearchIndex;
  * may read.
  *
  * <p>None for a system, service or admin session, which read everything;
- * everyone for a guest; everyone plus the user, its groups and its roles otherwise.
+ * everyone plus the anonymous user for a guest; everyone plus the user, its
+ * groups and its roles otherwise.
  */
 public final class QueryAuthorizables {
 
@@ -57,8 +58,8 @@ public final class QueryAuthorizables {
 		if (!jcrSession.isGuest()) {
 			authorizables.addAll(jcrSession.getGroups());
 			authorizables.addAll(jcrSession.getRoles());
-			authorizables.add(jcrSession.getUserPrincipal());
 		}
+		authorizables.add(jcrSession.getUserPrincipal());
 		return authorizables.toArray(Principal[]::new);
 	}
 

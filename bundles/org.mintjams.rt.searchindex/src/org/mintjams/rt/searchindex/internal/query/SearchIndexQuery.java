@@ -22,11 +22,15 @@
 
 package org.mintjams.rt.searchindex.internal.query;
 
+import java.io.IOException;
 import java.security.Principal;
 import java.util.Arrays;
+import java.util.Set;
 
+import org.apache.lucene.index.IndexReader;
 import org.mintjams.jcr.security.GroupPrincipal;
 import org.mintjams.jcr.security.RolePrincipal;
+import org.mintjams.rt.searchindex.internal.ReadEntries;
 import org.mintjams.rt.searchindex.internal.SearchIndexImpl;
 import org.mintjams.searchindex.SearchIndex;
 import org.mintjams.searchindex.SearchIndex.Query;
@@ -89,9 +93,24 @@ public abstract class SearchIndexQuery implements SearchIndex.Query, Adaptable {
 				}
 				stmt.append("_authorized:").append(QueryStatements.escape(fAuthorizables[i]));
 			}
-			stmt.append(")");
+			// Who may read an item says nothing about how well it matches: without
+			// the zero boost, an item allowed to more of the caller's groups and
+			// roles would score higher.
+			stmt.append(")^0");
 		}
 		return stmt.toString();
+	}
+
+	/**
+	 * Leaves out of the query the documents that are denied to the authorizables
+	 * by name although one of them is allowed.
+	 */
+	protected org.apache.lucene.search.Query withoutDenied(org.apache.lucene.search.Query query, IndexReader reader)
+			throws IOException {
+		if (fAuthorizables == null) {
+			return query;
+		}
+		return ReadEntries.restrict(query, reader, Set.copyOf(Arrays.asList(fAuthorizables)));
 	}
 
 	protected int getOffset() {

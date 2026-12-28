@@ -63,7 +63,7 @@ public class RebuildSessionImpl implements SearchIndex.RebuildSession {
 		fStaging.getDocumentWriter().commit();
 		fStaging.getSuggestionWriter().commit();
 		// Release every file handle of the staged index before the directory
-		// moves (required once Windows support arrives; harmless on POSIX).
+		// moves: Windows refuses to rename a directory with an open file in it.
 		fStaging.close();
 		fClosed = true;
 		try {

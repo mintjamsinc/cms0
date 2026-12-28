@@ -77,6 +77,14 @@ The built-in properties need no cast either: `@jcr:created`,
 are, as do `@jcr:path`, `@jcr:name`, `@jcr:mimeType`, `@jcr:createdBy` and
 `@jcr:lastModifiedBy`.
 
+`order by @jcr:score descending` puts the most relevant items first: those in
+which the words of `jcr:contains(., '…')` occur more often, in a shorter text,
+or are rarer in the workspace. Who may read an item does not count. Add
+`@jcr:path` to give items of the same score a fixed order. It is written
+`@jcr:score`; `jcr:score()` is not a property and does not sort by relevance.
+Without an `order by`, items come in the order of their paths. The GraphQL
+field `search`, and the MCP tool on it, order by relevance and then by path.
+
 ## Full text
 
 `jcr:contains(., 'text')` matches the items whose full text has the text:

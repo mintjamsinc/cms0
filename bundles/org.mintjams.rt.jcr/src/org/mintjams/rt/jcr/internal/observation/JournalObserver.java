@@ -68,6 +68,7 @@ import org.mintjams.jcr.observation.Event;
 import org.mintjams.jcr.security.EveryonePrincipal;
 import org.mintjams.jcr.security.GroupPrincipal;
 import org.mintjams.jcr.security.RolePrincipal;
+import org.mintjams.jcr.security.UnknownPrincipal;
 import org.mintjams.jcr.util.JCRs;
 import org.mintjams.rt.jcr.internal.AccessControlStore;
 import org.mintjams.rt.jcr.internal.Activator;
@@ -845,7 +846,9 @@ public class JournalObserver implements Adaptable, Closeable {
 		}
 
 		WorkspaceQuery workspaceQuery = Adaptables.getAdapter(item, WorkspaceQuery.class);
-		List<String> authorized = getAuthorized(item);
+		Map<String, Boolean> entries = getReadEntries(item);
+		String[] authorized = entries.entrySet().stream().filter(Map.Entry::getValue).map(Map.Entry::getKey).toArray(String[]::new);
+		String[] readEntries = entries.entrySet().stream().map(e -> (e.getValue() ? "+" : "-") + e.getKey()).toArray(String[]::new);
 
 		SearchIndex.DocumentWriter documentWriter = writers.getDocumentWriter();
 		try {
@@ -959,9 +962,8 @@ public class JournalObserver implements Adaptable, Closeable {
 						}
 					}
 
-					for (String name : authorized) {
-						document.addAuthorized(name);
-					}
+					document.addAuthorized(authorized);
+					document.setReadEntries(readEntries);
 
 					return document;
 				} catch (Throwable ex) {
@@ -1115,9 +1117,8 @@ public class JournalObserver implements Adaptable, Closeable {
 
 							suggestion.setSuggestion(suggestionText);
 
-							for (String name : authorized) {
-								suggestion.addAuthorized(name);
-							}
+							suggestion.addAuthorized(authorized);
+							suggestion.setReadEntries(readEntries);
 
 							return suggestion;
 						} catch (Throwable ex) {
@@ -1254,8 +1255,15 @@ public class JournalObserver implements Adaptable, Closeable {
 		return l;
 	}
 
-	private List<String> getAuthorized(Node item) throws RepositoryException {
-		List<String> l = new ArrayList<>();
+	/**
+	 * The read entries that decide who may read the item, in the order they are
+	 * applied (root first), as the principal's name with its kind and whether the
+	 * entry allows. For a reader the last entry that names one of its principals
+	 * decides, so of several entries for one principal only the last is kept,
+	 * and an entry for everyone replaces all entries before it.
+	 */
+	private Map<String, Boolean> getReadEntries(Node item) throws RepositoryException {
+		Map<String, Boolean> entries = new LinkedHashMap<>();
 		Privilege read = Adaptables.getAdapter(item, JcrAccessControlManager.class).privilegeFromName(Privilege.JCR_READ);
 		AccessControlPolicy[] policies = item.getSession().getAccessControlManager().getEffectivePolicies(item.getPath());
 		Collections.reverse(Arrays.asList(policies));
@@ -1266,32 +1274,33 @@ public class JournalObserver implements Adaptable, Closeable {
 						continue;
 					}
 
-					String grantee = ace.getPrincipal().getName();
+					String[] kinds;
 					if (ace.getPrincipal() instanceof GroupPrincipal) {
-						grantee += "@group";
+						kinds = new String[] { "@group" };
 					} else if (ace.getPrincipal() instanceof RolePrincipal) {
-						grantee += "@role";
+						kinds = new String[] { "@role" };
+					} else if (ace.getPrincipal() instanceof UnknownPrincipal) {
+						// An index built at startup is written before the identity
+						// store can be asked, so the name may be of any kind. The
+						// access check goes by the name alone, too.
+						kinds = new String[] { "@user", "@group", "@role" };
 					} else {
-						grantee += "@user";
+						kinds = new String[] { "@user" };
 					}
 
-					if (((JcrAccessControlEntry) ace).isAllow()) {
-						if (!l.contains(grantee)) {
-							l.add(grantee);
-						}
-					} else {
-						// The grantee carries its kind ("everyone@group"); a deny
-						// for everyone revokes every grant made above it.
-						if (ace.getPrincipal().getName().equals(EveryonePrincipal.NAME)) {
-							l.clear();
-						} else {
-							l.remove(grantee);
-						}
+					if (ace.getPrincipal().getName().equals(EveryonePrincipal.NAME)) {
+						entries.clear();
+					}
+					for (String kind : kinds) {
+						String grantee = ace.getPrincipal().getName() + kind;
+						// Removed first: a map keeps the place of a name it already has.
+						entries.remove(grantee);
+						entries.put(grantee, ((JcrAccessControlEntry) ace).isAllow());
 					}
 				}
 			}
 		}
-		return l;
+		return entries;
 	}
 
 	private boolean isFolderType(String primaryType, Workspace workspace) throws IOException {

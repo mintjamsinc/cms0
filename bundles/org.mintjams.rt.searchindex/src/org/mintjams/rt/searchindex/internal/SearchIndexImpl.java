@@ -25,11 +25,11 @@ package org.mintjams.rt.searchindex.internal;
 import java.io.Closeable;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
-import java.util.Iterator;
 import java.util.List;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
@@ -46,15 +46,10 @@ import org.mintjams.tools.io.IOs;
 
 public class SearchIndexImpl implements SearchIndex, Adaptable {
 
-	/**
-	 * How long the previous core (readers and directories) of a swapped index
-	 * lingers before it is closed. Query results fetch rows lazily, so an
-	 * in-flight result may still read from the pre-swap readers; this is the
-	 * same contract (and the same duration) as DocumentReader's refresh
-	 * linger. The superseded writers are closed at swap time — nothing may
-	 * write to the old index once the swap begins.
-	 */
-	private static final long RETIRED_CORE_LINGER_MILLIS = 10L * 60 * 1000;
+	// A move of an index directory is tried this often: on Windows a virus
+	// scanner or an indexing service can hold one of its files for a moment.
+	private static final int MOVE_ATTEMPTS = 10;
+	private static final long MOVE_RETRY_MILLIS = 200;
 
 	private final SearchIndexConfigurationImpl fConfig;
 
@@ -76,7 +71,6 @@ public class SearchIndexImpl implements SearchIndex, Adaptable {
 	// and blocks new ones for its (short) duration.
 	private final ReentrantReadWriteLock fSwapLock = new ReentrantReadWriteLock();
 	private final Object fMultiValuedLock = new Object();
-	private final List<RetiredCore> fRetiredCores = new ArrayList<>();
 	private volatile RebuildSessionImpl fRebuildSession;
 	private FieldTypeProvider fFieldTypeProvider;
 	private boolean fHasMultiValuedDimensionsChanges;
@@ -198,7 +192,6 @@ public class SearchIndexImpl implements SearchIndex, Adaptable {
 			if (fCloseRequested) {
 				throw new IOException("SearchIndex has been closed.");
 			}
-			sweepRetiredCores(false);
 			return fDocumentWriter;
 		} finally {
 			lock.unlock();
@@ -213,7 +206,6 @@ public class SearchIndexImpl implements SearchIndex, Adaptable {
 			if (fCloseRequested) {
 				throw new IOException("SearchIndex has been closed.");
 			}
-			sweepRetiredCores(false);
 			return fSuggestionWriter;
 		} finally {
 			lock.unlock();
@@ -260,9 +252,10 @@ public class SearchIndexImpl implements SearchIndex, Adaptable {
 	/**
 	 * Makes the staged index live. Called by the rebuild session's commit after
 	 * the staging writers are committed and every staging file handle is
-	 * released. Queries and incremental writes block for the duration; the
-	 * superseded readers linger for in-flight query results (see
-	 * {@link #RETIRED_CORE_LINGER_MILLIS}).
+	 * released. Queries and incremental writes block for the duration. A query
+	 * reads its rows within its execution, so once this holds the write lock
+	 * nothing uses the old index, and it is closed before its directories are
+	 * moved: Windows refuses to rename a directory while a file in it is open.
 	 */
 	void swapFromRebuild(SearchIndexConfigurationImpl builtWith) throws IOException {
 		fSwapLock.writeLock().lock();
@@ -272,33 +265,17 @@ public class SearchIndexImpl implements SearchIndex, Adaptable {
 			}
 			Activator.getLogger(getClass()).info("Swapping in the rebuilt search index: " + fConfig.getDataPath());
 
-			// From here the swap only rolls forward: the staged index is
-			// complete, so an interruption is finished at the next open, never
-			// undone.
+			// The staged index is complete: from here an interruption (the node
+			// stopping) is finished at the next open, never undone.
 			Files.writeString(fConfig.getSwapStatePath(), "swap", StandardCharsets.UTF_8);
 
-			// Nothing may write to the old index anymore; its readers are
-			// parked because in-flight query results may still fetch rows from
-			// them.
+			closeCoreQuietly();
 			try {
-				fDocumentWriter.close();
-			} catch (Throwable ignore) {}
-			try {
-				fSuggestionWriter.close();
-			} catch (Throwable ignore) {}
-			synchronized (fRetiredCores) {
-				fRetiredCores.add(new RetiredCore(fDocumentReader, fSuggestionReader,
-						fDocumentIndexDirectory, fDocumentTaxonomyDirectory, fSuggestionIndexDirectory));
+				completeSwapMoves();
+			} catch (Throwable ex) {
+				reopenAfterFailedSwap(builtWith, ex);
+				throw ex;
 			}
-			fDocumentWriter = null;
-			fSuggestionWriter = null;
-			fDocumentReader = null;
-			fSuggestionReader = null;
-			fDocumentIndexDirectory = null;
-			fDocumentTaxonomyDirectory = null;
-			fSuggestionIndexDirectory = null;
-
-			completeSwapMoves();
 			// The swapped-in index was made with the settings the staging index
 			// read when the rebuild began (a changed search.yml among them), so
 			// it is searched and written with those, not with the ones this
@@ -331,19 +308,65 @@ public class SearchIndexImpl implements SearchIndex, Adaptable {
 		swapDirectory(fConfig.getSuggestionPath(), fConfig.getSuggestionBackupPath(), fConfig.getRebuildPath().resolve("suggestions"));
 	}
 
+	/**
+	 * Opens the index again after its directories could not be moved, so that
+	 * searches and updates go on; the rebuild has failed and can be run again.
+	 * Each of the two directories is either still the old one or already the
+	 * staged one. Both hold the current content, so either serves.
+	 */
+	private void reopenAfterFailedSwap(SearchIndexConfigurationImpl builtWith, Throwable cause) {
+		try {
+			boolean documentsSwapped = !Files.exists(fConfig.getRebuildPath().resolve("documents"));
+			restoreBackup(fConfig.getDocumentPath(), fConfig.getDocumentBackupPath());
+			restoreBackup(fConfig.getSuggestionPath(), fConfig.getSuggestionBackupPath());
+			// Updates go to the live index from now on, so the staged one must
+			// not be rolled forward at the next open.
+			Files.deleteIfExists(fConfig.getSwapStatePath());
+			if (documentsSwapped) {
+				fConfig.adoptSettings(builtWith);
+			}
+			openCore();
+		} catch (Throwable ex) {
+			cause.addSuppressed(ex);
+		}
+	}
+
+	/** Never leaves the index missing while a parked copy exists. */
+	private void restoreBackup(Path live, Path backup) throws IOException {
+		if (!Files.exists(live) && Files.exists(backup)) {
+			move(backup, live);
+		}
+	}
+
+	private static void move(Path source, Path target) throws IOException {
+		for (int attempt = 1;; attempt++) {
+			try {
+				Files.move(source, target, StandardCopyOption.ATOMIC_MOVE);
+				return;
+			} catch (AccessDeniedException ex) {
+				if (attempt >= MOVE_ATTEMPTS) {
+					throw ex;
+				}
+				try {
+					Thread.sleep(MOVE_RETRY_MILLIS);
+				} catch (InterruptedException interrupted) {
+					Thread.currentThread().interrupt();
+					throw ex;
+				}
+			}
+		}
+	}
+
 	private void swapDirectory(Path live, Path backup, Path staged) throws IOException {
 		if (!Files.exists(staged)) {
-			if (!Files.exists(live) && Files.exists(backup)) {
-				// Defensive: never leave the index missing while a parked copy exists.
-				Files.move(backup, live, StandardCopyOption.ATOMIC_MOVE);
-			}
+			restoreBackup(live, backup);
 			return;
 		}
 		if (Files.exists(live)) {
 			IOs.deleteIfExists(backup);
-			Files.move(live, backup, StandardCopyOption.ATOMIC_MOVE);
+			move(live, backup);
 		}
-		Files.move(staged, live, StandardCopyOption.ATOMIC_MOVE);
+		move(staged, live);
 	}
 
 	/**
@@ -352,23 +375,6 @@ public class SearchIndexImpl implements SearchIndex, Adaptable {
 	 */
 	public Lock getQueryLock() {
 		return fSwapLock.readLock();
-	}
-
-	private void sweepRetiredCores(boolean force) {
-		synchronized (fRetiredCores) {
-			if (fRetiredCores.isEmpty()) {
-				return;
-			}
-			long cutoff = System.currentTimeMillis() - RETIRED_CORE_LINGER_MILLIS;
-			for (Iterator<RetiredCore> i = fRetiredCores.iterator(); i.hasNext();) {
-				RetiredCore core = i.next();
-				if (!force && core.retiredAt > cutoff) {
-					continue;
-				}
-				core.close();
-				i.remove();
-			}
-		}
 	}
 
 	SearchIndexConfigurationImpl getConfiguration() {
@@ -481,7 +487,6 @@ public class SearchIndexImpl implements SearchIndex, Adaptable {
 		}
 
 		closeCoreQuietly();
-		sweepRetiredCores(true);
 	}
 
 	@SuppressWarnings("unchecked")
@@ -496,27 +501,6 @@ public class SearchIndexImpl implements SearchIndex, Adaptable {
 		}
 
 		return null;
-	}
-
-	private static class RetiredCore {
-		private final Closeable[] fCloseables;
-		private final long retiredAt;
-
-		RetiredCore(Closeable... closeables) {
-			fCloseables = closeables;
-			retiredAt = System.currentTimeMillis();
-		}
-
-		void close() {
-			for (Closeable closeable : fCloseables) {
-				if (closeable == null) {
-					continue;
-				}
-				try {
-					closeable.close();
-				} catch (Throwable ignore) {}
-			}
-		}
 	}
 
 }

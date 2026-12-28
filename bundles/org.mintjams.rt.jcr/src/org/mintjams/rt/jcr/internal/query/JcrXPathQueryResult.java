@@ -126,8 +126,9 @@ public class JcrXPathQueryResult implements QueryResult, Adaptable {
 				if (!session.isGuest()) {
 					fAuthorizables.addAll(session.getGroups());
 					fAuthorizables.addAll(session.getRoles());
-					fAuthorizables.add(session.getUserPrincipal());
 				}
+				// A guest too: entries can name the anonymous user.
+				fAuthorizables.add(session.getUserPrincipal());
 			}
 			int cacheSize = adaptTo(JcrRepository.class).getConfiguration().getNodeCacheSize();
 			// At least one: the fetch size now bounds what is asked of the index, so

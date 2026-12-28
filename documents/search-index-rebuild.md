@@ -24,6 +24,12 @@ own index, and the indexes of the other workspaces are left alone.
   *Cluster journal* in `documents/clustering.md`) because the search
   index itself cannot be written: the cause names the index files, not an
   item.
+- After upgrading from 1.6.0 or earlier, when a file or folder is denied to
+  single users, groups or roles, or to `anonymous`, while everyone else may
+  read it. Until the rebuild, result counts, facets and suggestions include
+  such files for those they are denied to (see *Where else the decision is
+  applied* in `documents/access-control.md`). Changing the access control of
+  a folder also brings the entries of the files below it up to date.
 - When directed by upgrade notes.
 
 There is no need to rebuild after normal operation: every content
@@ -102,14 +108,17 @@ The rebuild is **staged**: the replacement index is built next to the
 live one (`<index>/rebuild/`), and the live index keeps serving queries
 and incremental updates until the staged index is complete and caught
 up. The swap is a short exclusive window (queries block for its
-duration, typically well under a second); in-flight query results keep
-reading from the superseded index for a grace period.
+duration, typically well under a second). It waits for the queries that
+are running, which read their results in full, and then closes the
+superseded index and moves the directories.
 
 Consequences:
 
 - **Abort or crash never damages the index.** Until the swap, the live
   index is untouched; an interrupted swap itself is rolled forward the
-  next time the index opens (`swap.state` marker).
+  next time the index opens (`swap.state` marker). When the directories
+  cannot be moved (another program holds a file of the index on Windows),
+  the job fails, searches go on, and the rebuild can be run again.
 - **A node restart resumes automatically.** Rebuild jobs that died with
   the node are re-queued at startup and run again from scratch (a
   rebuild is idempotent). The progress form reflects the restarted run.

@@ -23,9 +23,7 @@
 package org.mintjams.rt.searchindex.internal.query;
 
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -36,48 +34,36 @@ import java.util.NoSuchElementException;
 
 import org.apache.lucene.document.Document;
 import org.apache.lucene.index.IndexableField;
+import org.apache.lucene.index.StoredFields;
 import org.apache.lucene.search.IndexSearcher;
 import org.apache.lucene.search.ScoreDoc;
 import org.apache.lucene.search.TopDocs;
-import org.mintjams.rt.searchindex.internal.SearchIndexImpl;
 import org.mintjams.searchindex.SearchIndex;
 import org.mintjams.tools.adapter.Adaptable;
 import org.mintjams.tools.adapter.Adaptables;
-import org.mintjams.tools.lang.Cause;
 
 public class SearchIndexQueryResult implements SearchIndex.QueryResult, Adaptable {
 
 	private final SearchIndexQuery fQuery;
 	private int fRow;
 	private TopDocs fTopDocs;
+	private Row[] fRows = new Row[0];
 	private final Map<String, org.apache.lucene.facet.FacetResult> fFacetResults = new HashMap<>();
 	private final List<String> fSuggestions = new ArrayList<>();
 
 	private final Iterator<Row> fIterator = new Iterator<Row>() {
 		@Override
 		public Row next() {
-			if (fTopDocs == null) {
+			if (!hasNext()) {
 				throw new NoSuchElementException("No more query results available.");
 			}
 
-			try {
-				ScoreDoc socreDoc = fTopDocs.scoreDocs[fRow - 1];
-				Document doc = getIndexSearcher().storedFields().document(socreDoc.doc);
-				RowImpl row = new RowImpl(doc.get("_identifier"), socreDoc.score, doc.getFields());
-				fRow++;
-				return row;
-			} catch (IOException ex) {
-				throw Cause.create(ex).wrap(IllegalStateException.class);
-			}
+			return fRows[fRow++ - 1];
 		}
 
 		@Override
 		public boolean hasNext() {
-			if (fTopDocs == null) {
-				return false;
-			}
-
-			return (fRow <= fTopDocs.scoreDocs.length);
+			return (fRow <= fRows.length);
 		}
 	};
 
@@ -113,8 +99,22 @@ public class SearchIndexQueryResult implements SearchIndex.QueryResult, Adaptabl
 		return new SearchIndexQueryResult(query);
 	}
 
-	public SearchIndexQueryResult with(TopDocs topDocs) {
+	/**
+	 * Takes the hits and reads their rows with the searcher that found them. The
+	 * rows are read here, within the execution of the query, because the numbers
+	 * of the hits mean nothing to another reader, and a rebuilt index that is
+	 * swapped in closes the readers of the one before it.
+	 */
+	public SearchIndexQueryResult with(TopDocs topDocs, IndexSearcher searcher) throws IOException {
+		StoredFields storedFields = searcher.storedFields();
+		Row[] rows = new Row[topDocs.scoreDocs.length];
+		for (int i = 0; i < rows.length; i++) {
+			ScoreDoc scoreDoc = topDocs.scoreDocs[i];
+			Document doc = storedFields.document(scoreDoc.doc);
+			rows[i] = new RowImpl(doc.get("_identifier"), scoreDoc.score, doc.getFields());
+		}
 		fTopDocs = topDocs;
+		fRows = rows;
 		return this;
 	}
 
@@ -139,31 +139,12 @@ public class SearchIndexQueryResult implements SearchIndex.QueryResult, Adaptabl
 
 	@Override
 	public Row[] toArray() throws IOException {
-		if (fTopDocs == null) {
-			return new Row[0];
-		}
-
-		try {
-			return Arrays.stream(fTopDocs.scoreDocs).map(scoreDoc -> {
-				try {
-					Document doc = getIndexSearcher().storedFields().document(scoreDoc.doc);
-					return new RowImpl(doc.get("_identifier"), scoreDoc.score, doc.getFields());
-				} catch (IOException ex) {
-					throw new UncheckedIOException(ex);
-				}
-			}).toArray(Row[]::new);
-		} catch (UncheckedIOException ex) {
-			throw ex.getCause();
-		}
+		return fRows.clone();
 	}
 
 	@Override
 	public int getSize() {
-		if (fTopDocs == null) {
-			return 0;
-		}
-
-		return fTopDocs.scoreDocs.length;
+		return fRows.length;
 	}
 
 	@Override
@@ -183,14 +164,6 @@ public class SearchIndexQueryResult implements SearchIndex.QueryResult, Adaptabl
 	@Override
 	public SuggestionResult getSuggestionResult() {
 		return fSuggestionResult;
-	}
-
-	private IndexSearcher fIndexSearcher;
-	private IndexSearcher getIndexSearcher() throws IOException {
-		if (fIndexSearcher == null) {
-			fIndexSearcher = adaptTo(SearchIndexImpl.class).getDocumentReader().getIndexSearcher();
-		}
-		return fIndexSearcher;
 	}
 
 	@Override

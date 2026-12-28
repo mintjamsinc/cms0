@@ -181,6 +181,12 @@ configuration grant read without entries.
   session's user, groups and roles (with their ancestors) plus `everyone`, so
   results, facet counts and suggestions only cover what the session may read.
   A document readable by `sales` is found by a member of `sales/teamA`.
+  Where a deny follows an allow (everyone may read it, one user or group is
+  denied), the document also records the entries in the order they are
+  applied, and the query leaves it out for those it denies. An index written
+  by 1.6.0 or earlier has no such record: until it is rebuilt, the denied
+  document is still left out of the listed results, but is counted in
+  `totalCount`, the facets and the suggestions.
 - **Event delivery.** Subscriptions decide readability without a session
   through `Repository.hasPrivileges(workspace, user, groups, roles, path,
   privileges...)`, which adds the ancestors of the groups and roles it is

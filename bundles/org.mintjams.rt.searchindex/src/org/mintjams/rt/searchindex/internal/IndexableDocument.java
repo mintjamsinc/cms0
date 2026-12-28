@@ -83,6 +83,7 @@ public class IndexableDocument implements SearchIndex.Document {
 	private final Map<String, List<Object>> fProperties = new HashMap<>();
 	private boolean fStored;
 	private final List<String> fAuthorized = new ArrayList<>();
+	private String fReadEntries;
 	private final List<String> fMultiValuedDimensions = new ArrayList<>();
 
 	private IndexableDocument() {}
@@ -237,6 +238,12 @@ public class IndexableDocument implements SearchIndex.Document {
 		return this;
 	}
 
+	@Override
+	public SearchIndex.Document setReadEntries(String... entries) {
+		fReadEntries = ReadEntries.toTerm(entries);
+		return this;
+	}
+
 	/**
 	 * Builds the Lucene document.
 	 *
@@ -361,6 +368,9 @@ public class IndexableDocument implements SearchIndex.Document {
 
 		for (String e : fAuthorized) {
 			doc.add(new StringField("_authorized", e, Field.Store.NO));
+		}
+		if (fReadEntries != null) {
+			doc.add(new StringField(ReadEntries.FIELD, fReadEntries, Field.Store.NO));
 		}
 
 		return doc;

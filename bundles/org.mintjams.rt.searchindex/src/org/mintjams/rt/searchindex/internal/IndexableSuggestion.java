@@ -78,6 +78,7 @@ public class IndexableSuggestion implements SearchIndex.Suggestion {
 	private final Map<String, List<Object>> fProperties = new HashMap<>();
 	private String fSuggestion;
 	private final List<String> fAuthorized = new ArrayList<>();
+	private String fReadEntries;
 
 	private IndexableSuggestion() {}
 
@@ -234,6 +235,12 @@ public class IndexableSuggestion implements SearchIndex.Suggestion {
 		return this;
 	}
 
+	@Override
+	public SearchIndex.Suggestion setReadEntries(String... entries) {
+		fReadEntries = ReadEntries.toTerm(entries);
+		return this;
+	}
+
 	/**
 	 * Builds the Lucene document, or returns {@code null} when the suggestion
 	 * is too long to be one term.
@@ -344,6 +351,9 @@ public class IndexableSuggestion implements SearchIndex.Suggestion {
 
 		for (String e : fAuthorized) {
 			doc.add(new StringField("_authorized", e, Field.Store.NO));
+		}
+		if (fReadEntries != null) {
+			doc.add(new StringField(ReadEntries.FIELD, fReadEntries, Field.Store.NO));
 		}
 
 		return doc;

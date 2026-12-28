@@ -124,6 +124,15 @@ public interface SearchIndex extends Closeable {
 		Document addAuthorized(String... name);
 
 		Document removeAuthorized(String name);
+
+		/**
+		 * Sets the read entries in the order they are applied, each a principal
+		 * name with {@code +} (allow) or {@code -} (deny) before it; for a reader
+		 * the last entry that names one of its principals decides. Needed where a
+		 * deny follows an allow: {@link #addAuthorized} alone cannot tell that a
+		 * reader allowed as everyone is denied by name.
+		 */
+		Document setReadEntries(String... entries);
 	}
 
 	interface Suggestion {
@@ -168,6 +177,15 @@ public interface SearchIndex extends Closeable {
 		Suggestion addAuthorized(String... name);
 
 		Suggestion removeAuthorized(String name);
+
+		/**
+		 * Sets the read entries in the order they are applied, each a principal
+		 * name with {@code +} (allow) or {@code -} (deny) before it; for a reader
+		 * the last entry that names one of its principals decides. Needed where a
+		 * deny follows an allow: {@link #addAuthorized} alone cannot tell that a
+		 * reader allowed as everyone is denied by name.
+		 */
+		Suggestion setReadEntries(String... entries);
 	}
 
 	interface DocumentWriter {

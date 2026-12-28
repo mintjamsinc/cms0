@@ -95,7 +95,7 @@ type Query {
   """Execute a JCR query in the given language (Relay connection of result nodes)."""
   query(statement: String!, language: String = "JCR-SQL2", first: Int = 20, after: String): NodeConnection!
 
-  """Full-text search over nt:file nodes (Relay connection; node.score carries relevance)."""
+  """Full-text search over nt:file nodes (Relay connection), most relevant first; node.score carries relevance."""
   search(text: String!, path: String = "/", first: Int = 20, after: String): NodeConnection!
 
   """Access control list (entries) for the node at the given path."""

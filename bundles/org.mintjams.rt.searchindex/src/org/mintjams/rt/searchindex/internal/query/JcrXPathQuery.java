@@ -60,6 +60,7 @@ import org.apache.lucene.search.ScoreDoc;
 import org.apache.lucene.search.Sort;
 import org.apache.lucene.search.SortField;
 import org.apache.lucene.search.SortedNumericSortField;
+import org.apache.lucene.search.TopDocs;
 import org.apache.lucene.search.TopFieldCollector;
 import org.apache.lucene.search.TopFieldCollectorManager;
 import org.mintjams.rt.searchindex.internal.Activator;
@@ -282,7 +283,7 @@ public class JcrXPathQuery extends SearchIndexQuery {
 			IndexSearcher documentSearcher = fSearchIndex.getDocumentReader().getIndexSearcher();
 			getCompiled(); // compile
 
-			Query luceneQuery = getDocumentQuery();
+			Query luceneQuery = withoutDenied(getDocumentQuery(), documentSearcher.getIndexReader());
 
 			if (getLimit() > 0) {
 				Sort luceneSort = getSort();
@@ -313,7 +314,9 @@ public class JcrXPathQuery extends SearchIndexQuery {
 				}
 				TopFieldCollector collector = new TopFieldCollectorManager(luceneSort, numHits, after, 2000).newCollector();
 				documentSearcher.search(luceneQuery, collector);
-				result.with(collector.topDocs());
+				TopDocs topDocs = collector.topDocs();
+				fillScores(luceneSort, topDocs);
+				result.with(topDocs, documentSearcher);
 			}
 
 			List<FacetAccumulateClause.Facet> facetList = listFacets();
@@ -394,7 +397,7 @@ public class JcrXPathQuery extends SearchIndexQuery {
 					Sort luceneSort = autoComplete.getSort();
 					TopFieldCollector collector = new TopFieldCollectorManager(luceneSort, numHits, null, numHits).newCollector();
 
-					suggestionSearcher.search(autoComplete.getQuery(), collector);
+					suggestionSearcher.search(withoutDenied(autoComplete.getQuery(), suggestionSearcher.getIndexReader()), collector);
 					ScoreDoc[] scoreDocs = collector.topDocs().scoreDocs;
 					if (scoreDocs.length == 0) {
 						break;
@@ -433,13 +436,32 @@ public class JcrXPathQuery extends SearchIndexQuery {
 		try {
 			IndexSearcher documentSearcher = fSearchIndex.getDocumentReader().getIndexSearcher();
 			getCompiled(); // compile
-			long count = documentSearcher.count(getDocumentQuery());
+			long count = documentSearcher.count(withoutDenied(getDocumentQuery(), documentSearcher.getIndexReader()));
 			Activator.getLogger(getClass()).debug("Count jcr:xpath query (" + (System.currentTimeMillis() - startTime) + "ms): " + fStatement);
 			return count;
 		} catch (IndexNotFoundException ignore) {
 			return 0;
 		} finally {
 			lock.unlock();
+		}
+	}
+
+	/**
+	 * Gives each hit the score it was sorted by. A sorted search leaves
+	 * {@link ScoreDoc#score} NaN and keeps the score only among the sort
+	 * values. A query that is not ordered by jcr:score computes no scores, and
+	 * its hits stay without one.
+	 */
+	private static void fillScores(Sort sort, TopDocs topDocs) {
+		SortField[] sortFields = sort.getSort();
+		for (int i = 0; i < sortFields.length; i++) {
+			if (sortFields[i].getType() != SortField.Type.SCORE) {
+				continue;
+			}
+			for (ScoreDoc scoreDoc : topDocs.scoreDocs) {
+				scoreDoc.score = ((Number) ((FieldDoc) scoreDoc).fields[i]).floatValue();
+			}
+			return;
 		}
 	}
 
