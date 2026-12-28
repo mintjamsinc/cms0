@@ -808,6 +808,33 @@ image carries them:
    be offered to platforms below their `requires.platform`, which cannot
    install them.
 
+**Releasing one package by itself.** A change that needs nothing new from the
+platform, a correction of an app's page say, can go out between two platform
+releases, for the packages a catalog offers (not those with
+`"catalog": false`). Raise the package's version, leave `requires.platform`
+as it is, and on the released sources with that change alone:
+
+1. Build the app and its package, and record the version:
+
+   ```console
+   $ cd webtop && node scripts/build.mjs --prod memo && cd ..
+   $ node scripts/build-bundled-packages.mjs --release --out build/packages/memo-1.4.1 memo
+   ```
+
+   Run `npm ci` in `webtop/` first when `package-lock.json` has changed. The
+   folder of its own keeps the ZIPs of the last platform release in
+   `build/packages/`.
+2. Commit `packages/released.json`, and tag the commit with the name of the
+   app and the version (`memo-v1.4.1`; `v<version>` is the platform's).
+3. Publish the ZIP for the catalog.
+
+No image is built. The next platform release bundles the same version with
+the same contents, which the check against the record makes sure of; when
+shared code of the Webtop that is built into the app has changed in the
+meantime, the build stops and the version has to be raised. An installation
+updated from the catalog is left alone by the start of the new image, and any
+other is upgraded by it.
+
 Record only what is released: a version recorded and then changed before
 its release has to be raised, although it never went out.
 

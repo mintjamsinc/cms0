@@ -1633,7 +1633,9 @@ class DatasetNodeView implements NodeView, EditingBlock {
 		td.tabIndex = 0;
 		td.addEventListener('click', () => this.startCellEdit(row, column, td));
 		td.addEventListener('keydown', (e) => {
-			if (e.key === 'Enter' && !this.editingCell) { e.preventDefault(); this.startCellEdit(row, column, td); }
+			// Only on the cell itself: the Enter that commits its editor comes
+			// through here too, and would open it again.
+			if (e.key === 'Enter' && e.target === td && !this.editingCell) { e.preventDefault(); this.startCellEdit(row, column, td); }
 		});
 		return td;
 	}
@@ -2222,6 +2224,9 @@ class DatasetNodeView implements NodeView, EditingBlock {
 			if (!this.editingCell) return;
 			this.editingCell = null;
 			td.classList.remove('is-editing');
+			// A date left filled in by half reads as '', which is not the wish
+			// to empty the cell.
+			if (input.validity.badInput) commit = false;
 			// A required column is never emptied: committing nothing leaves the
 			// cell as it was.
 			if (commit && input.value !== initial && !(column.required && this.toPropertyValue(column, input.value) == null)) {
@@ -2269,7 +2274,8 @@ class DatasetNodeView implements NodeView, EditingBlock {
 			const date = el('input', 'wt memo-dataset-input');
 			date.type = 'datetime-local';
 			date.value = current[0] ? (Dates.toZonedInputValue(String(current[0]), this.host.timeZone()) || '') : '';
-			date.addEventListener('change', () => finish(true));
+			// No 'change' listener: it fires on every key that leaves a whole
+			// date, long before the typing is over. Enter or leaving commits.
 			input = date;
 		} else if (column.type === 'LONG' || column.type === 'DOUBLE' || column.type === 'DECIMAL') {
 			const num = el('input', 'wt memo-dataset-input');
@@ -2299,7 +2305,9 @@ class DatasetNodeView implements NodeView, EditingBlock {
 				finish(true);
 			}
 			else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
-			else if (e.key === 'Tab') { finish(true); }
+			// Within a date, Tab moves from the year to the month and so on;
+			// leaving the last part is a blur.
+			else if (e.key === 'Tab' && column.type !== 'DATE') { finish(true); }
 		});
 		input.addEventListener('blur', () => finish(true));
 		initial = input.value;
