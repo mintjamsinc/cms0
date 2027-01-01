@@ -8,3 +8,24 @@ actions:
 minimumWidth: 480
 minimumHeight: 480
 customWindowControls: true
+extensions:
+  widgets:
+    # The apps and files used lately (widget.ts), from the history the shell
+    # keeps in the browser. What each placement shows is chosen in its heading.
+    recent:
+      title: Recent Items
+      entry: widget.html
+      width: 304
+      height: 304
+      resizable: true
+      minWidth: 200
+      minHeight: 200
+      multiple: true
+      layer: desktop
+      cells:
+        width: 3
+        height: 3
+        minWidth: 2
+        minHeight: 2
+        maxWidth: 6
+        maxHeight: 8

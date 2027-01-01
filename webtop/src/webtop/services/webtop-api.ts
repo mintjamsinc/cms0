@@ -4,6 +4,7 @@ import { LocalizationManager } from './localization-manager.js';
 import { WallpaperManager } from './wallpaper-manager.js';
 import { SessionManager } from './session-manager.js';
 import { WorkspacePreferences } from './workspace-preferences.js';
+import { UsageHistory } from './usage-history.js';
 import { ResourceManager, ResourceResolver } from './resource-manager.js';
 import { WebtopServiceGraphQL } from './webtop-service-graphql.js';
 
@@ -31,6 +32,7 @@ export class WebtopAPI {
 	#wallpaper: WallpaperManager;
 	#session: SessionManager;
 	#preferences: WorkspacePreferences;
+	#history: UsageHistory;
 	#resourceResolver: ResourceResolver;
 	#resource: ResourceManager;
 
@@ -91,6 +93,14 @@ export class WebtopAPI {
 			systemContent: this.#systemContentGraphQL,
 			idp: new IdpServiceGraphQL(this.#graphqlClient),
 		});
+		this.#history = new UsageHistory({
+			db: this.#db,
+			scope: this.#preferences.localScope('webtop'),
+			userId: () => {
+				const user = this.#context.currentUser;
+				return user && !user.isAnonymous ? user.id : null;
+			},
+		});
 
 		console.log('[WebtopAPI] Initialized with workspace:', this.#workspace);
 	}
@@ -112,6 +122,8 @@ export class WebtopAPI {
 	get session() { return this.#session; }
 	/** The user's preferences of this workspace: appearance, desktop icons, widgets, favorites of the Content Browser. */
 	get preferences() { return this.#preferences; }
+	/** The apps the user started and the files the user opened and saved lately, kept in this browser. */
+	get history() { return this.#history; }
 	get resourceResolver() { return this.#resourceResolver; }
 	get resource() { return this.#resource; }
 	// GraphQL services (new API)

@@ -553,12 +553,26 @@ const chatConfig = makeAppConfig('chat', {
 // Radio: two scripts run on the server next to the app and are copied with
 // the static files. icy.groovy reads the ICY metadata a browser cannot see;
 // stream.groovy relays a plain-http station to an https desktop.
-const radioConfig = makeAppConfig('radio', {
-  extraCopyTargets: [
-    { src: 'src/webtop/apps/radio/icy.groovy', dest: 'dist/webtop/apps/radio' },
-    { src: 'src/webtop/apps/radio/stream.groovy', dest: 'dist/webtop/apps/radio' },
-  ],
-});
+// The mini player (a widget: mini.html + mini.js) and the background page that
+// plays (background.html + background.js) are pages of their own; all belong
+// to the one "radio" target.
+const radioConfigs = [
+  makeAppConfig('radio', {
+    extraCopyTargets: [
+      { src: 'src/webtop/apps/radio/mini.html', dest: 'dist/webtop/apps/radio' },
+      { src: 'src/webtop/apps/radio/background.html', dest: 'dist/webtop/apps/radio' },
+      { src: 'src/webtop/apps/radio/icy.groovy', dest: 'dist/webtop/apps/radio' },
+      { src: 'src/webtop/apps/radio/stream.groovy', dest: 'dist/webtop/apps/radio' },
+    ],
+  }),
+  ...['mini', 'background'].map(page => makeConfig({
+    name: 'radio',
+    app: true,
+    input: `src/webtop/apps/radio/${page}.ts`,
+    firstPlugins: [runtimeExternalsPlugin()],
+    outputFile: `dist/webtop/apps/radio/${page}.js`,
+  })),
+];
 
 // Reversi: the computer player searches in a Web Worker so a long think does
 // not freeze the window. The worker is a second bundle next to app.js
@@ -604,6 +618,40 @@ const stickyNotesConfigs = [
   }),
 ];
 
+// Dashboard: the "My day" widget is a second page next to the window
+// (widget.html + widget.js); both belong to the one "dashboard" target.
+const dashboardConfigs = [
+  makeAppConfig('dashboard', {
+    extraCopyTargets: [
+      { src: 'src/webtop/apps/dashboard/widget.html', dest: 'dist/webtop/apps/dashboard' },
+    ],
+  }),
+  makeConfig({
+    name: 'dashboard',
+    app: true,
+    input: 'src/webtop/apps/dashboard/widget.ts',
+    firstPlugins: [runtimeExternalsPlugin()],
+    outputFile: 'dist/webtop/apps/dashboard/widget.js',
+  }),
+];
+
+// Content Browser: the "Recent Items" widget is a second page next to the
+// window (widget.html + widget.js).
+const contentBrowserConfigs = [
+  makeAppConfig('content-browser', {
+    extraCopyTargets: [
+      { src: 'src/webtop/apps/content-browser/widget.html', dest: 'dist/webtop/apps/content-browser' },
+    ],
+  }),
+  makeConfig({
+    name: 'content-browser',
+    app: true,
+    input: 'src/webtop/apps/content-browser/widget.ts',
+    firstPlugins: [runtimeExternalsPlugin()],
+    outputFile: 'dist/webtop/apps/content-browser/widget.js',
+  }),
+];
+
 // Every target by name, in build order. scripts/build.mjs reads this list to
 // run one rollup process per target, so a target added here is picked up by
 // `npm run build` without a second list to keep in sync. Targets with extra
@@ -624,12 +672,14 @@ const specialConfigs = {
   ],
   'pdf-viewer': pdfViewerConfig,
   'sheet': [sheetConfig, sheetMemoConfig, makeNewFileConfig('sheet')],
-  'radio': radioConfig,
+  'radio': radioConfigs,
   'mail': mailConfig,
   'chat': chatConfig,
   'reversi': reversiConfigs,
   'numberplace': numberplaceConfigs,
   'sticky-notes': stickyNotesConfigs,
+  'dashboard': dashboardConfigs,
+  'content-browser': contentBrowserConfigs,
 };
 export const TARGET_NAMES = [
   'webtop',

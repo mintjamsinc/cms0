@@ -56,6 +56,10 @@
 			<span class="nav-spacer"></span>
 
 			<!-- Right: Window Controls -->
+			<button v-if="canSwitchToMini" type="button" class="btn-icon" @click="switchToMini" :disabled="isSwitching"
+				:title="t('app.radio.mini.switch', undefined, 'Switch to the mini player')">
+				<i class="bi bi-pip"></i>
+			</button>
 			<div class="window-controls">
 				<button class="btn-icon" @click="onMinimizeWindow" :title="t('common.minimize')">
 					<i class="bi bi-dash-lg"></i>
@@ -255,7 +259,7 @@
 
 						<canvas class="rd-spectrum" @mounted="onSpectrumMounted" @unmount="onSpectrumUnmount"></canvas>
 						<div v-if="player.state === 'playing' && !player.analyser" class="rd-hint">{{ t('app.radio.now.visualizerUnavailable', undefined, 'The station does not allow the spectrum view.') }}</div>
-						<div v-if="now.elapsed" class="rd-hint">{{ t('app.radio.now.since', { duration: now.elapsed }, 'Playing for ' + now.elapsed) }}</div>
+						<div v-if="elapsed" class="rd-hint">{{ t('app.radio.now.since', { duration: elapsed }, 'Playing for ' + elapsed) }}</div>
 
 						<wt-inline-message v-if="player.state === 'error'" type="error">{{ errorMessage }}</wt-inline-message>
 
@@ -271,7 +275,7 @@
 						<div class="rd-sleep">
 							<span class="rd-sleep-label"><i class="bi bi-moon-stars me-1"></i>{{ t('app.radio.sleep.title', undefined, 'Sleep timer') }}</span>
 							<wt-select v-model="sleepMinutes" :items="sleepItems" @change="onSleepChange(sleepMinutes)"></wt-select>
-							<span v-if="sleep.remaining" class="text-muted fs-small">{{ t('app.radio.sleep.remaining', { minutes: sleep.remaining }, 'Stops in ' + sleep.remaining + ' min') }}</span>
+							<span v-if="sleepRemaining" class="text-muted fs-small">{{ t('app.radio.sleep.remaining', { minutes: sleepRemaining }, 'Stops in ' + sleepRemaining + ' min') }}</span>
 						</div>
 					</template>
 					<wt-empty-state v-else icon="bi-music-note-beamed">{{ t('app.radio.now.idle', undefined, 'Pick a station to start listening.') }}</wt-empty-state>

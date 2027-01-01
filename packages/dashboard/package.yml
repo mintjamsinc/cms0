@@ -10,7 +10,7 @@
 format: cms-package
 formatVersion: 1
 id: jp.mintjams.dashboard
-version: 1.0.0
+version: 1.1.0
 title: Dashboard
 description: Gathers what needs your attention in one place, such as your own tasks and your team's queue. What it shows comes from the server and updates in place.
 vendor:
@@ -26,6 +26,7 @@ locales:
     title: ダッシュボード
     description: 自分のタスクやチームの状況など、対応が必要なことを 1 つの画面にまとめるアプリです。表示はサーバーから届く情報で、その場で更新されます。
 requires:
-  # The app runs on the Webtop runtime, which comes with this platform
-  # release.
-  platform: ">=0.8.0"
+  # The app runs on the Webtop runtime, which comes with the platform; the
+  # widget of 1.1.0 subscribes to its one card, which the platform can do
+  # from 1.7.0.
+  platform: ">=1.7.0"

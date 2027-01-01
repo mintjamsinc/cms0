@@ -7,7 +7,7 @@
 format: cms-package
 formatVersion: 1
 id: jp.mintjams.radio
-version: 1.2.0
+version: 1.3.0
 title: Radio
 description: Plays internet radio stations, chosen from a public station directory or added by hand. Favourites and history are kept for each user.
 vendor:
@@ -23,7 +23,7 @@ locales:
     title: ラジオ
     description: インターネットラジオを再生します。公開されている放送局の一覧から選ぶか、手で追加できます。お気に入りと履歴はユーザーごとに保存します。
 requires:
-  # The app runs on the Webtop runtime, which comes with this platform
-  # release, and its stream script uses the Jakarta Servlet API, which
-  # 0.15.0 brought.
-  platform: ">=0.15.0"
+  # The app runs on the Webtop runtime, which comes with the platform; 1.3.0
+  # plays from a background page and hides its widget while its window is
+  # open, which the Webtop can do from 1.7.0.
+  platform: ">=1.7.0"

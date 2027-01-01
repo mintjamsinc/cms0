@@ -436,7 +436,9 @@ archive whose `format` or `version` it does not understand.
 - **Download** stays a plain download (`includeMetadata: false`); a
   separate *Export* menu entry writes a CMS Archive with the sidecar and
   the ACLs (`includeMetadata: true, includeAcl: true`).
-  `content-archive.ts` passes the options to `startDownloadArchive`.
+  `services/content-archive.ts` passes the options to `startDownloadArchive`.
+  A single file is streamed as it is; a folder or several items come as one
+  ZIP. The desktop's *Download* works the same way.
 - **Import** is a new flow in the content browser (named *Import*, the
   mirror of *Export* — not "Restore", which would imply disaster
   recovery): upload a CMS Archive, show where it was exported from (the

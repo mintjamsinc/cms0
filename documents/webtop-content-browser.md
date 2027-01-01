@@ -404,6 +404,33 @@ its facets, the Folder column of a result, opening a cloud file in an app of
 the Webtop) and what stays with the provider (Google documents and Office
 files open in its editor).
 
+## Recent Items
+
+The widget `recent` (`widget.html`, `widget.ts`) puts on the desktop what the
+user used lately, from the usage history the shell keeps in the browser (*What
+the user used lately* in [webtop-app-windows.md](webtop-app-windows.md)). Its
+heading chooses what it shows:
+
+| Choice | Shows |
+| --- | --- |
+| Hidden | nothing; the size and place stay. The page holds no entry and asks the server nothing. The history goes on being recorded |
+| Recent Apps | the apps started |
+| Recently Opened Files | the files opened in an app; the choice of a widget just placed |
+| Recently Saved Files | the files saved in an app, made with *New File*, or dropped from *Save As*. Uploads and copies are not saves |
+
+The choice is kept for each placement, in the browser like the history itself.
+Several can be placed.
+
+A click opens the entry, a file in the app it was used in before. A repository
+file is listed only when it can be read; what was found is used for 5 minutes.
+A file that is gone, moved or renamed, or that the user may not read any more,
+is left out but stays in the history. A cloud file is not looked up before it
+is clicked.
+
+The × on an entry takes it out of the history. The bin in the heading deletes
+the history of one kind, or all of it. The files themselves stay, and so does
+the history of the folders shown in the Content Browser, which is another one.
+
 ## New File
 
 *New File*, in the Content Browser and in the menu of the desktop, offers the

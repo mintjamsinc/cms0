@@ -1,6 +1,6 @@
 import type { WebtopAPI } from './services/webtop-api.js';
 import type { User } from './services/user-service.js';
-import { Application, ApplicationInstance, WidgetInstance } from './services/webtop-service.js';
+import { Application, ApplicationInstance, BackgroundInstance, WidgetInstance } from './services/webtop-service.js';
 import { WebtopUtil } from './services/webtop-util.js';
 import type { MetadataDefinitionCache } from './services/metadata-cache.js';
 import type { I18nService } from './services/webtop-i18n-service.js';
@@ -35,6 +35,7 @@ declare global {
 		Webtop: WebtopContext;
 		appLaunch?: (instance: ApplicationInstance, options?: { path?: string; mimeType?: string;[key: string]: any }) => void;
 		widgetLaunch?: (widget: WidgetInstance) => void | Promise<void>;
+		backgroundLaunch?: (background: BackgroundInstance) => unknown;
 	}
 }
 

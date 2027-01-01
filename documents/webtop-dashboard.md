@@ -264,6 +264,16 @@ section's heading switches between the summary alone and every card. The
 choice is remembered per user and section. When several cards of a section
 are declared summaries, the first in order is.
 
+## "My day" on the desktop
+
+The summary of "Today's Work" is also a desktop widget (`my-day`, "Add
+Widget…" on the desktop). It shows the same snapshot as the card and follows
+its own size: the four numbers alone when it is small, with the tasks to do
+next below or beside them when it is larger. A number opens the Tasks app on
+the tasks it counts, a task opens that task, and the button in the heading
+opens the reader's own tasks. Widgets are described in
+[`webtop-app-windows.md`](webtop-app-windows.md).
+
 ## Maximizing a card
 
 A card declared `detail: true` has a button that shows it alone, filling
@@ -292,8 +302,11 @@ subscription {
 }
 ```
 
-`path` is the apps folder. The current snapshot of every card the
-subscriber may see comes first, then each snapshot as it changes; a
+`path` is the apps folder. `cards: ["dashboard/my-day"]` narrows the
+subscription to the cards it names, so that no other card is made for it —
+for whatever shows a card or two and stays open, such as a widget; a name
+that is no card the subscriber may see is passed over. The current snapshot
+of every card the subscriber may see comes first, then each snapshot as it changes; a
 connection that was lost starts over the same way. A maximized card adds
 `dashboardCardDetail(path, card, timeZone)` for as long as it is shown.
 What the apps declare is listed by `apps { dashboard { sections cards } }`,

@@ -975,7 +975,11 @@ const App = {
 				} catch (e) {
 					console.error('Failed to parse webtop file data:', e);
 				}
-				for (const d of dropped) await vm.loadFile(d.path, d.ref);
+				for (const d of dropped) {
+					await vm.loadFile(d.path, d.ref);
+					// The shell records the files it opens; a dropped one it does not see.
+					vm.instance!.api.history?.recordOpened({ location: d.path, name: d.ref.name, mimeType: d.ref.mimeType });
+				}
 				if (dropped.length > 0) return;
 			}
 

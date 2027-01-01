@@ -44,6 +44,7 @@ import {
 	translate,
 } from './composables/use-localization.js';
 import { deleteContentItems, type DeleteJobHandle, type DeleteJobProgress } from './services/content-delete.js';
+import { downloadContentAsZip, zipFilenameFor, type ArchiveJobHandle, type ArchiveJobProgress } from './services/content-archive.js';
 import { readSaveDrag, clearSaveDrag, saveDropAllowedAt, writeSaveDrop, SaveSourceError, type SaveDrag } from './lib/save-drop.js';
 import { newFileContent, newFileTitleKey, newFileTypesOf, withExtension, type NewFileType } from './lib/new-file-types.js';
 import { CONTENT_BROWSER_APP_ID, openUrlOf } from './lib/open-file.js';
@@ -299,6 +300,9 @@ const WtDesktop = {
 			widgetZ: {} as Record<string, number>,
 			highlightedWidgetID: null as string | null,
 			revealedWidgetID: null as string | null,
+			// Placement id → the window it is hidden for, until that window
+			// closes (ApplicationInstance.setWidgetVisible). Never saved.
+			hiddenWidgets: {} as Record<string, string>,
 			desktopSize: { width: 0, height: 0 },
 			// While a widget on the grid is moved or resized: the box of the
 			// cells it will land in (#desktop-area pixels).
@@ -375,6 +379,20 @@ const WtDesktop = {
 				itemsProcessed: number;
 				itemsDeleted: number;
 				currentPath: string;
+				status: JobStatus;
+				errorMessage: string;
+				isFinished: boolean;
+				isAborting: boolean;
+			},
+			// The ZIP being made for a download of a folder or several items.
+			desktopArchiveMonitor: null as null | {
+				jobId: string;
+				handle: ArchiveJobHandle;
+				filename: string;
+				itemsTotal: number;
+				itemsProcessed: number;
+				itemsArchived: number;
+				currentFile: string;
 				status: JobStatus;
 				errorMessage: string;
 				isFinished: boolean;
@@ -704,6 +722,7 @@ const WtDesktop = {
 				if (vm.activeAppInstanceID === event.detail.id) {
 					vm.activeAppInstanceID = null;
 				}
+				vm.showWidgetsHiddenFor(event.detail.id);
 				if (vm.instanceContext[event.detail.id] !== undefined) {
 					const next = { ...vm.instanceContext };
 					delete next[event.detail.id];
@@ -804,11 +823,15 @@ const WtDesktop = {
 				if (typeof d.resolve !== 'function') return;
 				d.resolve(vm.widgetPlacements
 					.filter((p: WidgetPlacement) => p.appId === d.appId)
-					.map((p: WidgetPlacement) => ({ id: p.id, widget: p.widget, layer: p.layer, arrange: p.arrange })));
+					.map((p: WidgetPlacement) => ({ id: p.id, widget: p.widget, layer: p.layer, arrange: p.arrange, visible: !vm.hiddenWidgets[p.id] })));
 			});
 			document.addEventListener('widget-reveal', (e: Event) => {
 				const d = (e as CustomEvent).detail || {};
 				vm.revealWidget(d.appId, d.id);
+			});
+			document.addEventListener('widget-set-visible', (e: Event) => {
+				const d = (e as CustomEvent).detail || {};
+				vm.setWidgetVisible(d.appId, d.id, d.visible !== false, d.windowId);
 			});
 			document.addEventListener('widget-set-layer', (e: Event) => {
 				const d = (e as CustomEvent).detail || {};
@@ -1077,6 +1100,11 @@ const WtDesktop = {
 		toggleMenu() {
 			const vm = this;
 			vm.isMenuOpen = !vm.isMenuOpen;
+			// The menu stays in the DOM while closed and keeps its scroll
+			// position; always open it at the top.
+			if (vm.isMenuOpen && vm.$refs.sideMenuApps) {
+				vm.$refs.sideMenuApps.scrollTop = 0;
+			}
 		},
 		// Workspace switcher (menubar). Lists every workspace in the repository
 		// and navigates to the selected workspace's webtop — the desktop is
@@ -1265,6 +1293,7 @@ const WtDesktop = {
 			const vm = this;
 			vm.isMenuOpen = false;
 			if (!app.hasWindow) return;
+			vm.recordUse(app);
 			if (app.singleton) {
 				const existing = vm.appInstances.find((i: ApplicationInstance) => i.app.id === app.id);
 				if (existing) {
@@ -1281,6 +1310,19 @@ const WtDesktop = {
 			// Mark instance as raw before adding to reactive array
 			// This prevents ApplicationInstance (which has private fields) from being wrapped in Proxy
 			vm.appInstances.push(this.$markRaw(instance));
+		},
+		/**
+		 * Keeps the start of an app in the usage history, and the file an app
+		 * that edits files was given. A session that is restored does not come
+		 * through here. An app the start menu does not show is a part of
+		 * another one (the text editor's preview).
+		 */
+		recordUse(app: Application, options?: Record<string, any>) {
+			const history = window.Webtop.api.history;
+			if (app.enableStartMenu !== false) void history.recordApp(app.id);
+			if (app.editor && typeof options?.path === 'string') {
+				void history.recordOpened({ location: options.path, name: options.file?.name, mimeType: options.mimeType, appId: app.id });
+			}
 		},
 		restoreWindow(instance: ApplicationInstance) {
 			document.dispatchEvent(new CustomEvent('restore-window', { detail: { id: instance.id } }));
@@ -1843,7 +1885,8 @@ const WtDesktop = {
 		// of widgets, extensions or Dashboard cards alone). Every way of opening
 		// ends here: the open-app and open-file-with-app messages, instance.open,
 		// the desktop.
-		async openAppWithOptions(payload: { appId: string; options?: Record<string, any> }): Promise<boolean> {
+		// `folder` says that `path` names a folder.
+		async openAppWithOptions(payload: { appId: string; options?: Record<string, any>; folder?: boolean }): Promise<boolean> {
 			const vm = this;
 			const app = window.Webtop.apps.find((a: Application) => a.id === payload.appId);
 			if (!app) {
@@ -1854,6 +1897,7 @@ const WtDesktop = {
 				console.warn(`[Webtop] App has no window: ${app.relPath}`);
 				return false;
 			}
+			vm.recordUse(app, payload.folder ? undefined : payload.options);
 			// Singleton apps must not spawn a second window when re-launched with
 			// options (e.g. a dashboard drill-down into an already-open operator
 			// console). Focus the running instance and re-target it with the new
@@ -1921,7 +1965,7 @@ const WtDesktop = {
 				const launch = app.id === CONTENT_BROWSER_APP_ID
 					? { ...options, initialPath: location }
 					: { path: location, mimeType: found.mimeType, ...options };
-				await vm.openAppWithOptions({ appId: app.id, options: launch });
+				await vm.openAppWithOptions({ appId: app.id, options: launch, folder: true });
 				return { opened: true, appId: app.id };
 			}
 			if (!app) {
@@ -2798,6 +2842,7 @@ const WtDesktop = {
 				eventHub: api.eventHub,
 				monitor,
 				askConflict: (name: string) => vm.askDesktopConflict(name),
+				saved: (entries) => { for (const e of entries) void api.history.recordSaved({ location: e.path, name: e.name, mimeType: e.mimeType }); },
 			});
 			clearSaveDrag();
 			try {
@@ -3013,7 +3058,7 @@ const WtDesktop = {
 			if (vm.desktopRenameDialog.visible || vm.desktopDeleteDialog.visible
 				|| vm.desktopNewFolderDialog.visible || vm.desktopNewFileDialog.visible
 				|| vm.desktopConflictDialog.visible || vm.desktopAlert.visible
-				|| vm.desktopUploadMonitor || vm.desktopDeleteMonitor
+				|| vm.desktopUploadMonitor || vm.desktopDeleteMonitor || vm.desktopArchiveMonitor
 				|| vm.popup.visible || vm.restoringSession || vm.showSessionPicker
 				|| vm.openChooser.visible) {
 				return;
@@ -3170,11 +3215,10 @@ const WtDesktop = {
 			const selected = vm.desktopItems.filter((i: any) => vm.desktopSelectedIds.includes(i.id));
 			const isSingle = selected.length === 1;
 			const hasFolder = selected.some((i: any) => i.isCollection);
-			const hasFile = selected.some((i: any) => !i.isCollection);
 			const items: any[] = [];
 			if (isSingle && hasFolder) items.push({ id: 'open', label: vm.t('webtop.contextMenu.open', undefined, 'Open'), icon: 'bi-folder2-open' });
 			if (isSingle && !hasFolder) items.push({ id: 'open', label: vm.t('webtop.contextMenu.open', undefined, 'Open'), icon: 'bi-box-arrow-up-right' });
-			if (hasFile) items.push({ id: 'download', label: vm.t('webtop.contextMenu.download', undefined, 'Download'), icon: 'bi-download' });
+			items.push({ id: 'download', label: vm.t('webtop.contextMenu.download', undefined, 'Download'), icon: 'bi-download' });
 			items.push({ type: 'separator', id: '', label: '' });
 			if (isSingle) items.push({ id: 'rename', label: vm.t('webtop.contextMenu.rename', undefined, 'Rename'), icon: 'bi-pencil' });
 			items.push({ id: 'delete', label: vm.t('common.delete', undefined, 'Delete'), icon: 'bi-trash', danger: true });
@@ -3262,10 +3306,13 @@ const WtDesktop = {
 					if (items.length === 1) await vm.openDesktopItem(items[0]);
 					return;
 				case 'download':
-					for (const item of items) {
-						if (!item.isCollection && item.downloadURL) {
-							vm._downloadDesktopFile(item.downloadURL, item.name);
-						}
+					// As in the Content Browser: a single file is streamed as it
+					// is; a folder or several items come as one ZIP, since a
+					// browser takes only one of several downloads started at once.
+					if (items.length === 1 && !items[0].isCollection && items[0].downloadURL) {
+						vm._downloadDesktopFile(items[0].downloadURL, items[0].name);
+					} else if (items.length > 0) {
+						await vm.startDesktopZipDownload(items);
 					}
 					return;
 				case 'rename':
@@ -3471,7 +3518,8 @@ const WtDesktop = {
 					userId: window.Webtop.currentUser?.id || null,
 					locale: vm.localization.locale || null,
 				});
-				await window.Webtop.api.content.createFile(folder, name, fileType.mimeType, content);
+				const created = await window.Webtop.api.content.createFile(folder, name, fileType.mimeType, content);
+				void window.Webtop.api.history.recordSaved({ location: created?.path, name, mimeType: fileType.mimeType });
 				vm.closeDesktopNewFileDialog();
 				document.dispatchEvent(new CustomEvent('webtop-desktop-reload'));
 			} catch (err: any) {
@@ -3595,6 +3643,95 @@ const WtDesktop = {
 			vm.desktopDeleteMonitor = null;
 			vm.desktopSelectedIds = [];
 		},
+		async startDesktopZipDownload(items: any[]) {
+			const vm = this as any;
+			if (vm.desktopArchiveMonitor) return;
+			const filename = zipFilenameFor(items[0]);
+			try {
+				await downloadContentAsZip(
+					window.Webtop.api.content,
+					window.Webtop.api.eventHub,
+					items.map((it: any) => ({ path: it.path })),
+					filename,
+					{
+						includeMetadata: false,
+						basePath: vm.desktopFolderPath,
+						onStart: (handle: ArchiveJobHandle) => {
+							vm.desktopArchiveMonitor = {
+								jobId: handle.jobId,
+								handle,
+								filename,
+								itemsTotal: items.length,
+								itemsProcessed: 0,
+								itemsArchived: 0,
+								currentFile: '',
+								status: 'init' as JobStatus,
+								errorMessage: '',
+								isFinished: false,
+								isAborting: false,
+							};
+						},
+						onProgress: (progress: ArchiveJobProgress) => {
+							vm.handleDesktopArchiveProgress(progress);
+						},
+					},
+				);
+			} catch (err: any) {
+				const msg = err?.message || vm.t('webtop.download.failed', undefined, 'Failed to create archive');
+				if (vm.desktopArchiveMonitor) {
+					vm.desktopArchiveMonitor.status = 'failed';
+					vm.desktopArchiveMonitor.errorMessage = msg;
+					vm.desktopArchiveMonitor.isFinished = true;
+				} else {
+					vm.desktopAlert = { visible: true, title: vm.t('webtop.download.failedTitle', undefined, 'Download failed'), message: msg };
+				}
+			}
+		},
+		handleDesktopArchiveProgress(progress: ArchiveJobProgress) {
+			const vm = this as any;
+			const m = vm.desktopArchiveMonitor;
+			// A late answer to the start of the job must not reopen a finished one.
+			if (!m || m.jobId !== progress.jobId || m.isFinished) return;
+			m.status = progress.status;
+			m.itemsTotal = progress.itemsTotal;
+			m.itemsProcessed = progress.itemsProcessed;
+			m.itemsArchived = progress.itemsArchived;
+			if (progress.currentPath) m.currentFile = progress.currentPath.slice(progress.currentPath.lastIndexOf('/') + 1);
+			if (progress.errorMessage) m.errorMessage = progress.errorMessage;
+			if (progress.status === 'aborting') m.isAborting = true;
+
+			if (progress.status === 'completed' || progress.status === 'aborted' || progress.status === 'failed') {
+				m.isFinished = true;
+				m.isAborting = false;
+				if (progress.status === 'completed' && progress.downloadUrl) {
+					vm._downloadDesktopFile(progress.downloadUrl, m.filename);
+				}
+				// Auto-close on success/abort. Failures stay open so the user
+				// can read errorMessage.
+				if (progress.status !== 'failed') {
+					const closingJobId = m.jobId;
+					setTimeout(() => {
+						if (vm.desktopArchiveMonitor && vm.desktopArchiveMonitor.jobId === closingJobId) {
+							vm.closeDesktopArchiveMonitor();
+						}
+					}, 1500);
+				}
+			}
+		},
+		requestDesktopArchiveAbort() {
+			const vm = this as any;
+			const m = vm.desktopArchiveMonitor;
+			if (!m || m.isFinished || m.isAborting) return;
+			m.isAborting = true;
+			m.handle.abort();
+		},
+		closeDesktopArchiveMonitor() {
+			const vm = this as any;
+			if (vm.desktopArchiveMonitor) {
+				try { vm.desktopArchiveMonitor.handle.release(); } catch { /* noop */ }
+			}
+			vm.desktopArchiveMonitor = null;
+		},
 		_downloadDesktopFile(url: string, filename: string) {
 			const a = document.createElement('a');
 			a.href = url;
@@ -3707,8 +3844,30 @@ const WtDesktop = {
 			const vm = this as any;
 			const placement = vm.widgetPlacements.find((p: WidgetPlacement) => p.id === id);
 			if (!placement || placement.appId !== appId) return;
+			vm.setWidgetVisible(appId, id, true);
 			vm.revealedWidgetID = id;
 			vm.highlightWidget(id);
+		},
+		/** Hide a placement while the window of its app is open, or show it again. */
+		setWidgetVisible(appId: string, id: string, visible: boolean, windowId?: string) {
+			const vm = this as any;
+			if (visible) {
+				if (!vm.hiddenWidgets[id]) return;
+				const next = { ...vm.hiddenWidgets };
+				delete next[id];
+				vm.hiddenWidgets = next;
+				return;
+			}
+			const placement = vm.widgetPlacements.find((p: WidgetPlacement) => p.id === id);
+			if (!placement || placement.appId !== appId) return;
+			if (!vm.appInstances.some((i: ApplicationInstance) => i.id === windowId)) return;
+			vm.hiddenWidgets = { ...vm.hiddenWidgets, [id]: windowId };
+		},
+		/** The window is gone: what was hidden for it shows again. */
+		showWidgetsHiddenFor(windowId: string) {
+			const vm = this as any;
+			const kept = Object.entries(vm.hiddenWidgets).filter(([, w]) => w !== windowId);
+			if (kept.length !== Object.keys(vm.hiddenWidgets).length) vm.hiddenWidgets = Object.fromEntries(kept);
 		},
 		/**
 		 * Place a widget. `at` is a point in #desktop-area coordinates (the
@@ -3726,6 +3885,7 @@ const WtDesktop = {
 			if (!def.multiple) {
 				const existing = vm.widgetPlacements.find((p: WidgetPlacement) => p.appId === appId && p.widget === widgetId);
 				if (existing) {
+					vm.setWidgetVisible(appId, existing.id, true);
 					vm.highlightWidget(existing.id);
 					return existing.id;
 				}

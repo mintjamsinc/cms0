@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0, user-scalable=no">
+	<title>My day</title>
+	<!-- The Webtop runtime: its import map comes before any module script. -->
+	<script src="../../runtime/boot.js"></script>
+
+	<!-- Bootstrap Icons (bundled with webtop) -->
+	<link rel="stylesheet" href="../../vendor/bootstrap-icons/bootstrap-icons.min.css">
+
+	<!-- Widget CSS + shared Webtop design system -->
+	<link href="./assets/css/widget.css?v=__BUILD_VERSION__" rel="stylesheet" />
+	<link href="../../assets/css/webtop-app.css" rel="stylesheet" />
+</head>
+
+<body>
+	<!-- The "My day" card on the desktop: the `my-day` widget (see widget.ts).
+	     What is shown at which size is decided by widget.css alone. The shell
+	     draws the grip at the top centre on hover, so the heading keeps its
+	     centre free. -->
+	<div id="my-day" v-cloak class="day" @mounted="onMounted" @unmount="onUnmount">
+		<template v-if="isReady">
+			<div class="day-head window-drag-region">
+				<span class="day-title"><i class="bi bi-person-workspace"></i><span>{{ title }}</span></span>
+				<span class="day-actions">
+					<i class="bi bi-cloud-slash day-offline" v-if="loaded && !connected" :title="t('app.dashboard.live.off', undefined, 'Live updates off')"></i>
+					<button type="button" class="btn-icon" v-if="tasksLink" @click="open(tasksLink)"
+						:title="t('app.dashboard.widget.my-day.openTasks', undefined, 'Open Tasks')">
+						<i class="bi bi-box-arrow-up-right"></i>
+					</button>
+				</span>
+			</div>
+
+			<div class="day-message" v-if="errorMessage">{{ errorMessage }}</div>
+			<div class="day-message" v-else-if="!loaded"><wt-spinner size="sm"></wt-spinner></div>
+
+			<div class="day-body" v-else>
+				<div class="day-kpis window-drag-region">
+					<button type="button" class="day-kpi" v-for="(item, i) in kpis" :key="i" :disabled="!item.link"
+						@click="open(item.link)" :title="item.hint || item.label">
+						<span class="day-kpi-value" :class="item.valueClass">{{ item.value }}</span>
+						<span class="day-kpi-label">{{ item.label }}</span>
+					</button>
+				</div>
+
+				<div class="day-next" v-if="list">
+					<div class="day-next-title">{{ list.title }}</div>
+					<div class="day-rows">
+						<button type="button" class="day-row" v-for="(row, i) in list.items" :key="i" :disabled="!row.link"
+							@click="open(row.link)" :title="row.title">
+							<span class="day-row-main">
+								<span class="day-row-title">{{ row.title }}</span>
+								<span class="day-row-sub" v-if="row.sub">{{ row.sub }}</span>
+							</span>
+							<wt-badge v-for="(badge, gi) in row.badges" :key="gi" :variant="badge.tone">{{ badge.text }}</wt-badge>
+						</button>
+						<div class="day-empty" v-if="list.items.length === 0">{{ list.empty }}</div>
+					</div>
+				</div>
+			</div>
+		</template>
+	</div>
+
+	<script type="module" src="./widget.js?v=__BUILD_VERSION__"></script>
+</body>
+
+</html>

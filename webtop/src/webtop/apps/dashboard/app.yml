@@ -15,6 +15,26 @@ singleton: true
 # pushed to the Dashboards that are open; other apps add their own sections
 # and cards the same way (documents/webtop-dashboard.md).
 extensions:
+  # The "My day" card on the desktop (widget.ts). What it shows follows its
+  # size: the numbers alone when small, with the tasks to do next when larger.
+  widgets:
+    my-day:
+      title: My day
+      entry: widget.html
+      width: 408
+      height: 304
+      resizable: true
+      minWidth: 200
+      minHeight: 96
+      multiple: false
+      layer: desktop
+      cells:
+        width: 4
+        height: 3
+        minWidth: 2
+        minHeight: 1
+        maxWidth: 8
+        maxHeight: 6
   dashboard:
     sections:
       today:

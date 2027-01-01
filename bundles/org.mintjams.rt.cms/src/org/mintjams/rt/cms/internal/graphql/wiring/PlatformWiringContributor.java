@@ -2708,7 +2708,7 @@ public final class PlatformWiringContributor implements WiringContributor {
 	// ---- Dashboard cards ---------------------------------------------------
 	// What the cards show is made on the server and pushed, see DashboardWorker.
 
-	/** {@code Subscription.dashboardCards(path, timeZone)} — the snapshots of the cards the subscriber may see. */
+	/** {@code Subscription.dashboardCards(path, timeZone, cards)} — the snapshots of the cards the subscriber may see. */
 	private static Object dashboardCards(DataFetchingEnvironment environment) {
 		return dashboardFeed(environment, null);
 	}
@@ -2730,7 +2730,7 @@ public final class PlatformWiringContributor implements WiringContributor {
 			throw new IllegalStateException("The Dashboard is not available for the workspace: " + context.getWorkspaceName());
 		}
 		return worker.subscribe(context.getCallerSession(), environment.getArgument("path"),
-				environment.getArgument("timeZone"), detailCard);
+				environment.getArgument("timeZone"), (detailCard == null) ? environment.getArgument("cards") : null, detailCard);
 	}
 
 	// ---- BPM subscriptions (Phase 3b) --------------------------------------

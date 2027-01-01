@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0, user-scalable=no">
+	<title>Recent Items</title>
+	<!-- The Webtop runtime: its import map comes before any module script. -->
+	<script src="../../runtime/boot.js"></script>
+
+	<!-- Bootstrap Icons (bundled with webtop) -->
+	<link rel="stylesheet" href="../../vendor/bootstrap-icons/bootstrap-icons.min.css">
+
+	<!-- Widget CSS + shared Webtop design system -->
+	<link href="./assets/css/file-icons.css?v=__BUILD_VERSION__" rel="stylesheet" />
+	<link href="./assets/css/widget.css?v=__BUILD_VERSION__" rel="stylesheet" />
+	<link href="../../assets/css/webtop-app.css" rel="stylesheet" />
+</head>
+
+<body>
+	<!-- The `recent` widget (see widget.ts). While it is hidden nothing of the
+	     history is in the page. -->
+	<div id="recent" v-cloak class="recent" @mounted="onMounted" @unmount="onUnmount">
+		<template v-if="isReady">
+			<div class="recent-head window-drag-region">
+				<button type="button" class="recent-mode" @click="chooseMode($event)"
+					:title="t('app.content-browser.widget.recent.chooseMode', undefined, 'Choose what to show')">
+					<i class="bi" :class="modeIcon"></i>
+					<span>{{ modeLabel }}</span>
+					<i class="bi bi-chevron-down recent-chevron"></i>
+				</button>
+				<button type="button" class="btn-icon recent-delete" @click="chooseDelete($event)"
+					:title="t('app.content-browser.widget.recent.delete', undefined, 'Delete history')">
+					<i class="bi bi-trash"></i>
+				</button>
+			</div>
+
+			<div class="recent-message" v-if="mode === 'hidden'"><i class="bi bi-eye-slash recent-hidden"></i></div>
+			<div class="recent-message" v-else-if="!loaded"><wt-spinner size="sm"></wt-spinner></div>
+			<div class="recent-message" v-else-if="items.length === 0">{{ emptyText }}</div>
+
+			<div class="recent-apps" v-else-if="mode === 'apps'">
+				<div class="recent-item recent-app" v-for="item in items" :key="item.key">
+					<button type="button" class="recent-open" @click="open(item)" :title="item.name">
+						<img v-if="item.iconUrl" :src="item.iconUrl" alt="">
+						<i v-else class="bi bi-app"></i>
+						<span class="recent-name">{{ item.name }}</span>
+					</button>
+					<button type="button" class="recent-remove" @click="removeItem(item)" :title="removeTitle"><i class="bi bi-x"></i></button>
+				</div>
+			</div>
+
+			<div class="recent-files" v-else>
+				<div class="recent-item recent-file" v-for="item in items" :key="item.key">
+					<button type="button" class="recent-open" @click="open(item)" :title="item.hint">
+						<i :class="item.iconClass"></i>
+						<span class="recent-text">
+							<span class="recent-name">{{ item.name }}</span>
+							<span class="recent-sub">{{ item.sub }}</span>
+						</span>
+					</button>
+					<button type="button" class="recent-remove" @click="removeItem(item)" :title="removeTitle"><i class="bi bi-x"></i></button>
+				</div>
+			</div>
+
+			<div class="recent-error" v-if="errorMessage" @click="errorMessage = ''">{{ errorMessage }}</div>
+		</template>
+	</div>
+
+	<script type="module" src="./widget.js?v=__BUILD_VERSION__"></script>
+</body>
+
+</html>

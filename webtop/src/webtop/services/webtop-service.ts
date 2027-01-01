@@ -1,6 +1,8 @@
 import { WebtopContext } from '../global.js';
 import type { WebtopAPI } from './webtop-api.js';
 import { parseOpenPath, type OpenRequest, type OpenResult } from '../lib/open-request.js';
+import { cloudPath } from '../lib/cloud-location.js';
+import { connectBackgroundPage, WIDGET_ENDED_EVENT } from './background-pages.js';
 
 export type { OpenRequest, OpenResult } from '../lib/open-request.js';
 
@@ -251,9 +253,42 @@ export interface PopupHandle {
 }
 
 /**
+ * A service whose named methods also tell what they returned, once they have
+ * succeeded. The caller gets the same result, and is not held up.
+ */
+function observed<T extends object>(service: T, observers: Record<string, (result: any) => void>): T {
+	const bound = new Map<PropertyKey, { value: unknown; fn: unknown }>();
+	return new Proxy(service, {
+		get(target, prop) {
+			const value = Reflect.get(target, prop, target);
+			if (typeof value !== 'function') return value;
+			const known = bound.get(prop);
+			if (known?.value === value) return known.fn;
+			const observer = typeof prop === 'string' && Object.hasOwn(observers, prop) ? observers[prop] : null;
+			const fn = !observer ? value.bind(target) : async (...args: unknown[]) => {
+				const result = await value.apply(target, args);
+				try {
+					observer(result);
+				} catch (error) {
+					console.warn('[Webtop] A save could not be recorded:', error);
+				}
+				return result;
+			};
+			bound.set(prop, { value, fn });
+			return fn;
+		},
+		set(target, prop, value) {
+			return Reflect.set(target, prop, value, target);
+		},
+	});
+}
+
+/**
  * The shell's API as an app's window or widget sees it: the same services,
  * but `notices` names the app on what it publishes (unless the notice names
- * another app). Everything else is the shell's API itself: methods are
+ * another app), and `history` on the files it records. For an app that edits
+ * files (`editor: true`), `content` and `cloud` also record the files it
+ * saves. Everything else is the shell's API itself: methods are
  * bound to it, since its private fields are not reachable through a proxy.
  */
 class AppScopedApi {
@@ -268,11 +303,25 @@ class AppScopedApi {
 	of(api: WebtopAPI): WebtopAPI {
 		if (this.#target === api && this.#proxy) return this.#proxy;
 		const notices = api.notices.forApp(this.#app?.relPath);
+		const history = api.history.forApp(this.#app?.id);
 		const bound = new WeakMap<object, unknown>();
+		const own = new Map<PropertyKey, unknown>([['notices', notices], ['history', history]]);
+		if (this.#app?.editor) {
+			const node = (saved: any) => {
+				// What an app keeps beside the files (.dataset.yml) is not the user's file.
+				if (saved?.path && !saved.name?.startsWith('.')) void history.recordSaved({ location: saved.path, name: saved.name, mimeType: saved.mimeType });
+			};
+			own.set('content', observed(api.content, { completeMultipartUpload: node, createFile: node }));
+			own.set('cloud', observed(api.cloud, {
+				writeUpload: (saved: any) => {
+					if (saved?.id) void history.recordSaved({ location: cloudPath(saved.provider, saved.driveId, saved.id), name: saved.name, mimeType: saved.mimeType });
+				},
+			}));
+		}
 		this.#target = api;
 		this.#proxy = new Proxy(api, {
 			get(target, prop) {
-				if (prop === 'notices') return notices;
+				if (own.has(prop)) return own.get(prop);
 				const value = Reflect.get(target, prop, target);
 				if (typeof value !== 'function') return value;
 				let fn = bound.get(value);
@@ -554,13 +603,39 @@ export class ApplicationInstance {
 		});
 	}
 
-	/** This app's placements on the desktop, oldest first. */
-	listWidgets(): Promise<{ id: string; widget: string; layer: WidgetLayer; arrange: WidgetArrange }[]> {
+	/** This app's placements on the desktop, oldest first. `visible` is false for one hidden by setWidgetVisible. */
+	listWidgets(): Promise<{ id: string; widget: string; layer: WidgetLayer; arrange: WidgetArrange; visible: boolean }[]> {
 		return new Promise((resolve) => {
 			document.dispatchEvent(new CustomEvent('widget-list', {
 				detail: { appId: this.#app?.id, resolve },
 			}));
 		});
+	}
+
+	/**
+	 * Hide one of this app's placements while this window stands in for it
+	 * (a player shown in full), or show it again. Only this desktop hides it,
+	 * nothing is saved: the placement keeps its place, other browsers go on
+	 * showing it, and its page keeps running. It comes back by itself when
+	 * this window closes.
+	 */
+	setWidgetVisible(id: string, visible: boolean): void {
+		document.dispatchEvent(new CustomEvent('widget-set-visible', {
+			detail: { appId: this.#app?.id, id, visible, windowId: this.#id },
+		}));
+	}
+
+	/**
+	 * Connect to a background page of this app: a page that runs without
+	 * being shown, for work that goes on while windows and widgets come and
+	 * go. `entry` is the page's path inside the app. The first to connect
+	 * opens it, the others share it, and it ends when the last window or
+	 * widget connected is gone. Resolves to what the page's
+	 * `window.backgroundLaunch(background)` returned.
+	 */
+	connectBackground<T = unknown>(entry: string): Promise<T> {
+		return connectBackgroundPage(this.#app, entry, { id: this.#id, endEvent: 'app-instance-closed' },
+			() => new BackgroundInstance(this.#app, this.#context)) as Promise<T>;
 	}
 
 	/**
@@ -640,6 +715,48 @@ export class ApplicationInstance {
 			}
 		}
 		return true;
+	}
+}
+
+/**
+ * A background page of an app, handed to the page's
+ * `window.backgroundLaunch(background)`. What that function returns is what
+ * `connectBackground` gives the app's windows and widgets.
+ */
+export class BackgroundInstance {
+	#app: Application;
+	#context: WebtopContext;
+	#api: AppScopedApi;
+	#beforeEndCallback: (() => Promise<void> | void) | null = null;
+
+	constructor(app: Application, context: WebtopContext) {
+		this.#app = app;
+		this.#context = context;
+		this.#api = new AppScopedApi(app);
+	}
+
+	get app() { return this.#app; }
+	get currentUser() { return this.#context.currentUser; }
+	/** The shell's API; `api.notices.publish` names this app on a notice that names none. */
+	get api(): WebtopAPI { return this.#api.of(this.#context.api); }
+	get util() { return this.#context.util; }
+
+	/**
+	 * Set what the page does before it ends, once the last window or widget
+	 * connected is gone: stop, save. It cannot keep the page; the shell waits
+	 * for it for a few seconds.
+	 */
+	setBeforeEndCallback(callback: (() => Promise<void> | void) | null): void {
+		this.#beforeEndCallback = callback;
+	}
+
+	/** Called by the shell before it takes the page away. */
+	async finish(): Promise<void> {
+		try {
+			await this.#beforeEndCallback?.();
+		} catch (error) {
+			console.error('Error in beforeEnd callback:', error);
+		}
 	}
 }
 
@@ -738,6 +855,12 @@ export class WidgetInstance {
 	/** Opens an app, or a file or folder in an app, as `ApplicationInstance.open` does; a list to choose from is centred on the widget. */
 	open(request: OpenRequest): Promise<OpenResult> {
 		return requestOpen(request, { kind: 'widget', id: this.#id });
+	}
+
+	/** Connect to a background page of this app, as `ApplicationInstance.connectBackground` does. */
+	connectBackground<T = unknown>(entry: string): Promise<T> {
+		return connectBackgroundPage(this.#app, entry, { id: this.#id, endEvent: WIDGET_ENDED_EVENT },
+			() => new BackgroundInstance(this.#app, this.#context)) as Promise<T>;
 	}
 
 	/** Ask the shell to take this placement off the desktop; the beforeRemove callback is consulted first. */

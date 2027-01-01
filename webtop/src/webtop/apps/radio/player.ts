@@ -26,13 +26,12 @@
  * the spectrum view works whenever HLS plays (the element's source is then a
  * same-origin MediaSource).
  *
- * Nothing here is reactive: the app keeps the player outside its reactive
- * data (ichigo.js deep-proxies stored objects) and listens to `onState`.
+ * The player runs in the app's background page (engine.ts), which is not
+ * shown: it only hands out the spectrum's data, and the screens draw it.
  */
 
 import Hls, { ErrorTypes, Events, type ErrorData } from 'hls.js/light';
 import type { Station } from './library.js';
-import { drawSpectrum, DEFAULT_SPECTRUM_COLORS, type SpectrumColors } from './spectrum-canvas.js';
 
 export type PlayerState = 'idle' | 'loading' | 'playing' | 'stopped' | 'error';
 export type PlayerErrorKind = 'generic' | 'network' | 'unsupported' | 'mixedContent' | 'hls' | 'hlsNetwork';
@@ -78,10 +77,6 @@ export class RadioPlayer {
 	#analyser: AnalyserNode | null = null;
 	#spectrum: Uint8Array<ArrayBuffer> | null = null;
 
-	#canvas: HTMLCanvasElement | null = null;
-	#raf = 0;
-	#colors: SpectrumColors = { ...DEFAULT_SPECTRUM_COLORS };
-
 	constructor(events: PlayerEvents) {
 		this.#events = events;
 		this.#corsEl = this.#createElement(true);
@@ -116,18 +111,11 @@ export class RadioPlayer {
 		this.#plainEl.muted = muted;
 	}
 
-	/** Canvas the spectrum is drawn on; null detaches. */
-	attachCanvas(canvas: HTMLCanvasElement | null): void {
-		this.#canvas = canvas;
-		if (canvas) {
-			this.#startDrawing();
-		} else {
-			this.#stopDrawing();
-		}
-	}
-
-	setColors(colors: Partial<SpectrumColors>): void {
-		this.#colors = { ...this.#colors, ...colors };
+	/** The frequency data of this moment (the same array each time), or null while there is none. */
+	readSpectrum(): Uint8Array | null {
+		if (!this.analyserAvailable || !this.#active || this.#active.paused || !this.#analyser || !this.#spectrum) return null;
+		this.#analyser.getByteFrequencyData(this.#spectrum);
+		return this.#spectrum;
 	}
 
 	async play(station: Station): Promise<void> {
@@ -213,7 +201,6 @@ export class RadioPlayer {
 	destroy(): void {
 		this.#attempt++;
 		this.#detach();
-		this.#stopDrawing();
 		this.#station = null;
 		if (this.#ctx) {
 			this.#ctx.close().catch(() => { /* ignored */ });
@@ -446,38 +433,5 @@ export class RadioPlayer {
 			});
 			navigator.mediaSession.playbackState = 'playing';
 		} catch { /* ignored */ }
-	}
-
-	// -------------------------------------------------------------------------
-	// Spectrum view
-
-	#startDrawing(): void {
-		if (this.#raf) return;
-		const frame = () => {
-			this.#raf = 0;
-			if (!this.#canvas) return;
-			this.#draw();
-			this.#raf = requestAnimationFrame(frame);
-		};
-		this.#raf = requestAnimationFrame(frame);
-	}
-
-	#stopDrawing(): void {
-		if (this.#raf) {
-			cancelAnimationFrame(this.#raf);
-			this.#raf = 0;
-		}
-	}
-
-	#draw(): void {
-		const canvas = this.#canvas;
-		if (!canvas) return;
-		const live = this.analyserAvailable && this.#active && !this.#active.paused;
-		if (live && this.#analyser && this.#spectrum) {
-			this.#analyser.getByteFrequencyData(this.#spectrum);
-			drawSpectrum(canvas, this.#spectrum, this.#colors);
-		} else {
-			drawSpectrum(canvas, null, this.#colors);
-		}
 	}
 }

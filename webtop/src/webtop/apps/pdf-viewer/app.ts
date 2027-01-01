@@ -1162,6 +1162,8 @@ export const App = {
 			if (dropped.length > 0) {
 				for (const d of dropped) {
 					await vm.loadFile(d.path, 0, d.ref);
+					// The shell records the files it opens; a dropped one it does not see.
+					vm.instance.api.history?.recordOpened({ location: d.path, name: d.ref?.name, mimeType: d.ref?.mimeType });
 				}
 				return;
 			}

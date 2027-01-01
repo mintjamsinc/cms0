@@ -1,0 +1,296 @@
+@charset "utf-8";
+
+/* ============================================================================
+ * Dashboard — the "My day" widget
+ *
+ * The page fills the widget's frameless iframe, so the media queries below
+ * are about the size of the widget, and the layout follows it while it is
+ * being resized. A cell of the desktop grid is 6rem, and 6.5rem with the gap:
+ * one row is 6rem high, two are 12.5rem, three 19rem.
+ *
+ *   one row high         the numbers alone, without the heading
+ *   two rows high        the numbers; the list beside them when it is wide
+ *   three rows or more   the list below the numbers, or beside them when wide
+ * ============================================================================ */
+
+html,
+body {
+	height: 100%;
+}
+
+.day {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+	padding: 0.5rem 0.75rem 0.75rem;
+	border: 1px solid var(--island-border-color);
+	border-radius: 0.75rem;
+	background: var(--island-bg);
+	box-shadow: inset 0 0 0 1px var(--island-rim-color);
+	overflow: hidden;
+	user-select: none;
+}
+
+.day button {
+	font: inherit;
+	color: inherit;
+}
+
+/* Heading: the title on the left, the button on the right, the centre left
+ * to the shell's grip. */
+.day-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex: none;
+	gap: 2rem;
+	height: 1.75rem;
+	margin-right: -0.375rem;
+	color: var(--text-soft-color);
+	cursor: grab;
+}
+
+.day-title {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.5rem;
+	min-width: 0;
+	font-weight: 600;
+}
+
+.day-title span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.day-actions {
+	display: inline-flex;
+	align-items: center;
+	flex: none;
+	gap: 0.25rem;
+}
+
+.day-actions .btn-icon {
+	width: 1.75rem;
+	height: 1.75rem;
+}
+
+.day-message {
+	display: flex;
+	flex: 1;
+	align-items: center;
+	justify-content: center;
+	text-align: center;
+	color: var(--text-soft-color);
+}
+
+.day-body {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: 0.5rem;
+	min-height: 0;
+}
+
+/* The numbers. They take the whole body until the list is shown. */
+.day-kpis {
+	display: grid;
+	flex: 1;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	align-content: space-evenly;
+	gap: 0.25rem;
+	min-height: 0;
+}
+
+/* From the top, so that the numbers of a row stand on one line whether their
+ * names take one line or two. */
+.day-kpi {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: flex-start;
+	gap: 0.125rem;
+	min-width: 0;
+	min-height: 0;
+	padding: 0.25rem;
+	border: 0;
+	border-radius: 0.5rem;
+	background: transparent;
+	text-align: center;
+	cursor: pointer;
+}
+
+.day-kpi:disabled,
+.day-row:disabled {
+	cursor: default;
+}
+
+.day-kpi:hover:enabled,
+.day-row:hover:enabled {
+	background: color-mix(in srgb, var(--primary-color) 10%, transparent);
+}
+
+.day-kpi:focus-visible,
+.day-row:focus-visible {
+	outline: 2px solid var(--primary-color);
+	outline-offset: -2px;
+}
+
+/* Grows with the widget. */
+.day-kpi-value {
+	font-size: clamp(1.25rem, 6vmin + 0.5rem, 2.5rem);
+	font-weight: 700;
+	line-height: 1.1;
+	font-variant-numeric: tabular-nums;
+}
+
+.day-kpi-label {
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	overflow: hidden;
+	max-width: 100%;
+	color: var(--text-soft-color);
+	font-size: 11px;
+	line-height: 1.25;
+	overflow-wrap: anywhere;
+	text-wrap: balance;
+}
+
+.dash-value-danger {
+	color: var(--danger-color);
+}
+
+.dash-value-warn {
+	color: var(--warning-color);
+}
+
+/* What to do next. */
+.day-next {
+	display: none;
+	flex: 1;
+	flex-direction: column;
+	min-width: 0;
+	min-height: 0;
+}
+
+.day-next-title {
+	flex: none;
+	padding: 0 0.375rem 0.125rem;
+	color: var(--text-soft-color);
+	font-size: 12px;
+	font-weight: 600;
+}
+
+.day-rows {
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+}
+
+.day-row {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	width: 100%;
+	padding: 0.25rem 0.375rem;
+	border: 0;
+	border-radius: 0.375rem;
+	background: transparent;
+	text-align: left;
+	line-height: 1.35;
+	cursor: pointer;
+}
+
+.day-row-main {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-width: 0;
+}
+
+.day-row-title,
+.day-row-sub {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.day-row-title {
+	font-weight: 600;
+}
+
+.day-row-sub,
+.day-empty {
+	color: var(--text-soft-color);
+	font-size: 11px;
+}
+
+.day-empty {
+	padding: 0.25rem 0.375rem;
+	font-size: 12px;
+}
+
+/* Narrow: the numbers two by two. */
+@media (max-width: 16rem) {
+	.day-kpis {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+}
+
+/* Three rows high or more: the list below the numbers. */
+@media (min-height: 16rem) {
+	.day-kpis {
+		flex: none;
+	}
+
+	.day-next {
+		display: flex;
+	}
+}
+
+/* Wide, and more than one row high: the list beside the numbers. */
+@media (min-width: 24rem) and (min-height: 9rem) and (max-height: 15.99rem),
+	(min-width: 36rem) and (min-height: 16rem) {
+	.day-body {
+		flex-direction: row;
+		gap: 0.75rem;
+	}
+
+	.day-kpis {
+		flex: 0 0 40%;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+
+	.day-next {
+		display: flex;
+	}
+}
+
+/* One row high: no room for the heading. */
+@media (max-height: 8.99rem) {
+	.day {
+		padding: 0.5rem;
+	}
+
+	.day-head {
+		display: none;
+	}
+}
+
+/* One row high and narrow: each number with its name beside it. */
+@media (max-height: 8.99rem) and (max-width: 16rem) {
+	.day-kpi {
+		flex-direction: row;
+		justify-content: flex-start;
+		gap: 0.375rem;
+		text-align: left;
+	}
+
+	.day-kpi-label {
+		font-size: 10px;
+	}
+}

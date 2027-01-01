@@ -19,3 +19,26 @@ customWindowControls: true
 # One player per desktop: a second launch focuses the running one instead of
 # starting a second stream.
 singleton: true
+# The window and the mini player are two screens of one player, which runs in
+# the app's background page (background.html, engine.ts): the user switches
+# between them while the station plays on.
+extensions:
+  widgets:
+    mini:
+      title: Radio Mini Player
+      entry: mini.html
+      width: 300
+      height: 128
+      resizable: true
+      minWidth: 220
+      minHeight: 72
+      multiple: false
+      # It takes the window's place, so it starts above the other windows.
+      layer: pinned
+      cells:
+        width: 3
+        height: 1
+        minWidth: 2
+        minHeight: 1
+        maxWidth: 4
+        maxHeight: 2

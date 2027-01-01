@@ -1,11 +1,12 @@
 /**
  * Radio Application
  *
- * Internet radio player. The browser's <audio> element plays the station's
- * stream directly (see player.ts); stations come from the Radio Browser
- * directory (radio-browser.ts) or are added by hand; favorites, history and
- * settings are kept per user in the system workspace (library.ts). The track
- * title is read from the ICY metadata by icy.groovy next to this file.
+ * Internet radio player: the window, where stations are found and kept.
+ * Stations come from the Radio Browser directory (radio-browser.ts) or are
+ * added by hand. What plays, and the user's library, belong to the engine
+ * (engine.ts) in the app's background page, which this window shares with the
+ * mini player (mini.ts): the window shows the engine's state and calls its
+ * methods, and the station plays on when the user switches between the two.
  */
 
 import { VDOM } from '@mintjamsinc/ichigojs';
@@ -19,37 +20,30 @@ import {
 	translate,
 } from "../../composables/use-localization.js";
 import { RadioBrowserClient, type DirectoryFacet, type StationOrder } from './radio-browser.js';
-import {
-	LibraryStore,
-	emptyLibrary,
-	newCustomStationId,
-	pushRecent,
-	type Library,
-	type Station,
-} from './library.js';
-import { RadioPlayer, isHlsStation, type PlayerState, type PlayerErrorKind, type PlayerStateDetail } from './player.js';
+import { emptyLibrary, newCustomStationId, type Library, type Station } from './library.js';
+import { BACKGROUND_PAGE, MINI_WIDGET, copyState, type RadioEngine, type RadioState } from './engine.js';
+import { SpectrumView } from './spectrum-view.js';
+import type { PlayerErrorKind, PlayerState } from './player.js';
 
 type View = 'discover' | 'favorites' | 'recent' | 'mine';
 
-// The player, directory client and store live OUTSIDE reactive data:
-// ichigo.js wraps stored objects in deep Proxies, which would break the
-// media elements and AudioContext the player holds.
-let player: RadioPlayer | null = null;
+// The engine, the directory client and the spectrum live OUTSIDE reactive
+// data: ichigo.js wraps stored objects in deep Proxies.
+let engine: RadioEngine | null = null;
+let unsubscribe: (() => void) | null = null;
 let directory: RadioBrowserClient | null = null;
-let store: LibraryStore | null = null;
+const spectrum = new SpectrumView();
 
-let icyTimer: ReturnType<typeof setInterval> | null = null;
-let elapsedTimer: ReturnType<typeof setInterval> | null = null;
-let sleepTimer: ReturnType<typeof setTimeout> | null = null;
-let sleepTick: ReturnType<typeof setInterval> | null = null;
+// Repaints what goes by the clock: the time played, the sleep timer.
+let clockTimer: ReturnType<typeof setInterval> | null = null;
 let statusTimer: ReturnType<typeof setTimeout> | null = null;
-let playingSince = 0;
 // Pending confirmation action; a function is kept out of reactive data.
 let confirmAction: (() => void) | null = null;
 // Sequence number of the latest directory query; older replies are dropped.
 let querySeq = 0;
 
-const ICY_INTERVAL_MS = 15000;
+/** How long a mini player just placed may take to start before the window stays. */
+const MINI_START_MS = 10000;
 const SLEEP_OPTIONS = [0, 15, 30, 60, 90];
 // Facet rows shown before "Show more".
 const FACET_PREVIEW = { country: 8, language: 6, tag: 16 };
@@ -89,11 +83,16 @@ const App = {
 			// Playback
 			current: null as Station | null,
 			player: { state: 'idle' as PlayerState, error: '' as PlayerErrorKind | '', analyser: false },
-			now: { title: '', name: '', genre: '', bitrate: '', elapsed: '' },
+			now: { title: '', name: '', genre: '', bitrate: '' },
+			playingSince: 0,
+			clock: Date.now(),
 			volume: 80,
 			muted: false,
 			sleepMinutes: 0,
-			sleep: { remaining: 0 },
+			sleepUntil: 0,
+
+			// Whether the window is on its way to become the mini player.
+			isSwitching: false,
 
 			// Favicons that failed to load; shown as the placeholder glyph.
 			brokenIcons: {} as Record<string, boolean>,
@@ -236,6 +235,23 @@ const App = {
 			const key = kind && fallbacks[kind] ? kind : 'generic';
 			return this.t(`app.radio.error.${key}`, undefined, fallbacks[key] || 'The stream could not be played.');
 		},
+		/** How long the station has been playing, as "mm:ss" or "h:mm:ss". */
+		elapsed(): string {
+			if (!this.playingSince) return '';
+			const total = Math.max(0, Math.floor((this.clock - this.playingSince) / 1000));
+			const h = Math.floor(total / 3600);
+			const mm = String(Math.floor((total % 3600) / 60)).padStart(2, '0');
+			const ss = String(total % 60).padStart(2, '0');
+			return h ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+		},
+		/** The minutes left on the sleep timer, 0 when it is off. */
+		sleepRemaining(): number {
+			return this.sleepUntil ? Math.max(1, Math.ceil((this.sleepUntil - this.clock) / 60000)) : 0;
+		},
+		/** Widgets are for signed-in users. */
+		canSwitchToMini(): boolean {
+			return !!this.instance?.currentUser?.id && !this.instance.currentUser.isAnonymous;
+		},
 		nowBitrate(): string {
 			return this.now.bitrate || (this.current?.bitrate ? String(this.current.bitrate) : '');
 		},
@@ -265,6 +281,8 @@ const App = {
 				}
 				if (type === 'theme-changed') {
 					document.documentElement.dataset.theme = payload.theme;
+				} else if (type === 'app-reopen' && payload.options?.switchFrom === MINI_WIDGET) {
+					vm.hideMini();
 				}
 			};
 			window.addEventListener('message', vm.messageListener);
@@ -283,37 +301,18 @@ const App = {
 					console.warn('[Radio] Failed to load component templates:', e);
 				}
 
-				player = new RadioPlayer({
-					onState: (state, detail) => vm.onPlayerState(state, detail),
-				});
 				directory = new RadioBrowserClient();
-				store = new LibraryStore({
-					userId: instance.currentUser?.id || '',
-					db: instance.api.db,
-					content: instance.api.systemContent,
-				});
+				engine = await instance.connectBackground<RadioEngine>(BACKGROUND_PAGE);
+				unsubscribe = engine.subscribe('window', (changed) => vm.onEngineState(changed));
+				clockTimer = setInterval(() => { vm.clock = Date.now(); }, 1000);
 
 				instance.setBeforeCloseCallback(async () => {
-					vm.clearSleepTimer();
-					player?.destroy();
-					try {
-						await store?.flush();
-					} catch (e) {
-						console.warn('[Radio] Library could not be saved on close:', e);
-					}
+					// The station plays on only where a mini player is left to stop it with.
+					const widgets = await instance.listWidgets();
+					if (!widgets.some((w) => w.widget === MINI_WIDGET && w.visible)) engine?.stop();
+					vm.disconnect();
 					return true;
 				});
-
-				try {
-					vm.library = await store.load();
-				} catch (e) {
-					console.warn('[Radio] Library could not be loaded:', e);
-				}
-				vm.volume = Math.round((vm.library.settings.volume ?? 0.8) * 100);
-				vm.muted = !!vm.library.settings.muted;
-				vm.current = vm.library.settings.lastStation || null;
-				player.setVolume(vm.volume / 100);
-				player.setMuted(vm.muted);
 
 				vm.isReady = true;
 				await new Promise<void>((resolve) => vm.$nextTick(() => resolve()));
@@ -321,6 +320,7 @@ const App = {
 				this.$nextTick(() => {
 					instance.notifyLaunched();
 				});
+				vm.hideMini();
 
 				vm.loadDirectory();
 			};
@@ -329,11 +329,70 @@ const App = {
 			if (this.messageListener) {
 				window.removeEventListener('message', this.messageListener);
 			}
-			this.stopIcyPolling();
-			this.stopElapsed();
-			this.clearSleepTimer();
-			player?.destroy();
-			player = null;
+			this.disconnect();
+		},
+		/** Lets go of the engine; the window is closing. */
+		disconnect() {
+			unsubscribe?.();
+			unsubscribe = null;
+			spectrum.stop();
+			if (clockTimer) clearInterval(clockTimer);
+			clockTimer = null;
+		},
+
+		/** Takes up what the engine says has changed. */
+		onEngineState(changed: Partial<RadioState>) {
+			if (changed.library) this.library = copyState(changed.library);
+			if (changed.current !== undefined) this.current = copyState(changed.current);
+			if (changed.player) this.player = copyState(changed.player);
+			if (changed.now) this.now = copyState(changed.now);
+			if (changed.playingSince !== undefined) {
+				this.playingSince = changed.playingSince;
+				this.clock = Date.now();
+			}
+			if (changed.volume !== undefined) this.volume = changed.volume;
+			if (changed.muted !== undefined) this.muted = changed.muted;
+			if (changed.sleep) {
+				this.sleepMinutes = changed.sleep.minutes;
+				this.sleepUntil = changed.sleep.until;
+				this.clock = Date.now();
+			}
+		},
+
+		// =====================================================================
+		// Mini player
+		// =====================================================================
+
+		/** Hides the mini player while this window is open; the shell shows it again when the window closes. */
+		async hideMini() {
+			const { instance } = this;
+			if (!instance) return;
+			for (const w of await instance.listWidgets()) {
+				if (w.widget === MINI_WIDGET) instance.setWidgetVisible(w.id, false);
+			}
+		},
+
+		/**
+		 * Puts the mini player in the window's place: shows the one on the
+		 * desktop, or places one and waits for it to be there. The window stays
+		 * when that fails (the shell says so when the desktop is full).
+		 */
+		async switchToMini() {
+			const vm = this;
+			const { instance } = vm;
+			if (!instance || !engine || vm.isSwitching) return;
+			vm.isSwitching = true;
+			try {
+				const placed = (await instance.listWidgets()).find((w: { widget: string }) => w.widget === MINI_WIDGET);
+				if (placed) {
+					instance.revealWidget(placed.id);
+				} else if (!(await instance.addWidget(MINI_WIDGET))) {
+					return;
+				}
+				if (await engine.waitForScreen('mini', MINI_START_MS)) instance.requestClose();
+			} finally {
+				vm.isSwitching = false;
+			}
 		},
 
 		// =====================================================================
@@ -536,23 +595,7 @@ const App = {
 		},
 
 		playStation(station: Station) {
-			const vm = this;
-			if (!player) return;
-			const copy: Station = { ...station, tags: [...(station.tags || [])] };
-			vm.current = copy;
-			vm.now = { title: '', name: '', genre: '', bitrate: '', elapsed: '' };
-			playingSince = 0;
-			vm.stopIcyPolling();
-			vm.stopElapsed();
-
-			player.play(copy);
-
-			pushRecent(vm.library, copy);
-			vm.library.settings.lastStation = copy;
-			vm.saveLibrary();
-			if (copy.source === 'directory' && directory) {
-				directory.countClick(copy.id);
-			}
+			this.reportSave(engine?.play(station));
 		},
 		togglePlayStation(station: Station) {
 			if (this.isCurrent(station) && this.isActive) {
@@ -562,154 +605,32 @@ const App = {
 			}
 		},
 		togglePlay() {
-			if (this.isActive) {
-				this.stopPlayback();
-			} else if (this.current) {
-				this.playStation(this.current);
-			}
+			this.reportSave(engine?.toggle(), true);
 		},
 		stopPlayback() {
-			player?.stop();
-		},
-
-		onPlayerState(state: PlayerState, detail: PlayerStateDetail) {
-			const vm = this;
-			vm.player.state = state;
-			vm.player.error = detail.error || '';
-			vm.player.analyser = detail.analyser;
-
-			if (state === 'playing') {
-				if (!playingSince) playingSince = Date.now();
-				vm.startElapsed();
-				vm.startIcyPolling();
-			} else if (state !== 'loading') {
-				playingSince = 0;
-				vm.now.elapsed = '';
-				vm.stopElapsed();
-				vm.stopIcyPolling();
-				vm.clearSleepTimer();
-			}
+			engine?.stop();
 		},
 
 		onSpectrumMounted($ctx: { element: HTMLCanvasElement }) {
-			player?.attachCanvas($ctx.element);
+			if (engine) spectrum.start($ctx.element, engine);
 		},
 		onSpectrumUnmount() {
-			player?.attachCanvas(null);
-		},
-
-		// ---- Track title (ICY metadata via icy.groovy) ----
-
-		startIcyPolling() {
-			this.stopIcyPolling();
-			// HLS carries no ICY metadata: the playlist is plain HTTP.
-			if (this.current && isHlsStation(this.current)) return;
-			this.pollIcy();
-			icyTimer = setInterval(() => this.pollIcy(), ICY_INTERVAL_MS);
-		},
-		stopIcyPolling() {
-			if (icyTimer) {
-				clearInterval(icyTimer);
-				icyTimer = null;
-			}
-		},
-		async pollIcy() {
-			const vm = this;
-			const station = vm.current;
-			if (!station || vm.player.state !== 'playing') return;
-			try {
-				const res = await fetch(`icy.groovy?url=${encodeURIComponent(station.url)}`, { cache: 'no-store' });
-				if (!res.ok) return;
-				const meta = await res.json();
-				if (!meta?.ok || !vm.current || vm.current.id !== station.id) return;
-				const title = (meta.title || '').trim();
-				if (title !== vm.now.title) {
-					vm.now.title = title;
-					player?.setNowPlaying(title);
-				}
-				vm.now.name = meta.name || '';
-				vm.now.genre = meta.genre || '';
-				vm.now.bitrate = meta.bitrate ? String(meta.bitrate) : '';
-			} catch {
-				// The title is decoration; playback is unaffected.
-			}
-		},
-
-		// ---- Elapsed time ----
-
-		startElapsed() {
-			this.stopElapsed();
-			this.updateElapsed();
-			elapsedTimer = setInterval(() => this.updateElapsed(), 1000);
-		},
-		stopElapsed() {
-			if (elapsedTimer) {
-				clearInterval(elapsedTimer);
-				elapsedTimer = null;
-			}
-		},
-		updateElapsed() {
-			if (!playingSince) return;
-			const total = Math.floor((Date.now() - playingSince) / 1000);
-			const h = Math.floor(total / 3600);
-			const m = Math.floor((total % 3600) / 60);
-			const s = total % 60;
-			const mm = String(m).padStart(2, '0');
-			const ss = String(s).padStart(2, '0');
-			this.now.elapsed = h ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+			spectrum.stop();
 		},
 
 		// ---- Volume ----
 
 		onVolumeInput(event: Event) {
-			const value = Number((event.target as HTMLInputElement).value);
-			this.volume = value;
-			player?.setVolume(value / 100);
-			if (this.muted && value > 0) {
-				this.muted = false;
-				player?.setMuted(false);
-			}
-			this.library.settings.volume = value / 100;
-			this.library.settings.muted = this.muted;
-			this.saveLibrary(true);
+			this.reportSave(engine?.setVolume(Number((event.target as HTMLInputElement).value)), true);
 		},
 		toggleMute() {
-			this.muted = !this.muted;
-			player?.setMuted(this.muted);
-			this.library.settings.muted = this.muted;
-			this.saveLibrary(true);
+			this.reportSave(engine?.toggleMute(), true);
 		},
 
 		// ---- Sleep timer ----
 
 		onSleepChange(minutes: number) {
-			this.setSleep(Number(minutes) || 0);
-		},
-		setSleep(minutes: number) {
-			const vm = this;
-			vm.clearSleepTimer();
-			vm.sleepMinutes = minutes;
-			if (!minutes) return;
-			vm.sleep.remaining = minutes;
-			sleepTimer = setTimeout(() => {
-				vm.clearSleepTimer();
-				vm.stopPlayback();
-			}, minutes * 60000);
-			sleepTick = setInterval(() => {
-				vm.sleep.remaining = Math.max(0, vm.sleep.remaining - 1);
-			}, 60000);
-		},
-		clearSleepTimer() {
-			if (sleepTimer) {
-				clearTimeout(sleepTimer);
-				sleepTimer = null;
-			}
-			if (sleepTick) {
-				clearInterval(sleepTick);
-				sleepTick = null;
-			}
-			this.sleep.remaining = 0;
-			this.sleepMinutes = 0;
+			engine?.setSleep(Number(minutes) || 0);
 		},
 
 		// =====================================================================
@@ -720,13 +641,7 @@ const App = {
 			return this.library.favorites.some((s: Station) => s.id === id);
 		},
 		toggleFavorite(station: Station) {
-			const vm = this;
-			if (vm.isFavorite(station.id)) {
-				vm.library.favorites = vm.library.favorites.filter((s: Station) => s.id !== station.id);
-			} else {
-				vm.library.favorites = [...vm.library.favorites, { ...station, tags: [...(station.tags || [])] }];
-			}
-			vm.saveLibrary();
+			this.reportSave(engine?.toggleFavorite(station));
 		},
 
 		clearRecents() {
@@ -734,10 +649,7 @@ const App = {
 			vm.openConfirm(
 				vm.t('app.radio.recent.clear', undefined, 'Clear history'),
 				vm.t('app.radio.recent.empty', undefined, 'Stations you play show up here.'),
-				() => {
-					vm.library.recents = [];
-					vm.saveLibrary();
-				},
+				() => vm.reportSave(engine?.clearRecents()),
 			);
 		},
 
@@ -791,14 +703,7 @@ const App = {
 				source: 'custom',
 			};
 
-			if (existing) {
-				vm.library.custom = vm.library.custom.map((s: Station) => s.id === station.id ? station : s);
-				vm.library.favorites = vm.library.favorites.map((s: Station) => s.id === station.id ? station : s);
-				if (vm.current?.id === station.id) vm.current = { ...station, tags: [...station.tags] };
-			} else {
-				vm.library.custom = [...vm.library.custom, station];
-			}
-			vm.saveLibrary();
+			vm.reportSave(engine?.saveCustomStation(station));
 			vm.view = 'mine';
 			d.visible = false;
 		},
@@ -807,23 +712,16 @@ const App = {
 			vm.openConfirm(
 				vm.t('app.radio.mine.remove', undefined, 'Remove station'),
 				vm.t('app.radio.mine.removeConfirm', { name: station.name }, `Remove "${station.name}" from your stations?`),
-				() => {
-					if (vm.current?.id === station.id && vm.isActive) vm.stopPlayback();
-					vm.library.custom = vm.library.custom.filter((s: Station) => s.id !== station.id);
-					vm.library.favorites = vm.library.favorites.filter((s: Station) => s.id !== station.id);
-					vm.library.recents = vm.library.recents.filter((r: { station: Station }) => r.station.id !== station.id);
-					vm.saveLibrary();
-				},
+				() => vm.reportSave(engine?.removeCustomStation(station.id)),
 			);
 		},
 
-		saveLibrary(quiet = false) {
+		/** Says how a save the engine has begun ended; `quiet` only when it failed. */
+		reportSave(saved: Promise<void> | undefined, quiet = false) {
 			const vm = this;
-			if (!store) return;
-			store.save(vm.library).then(() => {
+			saved?.then(() => {
 				if (!quiet) vm.showStatus(vm.t('app.radio.status.saved', undefined, 'Library saved'));
-			}).catch((e: unknown) => {
-				console.warn('[Radio] Library could not be saved:', e);
+			}, () => {
 				vm.showStatus(vm.t('app.radio.status.saveFailed', undefined, 'Library could not be saved to the server'));
 			});
 		},

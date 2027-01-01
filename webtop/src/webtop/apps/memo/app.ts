@@ -2156,7 +2156,10 @@ export const App = {
 				for (const it of items) {
 					// A file of the repository or of cloud storage opens in its own tab.
 					const ref = isImg(it) ? null : fileRefOfDragItem(it);
-					if (ref) await vm.loadFile(it.path, ref);
+					if (!ref) continue;
+					await vm.loadFile(it.path, ref);
+					// The shell records the files it opens; a dropped one it does not see.
+					vm.instance.api.history?.recordOpened({ location: it.path, name: ref.name, mimeType: ref.mimeType });
 				}
 				return;
 			}

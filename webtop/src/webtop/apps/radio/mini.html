@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0, user-scalable=no">
+	<title>Radio Mini Player</title>
+	<!-- The Webtop runtime: its import map comes before any module script. -->
+	<script src="../../runtime/boot.js"></script>
+
+	<!-- Bootstrap Icons (bundled with webtop; see webtop/rollup.config.js) -->
+	<link rel="stylesheet" href="../../vendor/bootstrap-icons/bootstrap-icons.min.css">
+
+	<!-- Default CSS -->
+	<link href="./assets/css/mini.css?v=__BUILD_VERSION__" rel="stylesheet" />
+	<link href="../../assets/css/webtop-app.css" rel="stylesheet" />
+</head>
+
+<body>
+	<!-- The mini player: the `mini` widget (see mini.ts). The shell draws the
+	     grip at the top centre on hover, so the bar keeps its centre free. -->
+	<div id="mini" v-cloak class="mini window-drag-region" @mounted="onMounted" @unmount="onUnmount">
+		<template v-if="isReady">
+			<div class="mini-bar">
+				<span class="mini-state" :class="{on: player.state === 'playing', loading: player.state === 'loading', error: player.state === 'error'}">
+					<span class="mini-dot"></span><span class="mini-state-label">{{ stateLabel }}</span>
+				</span>
+				<button type="button" class="btn-icon mini-full" @click="openFull"
+					:title="t('app.radio.mini.full', undefined, 'Switch to the full player')">
+					<i class="bi bi-arrows-angle-expand"></i>
+				</button>
+			</div>
+
+			<div class="mini-info">
+				<div class="mini-art">
+					<img v-if="current && current.favicon && brokenIcon !== current.id" :src="current.favicon" alt="" draggable="false"
+						@error="brokenIcon = current.id">
+					<i v-else class="bi bi-broadcast"></i>
+				</div>
+				<div class="mini-text">
+					<div class="mini-name text-truncate" :title="current ? current.name : ''">{{ current ? current.name : t('app.radio.mini.empty', undefined, 'No station chosen') }}</div>
+					<div class="mini-track text-truncate" :title="detail">{{ detail }}</div>
+				</div>
+			</div>
+
+			<div class="mini-controls">
+				<button type="button" class="btn-icon mini-step" :disabled="!canStep" @click="step(-1)"
+					:title="t('app.radio.mini.previous', undefined, 'Previous favorite')">
+					<i class="bi bi-skip-start-fill"></i>
+				</button>
+				<button type="button" class="mini-play" :class="{playing: isActive}" :disabled="!current" @click="togglePlay"
+					:title="isActive ? t('app.radio.station.stop', undefined, 'Stop') : t('app.radio.station.play', undefined, 'Play')">
+					<i class="bi" :class="isActive ? 'bi-stop-fill' : 'bi-play-fill'"></i>
+				</button>
+				<button type="button" class="btn-icon mini-step" :disabled="!canStep" @click="step(1)"
+					:title="t('app.radio.mini.next', undefined, 'Next favorite')">
+					<i class="bi bi-skip-end-fill"></i>
+				</button>
+				<div class="mini-volume">
+					<button type="button" class="btn-icon" @click="toggleMute"
+						:title="muted ? t('app.radio.player.unmute', undefined, 'Unmute') : t('app.radio.player.mute', undefined, 'Mute')">
+						<i class="bi" :class="muted ? 'bi-volume-mute-fill' : (volume > 50 ? 'bi-volume-up-fill' : 'bi-volume-down-fill')"></i>
+					</button>
+					<input type="range" min="0" max="100" step="1" :value="volume" @input="onVolumeInput"
+						:title="t('app.radio.player.volume', undefined, 'Volume')">
+				</div>
+			</div>
+		</template>
+	</div>
+
+	<script type="module" src="./mini.js?v=__BUILD_VERSION__"></script>
+</body>
+
+</html>

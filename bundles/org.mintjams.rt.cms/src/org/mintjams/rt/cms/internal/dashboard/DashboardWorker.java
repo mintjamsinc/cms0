@@ -256,11 +256,13 @@ public final class DashboardWorker implements Closeable {
 	/**
 	 * The snapshots of the cards the session's user may see among those the
 	 * apps under {@code appsPath} declare: the current ones, then each as it
-	 * changes. With {@code detailCard}, the detail of that one card instead.
+	 * changes. With {@code only}, those of the named cards alone; a name that
+	 * is no card the user may see is passed over, as a card is that the user
+	 * lost since. With {@code detailCard}, the detail of that one card instead.
 	 * The items are maps of {@code card}, {@code detail}, {@code version},
 	 * {@code at} and {@code data}.
 	 */
-	public Publisher<Object> subscribe(Session callerSession, String appsPath, String timeZone, String detailCard) {
+	public Publisher<Object> subscribe(Session callerSession, String appsPath, String timeZone, Collection<String> only, String detailCard) {
 		if (!(callerSession instanceof org.mintjams.jcr.Session) || ((org.mintjams.jcr.Session) callerSession).isAnonymous()) {
 			throw new IllegalStateException("Sign in to open the Dashboard.");
 		}
@@ -293,7 +295,7 @@ public final class DashboardWorker implements Closeable {
 			keys.add(card.id + DETAIL_SUFFIX);
 		} else {
 			for (CardEntry card : registry.cards.values()) {
-				if (card.root.equals(root) && AppRoles.isOffered(session, card.roles)) {
+				if (card.root.equals(root) && (only == null || only.contains(card.id)) && AppRoles.isOffered(session, card.roles)) {
 					keys.add(card.id);
 				}
 			}
@@ -1361,7 +1363,7 @@ public final class DashboardWorker implements Closeable {
 		}
 	}
 
-	/** One subscription: a Dashboard that is open, or a card maximized in one. */
+	/** One subscription: a Dashboard that is open, a card maximized in one, or a widget that shows some of the cards. */
 	private static final class Feed {
 		/** The apps folder whose cards the subscriber looks at. */
 		final String root;

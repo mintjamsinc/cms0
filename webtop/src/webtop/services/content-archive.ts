@@ -1,8 +1,8 @@
 /**
  * Shared orchestration for downloading JCR content as a single ZIP archive.
  *
- * Used by the Content Browser when the user downloads a folder or a
- * multi-selection: rather than firing one browser download per file, the
+ * Used by the Content Browser and the desktop when the user downloads a folder
+ * or a multi-selection: rather than firing one browser download per file, the
  * selected top-level items are bundled server-side into one ZIP via the async
  * job pattern (`initDownloadArchive` / `appendAllDownloadArchive` /
  * `startDownloadArchive`), with progress streamed over
@@ -17,9 +17,9 @@
  * A single, plain file does not need an archive — callers should download it
  * directly and not route it through here.
  */
-import type { ContentServiceGraphQL } from '../../services/content-service-graphql.js';
-import type { EventHub } from '../../realtime/event-hub.js';
-import type { ImportArchiveOptions, JobProgressEvent, JobStatus } from '../../graphql/types.js';
+import type { ContentServiceGraphQL } from './content-service-graphql.js';
+import type { EventHub } from '../realtime/event-hub.js';
+import type { ImportArchiveOptions, JobProgressEvent, JobStatus } from '../graphql/types.js';
 
 export interface ArchiveItem {
 	path: string;
@@ -80,6 +80,16 @@ export interface DownloadArchiveOptions {
 	 * an ancestor of every item.
 	 */
 	basePath?: string;
+}
+
+/** The ZIP's name for a selection: its first item's, without a file's extension. */
+export function zipFilenameFor(item: { name?: string; isCollection?: boolean }): string {
+	let base = (item.name || '').trim();
+	if (!item.isCollection) {
+		const dot = base.lastIndexOf('.');
+		if (dot > 0) base = base.slice(0, dot);
+	}
+	return (base || 'archive') + '.zip';
 }
 
 const TERMINAL_STATUSES: ReadonlySet<JobStatus> = new Set([

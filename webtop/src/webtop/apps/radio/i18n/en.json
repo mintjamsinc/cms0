@@ -73,5 +73,11 @@
 	"app.radio.facet.more": "Show more",
 	"app.radio.facet.less": "Show less",
 	"app.radio.search.run": "Search",
-	"app.radio.error.hlsNetwork": "The HLS stream could not be loaded. The station may be off the air, or it does not allow the browser to fetch the stream."
+	"app.radio.error.hlsNetwork": "The HLS stream could not be loaded. The station may be off the air, or it does not allow the browser to fetch the stream.",
+	"app.radio.widget.mini.title": "Mini Player",
+	"app.radio.mini.switch": "Switch to the mini player",
+	"app.radio.mini.full": "Switch to the full player",
+	"app.radio.mini.empty": "No station chosen",
+	"app.radio.mini.previous": "Previous favorite",
+	"app.radio.mini.next": "Next favorite"
 }

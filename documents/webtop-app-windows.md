@@ -219,6 +219,67 @@ placed freely) say how it is placed now: the cells it is shown at, which a
 screen too small for it makes fewer. A widget can draw itself differently
 at 1 × 1 and at 2 × 2, say; a change arrives as a message (below).
 
+**A window that stands in for its widget.** A player, say, may have a small
+screen on the desktop and a large one in a window. `instance.setWidgetVisible(id,
+false)`, called from the window, hides one of the app's placements while that
+window is open. Nothing is saved: the placement keeps its place, other
+browsers go on showing it, and its page keeps running. It shows again when the
+app asks for it (`true`, or `revealWidget`) and by itself when the window
+closes, however that happens. `listWidgets()` says which are `visible`.
+
+**An app without a window.** The window is the app's `index.html`. An app
+that offers only widgets, extensions or Dashboard cards leaves that file out
+and ships its `app.yml` with the pages and modules it names:
+
+```
+apps/clock/
+├── app.yml        # extensions.widgets.clock, entry: widget.html
+├── icon.svg
+└── widget.html
+```
+
+There is nothing to set in `app.yml`: the shell goes by whether `index.html`
+is there (`hasWindow` of `App` in GraphQL). Such an app is not in the Start
+Menu, its widgets' menu has no "Open App", and a request to open it
+(`open-app`, or a widget's `openApp()`) opens nothing. Its widgets are placed
+with "Add Widget…" on the desktop.
+
+## Work that outlives a window
+
+Closing a window ends its page, and removing a widget ends the widget's. Work
+that must go on while they come and go — the Radio app's playing — runs in a
+**background page**: a page of the app that the shell opens without showing
+it, one per desktop, shared by the app's windows and widgets.
+
+```js
+// In a window or a widget:
+const engine = await instance.connectBackground('background.html');
+
+// In background.html's script:
+window.backgroundLaunch = async (background) => {
+	const engine = new Engine(background.api);
+	background.setBeforeEndCallback(() => engine.saveAndStop());
+	return engine;            // what connectBackground resolves to
+};
+```
+
+- The path is that of a page inside the app's folder. Nothing is declared in
+  `app.yml`. The page loads the runtime as any page of the app does.
+- The first window or widget that connects opens the page; the others get the
+  same value. The value is the page's own object, not a copy: what a screen
+  subscribed to it must be taken back when the screen goes (`pagehide`), and
+  what is kept in a screen's reactive data is copied first.
+- The page ends when the last window or widget connected is gone. The shell
+  first calls what `setBeforeEndCallback` was given and waits for it, five
+  seconds at most.
+- `background` has `app`, `currentUser`, `api` and `util`. It has no window, so
+  nothing in it asks or shows the user anything.
+- Like every page it ends with the browser tab. It is not shown, so it gets no
+  animation frames: drawing is done by the screens.
+- `connectBackground` is rejected when the page does not define
+  `backgroundLaunch` within ten seconds, or when that fails; the next call
+  tries again.
+
 ## Controls, moving and closing
 
 The shell draws no title bar and no buttons of its own: the page fills the
@@ -441,10 +502,43 @@ does for a flat object; nested ones are copied with
 `JSON.parse(JSON.stringify(value))`. Report the error rather than
 swallow it; the screen looks right until it is opened again.
 
+## What the user used lately
+
+`instance.api.history` is the usage history: the apps started (`apps`), the
+files opened (`opened`) and the files saved (`saved`), 50 of each, newest
+first. It is kept in the browser (IndexedDB), per user and workspace, and
+never on the server. The *Recent Items* widget of the Content Browser shows it
+([webtop-content-browser.md](webtop-content-browser.md)).
+
+The shell records, without the app doing anything:
+
+- an app that is started, except when a session is restored, and except an app
+  the start menu does not show;
+- a file handed to an app with `editor: true` as the launch option `path`;
+- a file such an app writes through `instance.api.content`
+  (`completeMultipartUpload`, `createFile`) or `instance.api.cloud`
+  (`writeUpload`). A name that starts with a dot is left out.
+
+What an app does by itself it records by itself:
+
+```js
+// A file dropped onto the window. `?.`: a Webtop before 1.7.0 has no history.
+instance.api.history?.recordOpened({ location, name, mimeType });
+// A file saved some other way.
+instance.api.history?.recordSaved({ location, name, mimeType });
+```
+
+`location` is a repository path or a `cloud://` location. Both name the app on
+the entry, never throw, and need not be awaited. `list(kind)`,
+`remove(kind, key)` (an app's id, a file's location), `clear(kinds?)` and
+`watch(listener)` read and change the history; `watch` also tells of changes
+made in another tab, and returns the function that ends it.
+
 ## Related code
 
 - `webtop/src/webtop/components/wt-window.html`, `wt-window.ts` — the window: the frame and its `allow`, launching, size, the drag region
 - `webtop/src/webtop/services/webtop-service.ts` — `ApplicationInstance`, `open`
+- `webtop/src/webtop/services/background-pages.ts` — background pages; `index.ts` `setWidgetVisible` hides a widget
 - `webtop/src/webtop/lib/open-request.ts` — what `open` is asked and how the shell reads it: the URL of `path`, the apps for a type; `index.ts` `openRequest` does the opening
 - `webtop/rollup.config.js`, `webtop/scripts/runtime-modules.mjs` — the runtime and `boot.js`; what an app build leaves as imports
 - `webtop/src/webtop/lib/frame-drag.ts` — `window-drag-region`

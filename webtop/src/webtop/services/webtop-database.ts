@@ -177,6 +177,29 @@ export class WebtopDatabase {
 	}
 
 	/**
+	 * Changes a user-scoped setting by what it holds, in one transaction: a
+	 * change made in another tab meanwhile is not lost. `change` gets the
+	 * value (null when there is none) and returns the new one; null deletes
+	 * the setting. It must not wait for anything.
+	 */
+	async updateUserSetting(userID: string, appID: string, key: string, change: (value: any) => any): Promise<void> {
+		const id = WebtopDatabase.buildKey(userID, appID, key);
+		return new Promise((resolve, reject) => {
+			const tx = this.#db.transaction(['settings'], 'readwrite');
+			const store = tx.objectStore('settings');
+			const req = store.get(id);
+			req.onsuccess = () => {
+				const value = change(req.result?.value ?? null);
+				if (value === null) store.delete(id);
+				else store.put({ id, userID, appID, key, value });
+			};
+			tx.oncomplete = () => resolve();
+			tx.onerror = () => reject(tx.error);
+			tx.onabort = () => reject(tx.error);
+		});
+	}
+
+	/**
 	 * Delete a user-scoped setting from the 'settings' store.
 	 */
 	async deleteUserSetting(userID: string, appID: string, key: string): Promise<void> {

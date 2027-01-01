@@ -91,6 +91,10 @@ export interface LibraryStoreServices {
 		completeMultipartUpload(uploadId: string, path: string, name: string, mimeType: string, overwrite?: boolean): Promise<unknown>;
 		abortMultipartUpload(uploadId: string): Promise<boolean>;
 	};
+	/** The change events of the system workspace. */
+	eventHub: {
+		watchNode(path: string, callback: () => void, deep?: boolean): () => void;
+	};
 }
 
 export class LibraryStore {
@@ -106,6 +110,22 @@ export class LibraryStore {
 
 	get #folder(): string {
 		return `/home/users/${this.#services.userId}/radio`;
+	}
+
+	/** Whether a change is waiting to be written, or being written. */
+	get busy(): boolean {
+		return !!this.#pending || !!this.#saving;
+	}
+
+	/** Calls back when the file on the server changes, here or in another browser. */
+	watch(callback: () => void): () => void {
+		return this.#services.eventHub.watchNode(`${this.#folder}/${FILE_NAME}`, callback, true);
+	}
+
+	/** Reads the copy on the server; null when there is none or it cannot be read. */
+	async loadSaved(): Promise<Library | null> {
+		const library = await this.#loadRemote();
+		return library && normalize(library);
 	}
 
 	/** Loads the newer of the local and server copies. */

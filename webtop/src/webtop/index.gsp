@@ -47,7 +47,7 @@
 			</header>
 			<div id="menu-overlay" v-if="isMenuOpen" @click="toggleMenu"></div>
 			<nav id="side-menu" :class="{open: isMenuOpen}">
-				<div class="side-menu-apps">
+				<div class="side-menu-apps" ref="sideMenuApps">
 					<div v-for="app in sortedApps" :key="app.identifier" class="position-relative">
 						<div class="ps-3 d-flex justify-content-between align-items-stretch c-pointer menu-on-hover">
 							<div class="d-flex justify-content-start align-items-center flex-grow-1 pe-1 py-2 overflow-hidden" @click="openApp(app)">
@@ -118,7 +118,8 @@
 					<wt-widget v-for="placement in visibleWidgetPlacements" :key="placement.id" :placement="placement"
 						:z="widgetZIndexes[placement.id]" :desktopWidth="desktopSize.width" :desktopHeight="desktopSize.height"
 						:highlighted="highlightedWidgetID === placement.id" :localization="localization"
-						:cellArea="widgetCellLayout.areas[placement.id] || null"></wt-widget>
+						:cellArea="widgetCellLayout.areas[placement.id] || null"
+						:concealed="!!hiddenWidgets[placement.id]"></wt-widget>
 				</div>
 				<!-- Windows stack inside this layer, so their ever-growing z-index
 				     stays below pinned widgets, the Dock and the menus. -->
@@ -413,6 +414,34 @@
 						<div class="dialog-footer justify-content-center">
 							<button v-if="desktopDeleteMonitor.isFinished" type="button" class="wt" @click="closeDesktopDeleteMonitor">{{ t('common.close') }}</button>
 							<button v-else type="button" class="wt" :disabled="desktopDeleteMonitor.isAborting" @click="requestDesktopDeleteAbort">{{ desktopDeleteMonitor.isAborting ? t('webtop.progress.stopping') : t('webtop.progress.stop') }}</button>
+						</div>
+					</div>
+				</div>
+			</div>
+
+			<!-- Desktop download: the ZIP of a folder or several items being made -->
+			<div v-if="desktopArchiveMonitor" class="session-overlay">
+				<div class="dialog-frame" style="max-width: 30rem;">
+					<div class="island p-2">
+						<div class="dialog-body d-flex flex-column align-items-center text-center">
+							<span v-if="desktopArchiveMonitor.status !== 'failed'" class="loader"></span>
+							<i v-else class="bi bi-exclamation-circle-fill text-danger" style="font-size: 2rem;"></i>
+							<div class="mt-4 w-100 text-truncate">
+								<template v-if="desktopArchiveMonitor.status === 'completed'">{{ t('webtop.download.downloading', { filename: desktopArchiveMonitor.filename }) }}</template>
+								<template v-else-if="desktopArchiveMonitor.currentFile">{{ t('webtop.download.archiving', { file: desktopArchiveMonitor.currentFile }) }}</template>
+								<template v-else>{{ t('webtop.download.preparing') }}</template>
+							</div>
+							<div class="mt-2">
+								<span>{{ t('webtop.download.itemsProgress', { processed: desktopArchiveMonitor.itemsProcessed, total: desktopArchiveMonitor.itemsTotal }) }}</span>
+								<span v-if="desktopArchiveMonitor.itemsArchived > 0" class="ms-2 text-muted">{{ t('webtop.download.itemsArchived', { count: desktopArchiveMonitor.itemsArchived }) }}</span>
+							</div>
+							<div v-if="desktopArchiveMonitor.errorMessage" class="mt-3 text-danger">
+								<i class="bi bi-exclamation-circle me-1"></i>{{ desktopArchiveMonitor.errorMessage }}
+							</div>
+						</div>
+						<div class="dialog-footer justify-content-center">
+							<button v-if="desktopArchiveMonitor.isFinished" type="button" class="wt" @click="closeDesktopArchiveMonitor">{{ t('common.close') }}</button>
+							<button v-else type="button" class="wt" :disabled="desktopArchiveMonitor.isAborting" @click="requestDesktopArchiveAbort">{{ desktopArchiveMonitor.isAborting ? t('webtop.progress.stopping') : t('webtop.progress.stop') }}</button>
 						</div>
 					</div>
 				</div>

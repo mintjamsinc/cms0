@@ -394,8 +394,9 @@ type Subscription {
   What the Dashboard cards show, made on the server. `path` is the apps folder whose apps declare the cards (`extensions.dashboard` of app.yml).
   The current snapshot of every card the subscriber may see comes first, then each snapshot as it changes; nothing is queried by the client.
   `timeZone` (IANA) is the subscriber's, for cards that count by the calendar day.
+  `cards` (`<app relPath>/<name>`) narrows it to the named cards, so that the others are not made for this subscriber; a name that is no card the subscriber may see is passed over.
   """
-  dashboardCards(path: String!, timeZone: String): DashboardCardSnapshot!
+  dashboardCards(path: String!, timeZone: String, cards: [String!]): DashboardCardSnapshot!
 
   """The detail of one card (`<app relPath>/<name>`, declared with `detail: true`), for as long as it is shown maximized."""
   dashboardCardDetail(path: String!, card: String!, timeZone: String): DashboardCardSnapshot!

@@ -127,6 +127,8 @@ export interface SaveDropUi {
 	askConflict(name: string): Promise<ConflictAction>;
 	/** A checked-in file to be overwritten; without it the server refuses the write. */
 	askCheckout?(name: string, baseVersionName: string): Promise<CheckoutAction>;
+	/** Told what was written, also when another item failed. */
+	saved?(entries: SavedEntry[]): void;
 }
 
 export interface SavedEntry {
@@ -368,6 +370,7 @@ async function run(drag: SaveDrag, planned: Planned[], target: SaveTarget, ui: S
 
 	const saved = entries.filter(Boolean) as SavedEntry[];
 	if (drag.saveAsToken && saved.length) announceSaved(drag.saveAsToken, saved);
+	if (saved.length) ui.saved?.(saved);
 	if (failure) throw failure;
 	return saved;
 }

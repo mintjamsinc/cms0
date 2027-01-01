@@ -23,6 +23,7 @@ import { attachFrameDragRegion } from '../lib/frame-drag.js';
 import { WidgetInstance, type Application, type AppWidget, type WidgetCells, type WidgetLayer } from '../services/webtop-service.js';
 import { cellAreaRect, placementRect, type CellArea, type WidgetRect } from '../services/widget-store.js';
 import { remPixels } from '../services/desktop-layout-store.js';
+import { WIDGET_ENDED_EVENT } from '../services/background-pages.js';
 
 /** What the page is told about its cells: the arrangement and the size on the grid. */
 function cellsOf(area: CellArea | null | undefined): WidgetCells | null {
@@ -37,7 +38,7 @@ const FALLBACK_MIN_SIZE = 80;
 
 defineComponent('wt-widget', {
 	template: '#wt-widget',
-	props: ['placement', 'z', 'desktopWidth', 'desktopHeight', 'highlighted', 'localization', 'cellArea'],
+	props: ['placement', 'z', 'desktopWidth', 'desktopHeight', 'highlighted', 'localization', 'cellArea', 'concealed'],
 	emits: ['widget-activated', 'widget-moved', 'widget-cell-preview', 'widget-removed', 'webtop-widget-menu'],
 	data(this: any) {
 		const p = this.placement;
@@ -95,6 +96,9 @@ defineComponent('wt-widget', {
 				width: r.width + 'px',
 				height: r.height + 'px',
 				'z-index': String(vm.z || 0),
+				// Hidden while a window of its app stands in for it
+				// (ApplicationInstance.setWidgetVisible); the page keeps running.
+				display: vm.concealed ? 'none' : undefined,
 			};
 		},
 		contentURL() {
@@ -319,6 +323,8 @@ defineComponent('wt-widget', {
 				vm._.frameDragTeardown = null;
 			}
 			vm.removeOverlay();
+			// However it went: removed here or in another browser, or its app is gone.
+			document.dispatchEvent(new CustomEvent(WIDGET_ENDED_EVENT, { detail: { id: vm.placement.id } }));
 		},
 		// Shell → widget broadcasts, bound via @event.document in the template.
 		onWidgetLaunched(e: CustomEvent) {

@@ -11,7 +11,7 @@ import { isConsentRequired } from "../../services/cloud-service-graphql.js";
 import { readSaveDrag, isSaveDrag, clearSaveDrag, saveDropAllowedAt, writeSaveDrop, uploadBlobToCloud, SaveSourceError, type SaveDrag, type SaveTarget } from "../../lib/save-drop.js";
 import { isGraphQLError } from "../../graphql/client.js";
 import { deleteContentItems, type DeleteJobHandle, type DeleteJobProgress } from "../../services/content-delete.js";
-import { downloadContentAsZip, importContentArchive, type ArchiveJobHandle, type ArchiveJobProgress, type ImportArchiveProgress } from "./content-archive.js";
+import { downloadContentAsZip, importContentArchive, zipFilenameFor, type ArchiveJobHandle, type ArchiveJobProgress, type ImportArchiveProgress } from "../../services/content-archive.js";
 import { BUILD_VERSION } from "../../utils/build-version.js";
 import { Dates } from "../../utils/dates.js";
 import { nodeToInspectorTarget, THUMBNAIL_PROPERTY, type InspectorTarget } from "../../lib/inspector-target.js";
@@ -3289,6 +3289,7 @@ export const App = {
 				monitor,
 				askConflict: () => vm.askConflict(),
 				askCheckout: (name: string, baseVersionName: string) => vm.askCheckout(name, baseVersionName),
+				saved: (entries) => { for (const e of entries) void vm.instance.api.history.recordSaved({ location: e.path, name: e.name, mimeType: e.mimeType }); },
 			});
 			// Taken: the sender's drag data is not needed any more (a sender gone by dragend leaves it).
 			clearSaveDrag();
@@ -5154,7 +5155,7 @@ export const App = {
 
 			const contentService = vm.instance.api.content;
 			const eventHub = vm.instance?.api?.eventHub;
-			const filename = vm._zipFilenameFor(items[0]);
+			const filename = zipFilenameFor(items[0]);
 			// Root the archive at the folder in view — the browsed folder, or the
 			// scope a search ran in (search never leaves currentPath). A selection
 			// made from search results can span folders below that scope; anchoring
@@ -5511,18 +5512,6 @@ export const App = {
 			const sep = parentPath.endsWith('/') ? '' : '/';
 			return parentPath + sep + name;
 		},
-		// Derive the ZIP file name from the first selected item's name, as
-		// requested: a folder keeps its name ("docs" -> "docs.zip"); a file
-		// drops its extension ("report.pdf" -> "report.zip").
-		_zipFilenameFor(item: ContentItem): string {
-			let base = (item?.name || 'archive').trim();
-			if (item && !item.isCollection) {
-				const dot = base.lastIndexOf('.');
-				if (dot > 0) base = base.slice(0, dot);
-			}
-			if (!base) base = 'archive';
-			return base + '.zip';
-		},
 		onDeleteKeydown(event: KeyboardEvent) {
 			const vm = this;
 			if (event.key === 'Enter') {
@@ -5655,7 +5644,8 @@ export const App = {
 					userId: vm.instance.currentUser?.id || null,
 					locale: vm.localization.locale || null,
 				});
-				await contentService.createFile(folder, name, fileType.mimeType, content);
+				const created = await contentService.createFile(folder, name, fileType.mimeType, content);
+				void vm.instance.api.history.recordSaved({ location: created?.path, name, mimeType: fileType.mimeType });
 				vm.closeNewFileDialog();
 				// Reload the current directory to show the new file
 				await vm.load(vm.currentPath);

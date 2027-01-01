@@ -117,6 +117,8 @@
 	"app.dashboard.section.showSummary": "Summary only",
 	"app.dashboard.section.showSummary.hint": "Show the summary only",
 	"app.dashboard.error.feedUnavailable": "Live updates are unavailable.",
+	"app.dashboard.widget.my-day.title": "My day",
+	"app.dashboard.widget.my-day.openTasks": "Open Tasks",
 	"app.dashboard.dashboard.section.today.title": "Today's Work",
 	"app.dashboard.dashboard.section.today.subtitle": "What needs your attention",
 	"app.dashboard.dashboard.section.operations.title": "Operations",
