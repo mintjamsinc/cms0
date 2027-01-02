@@ -141,6 +141,43 @@
 	z-index: 1000;
 }
 
+/* ----------------------------------------------------------------------------
+ * The dialog of another app that opens files here (lib/open-actions.ts)
+ * -------------------------------------------------------------------------- */
+
+/* Many files, and a long answer of a program, scroll inside the dialog. */
+.open-action-files {
+	margin: 0;
+	padding-left: 1.25rem;
+	max-height: 8rem;
+	overflow-y: auto;
+}
+
+.open-action-failures {
+	max-height: 50vh;
+	overflow-y: auto;
+}
+
+.open-action-file {
+	display: flex;
+	gap: 0.5rem;
+	justify-content: space-between;
+}
+
+.open-action-files,
+.open-action-name,
+.open-action-detail {
+	overflow-wrap: anywhere;
+}
+
+.open-action-name {
+	font-weight: 600;
+}
+
+.open-action-detail {
+	white-space: pre-wrap;
+}
+
 /* The version-control dialogs stack up to three actions in the footer —
  * let them wrap (the wt-dialog footer has no class hook). */
 .dialog-footer {

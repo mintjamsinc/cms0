@@ -202,8 +202,54 @@
 			:formats="saveAsFormats" default-format="asNamed" :labels="saveAsLabels"
 			@saved="onSaveAsSaved($event.detail)"></wt-save-as>
 
+		<!-- What another app does with the files being opened: the question, the
+		     progress and what went wrong, in one dialog. While the files are
+		     opened only the button stops it, not Escape. -->
+		<wt-dialog :open="openActionDialogOpen" :closable="false" :esc-close="openAction.phase !== 'run'"
+			@close="onOpenActionCancel">
+			<template v-slot:title="d">
+				<span v-if="openAction.failures.length > 0"><i class="bi bi-exclamation-triangle-fill me-2"></i>{{ t('app.text-editor.openAction.failedTitle', undefined, 'Could not be opened') }}</span>
+				<span v-else-if="openAction.title">{{ openActionText(openAction.title) }}</span>
+				<span v-else>{{ t('app.text-editor.openAction.title', undefined, 'Open files') }}</span>
+			</template>
+			<template v-slot="d">
+				<div v-if="openAction.phase === 'ask'" class="wt-fields">
+					<p v-if="openActionQuestion" class="m-0">{{ openActionQuestion }}</p>
+					<ul class="open-action-files">
+						<li v-for="(name, i) in openAction.fileNames" :key="i">{{ name }}</li>
+					</ul>
+					<div v-if="openAction.choices.length > 1 || openAction.choiceLabel" class="wt-field">
+						<span class="wt-field-label">{{ openActionText(openAction.choiceLabel) || t('app.text-editor.openAction.choice', undefined, 'Open with') }}</span>
+						<wt-select v-model="openAction.choice" :items="openActionItems"></wt-select>
+					</div>
+				</div>
+				<div v-if="openAction.phase === 'run'" class="wt-fields open-action-run">
+					<p class="m-0 open-action-file">
+						<span class="open-action-name">{{ openAction.fileName }}</span>
+						<span v-if="openAction.total > 1" class="text-muted">{{ t('app.text-editor.openAction.count', { index: openAction.index, total: openAction.total }, '{index} / {total}') }}</span>
+					</p>
+					<p class="m-0 text-muted"><wt-spinner size="sm" class="me-1"></wt-spinner>{{ openActionText(openAction.progress) || t('app.text-editor.openAction.opening', undefined, 'Opening...') }}</p>
+					<div v-if="openAction.ratio !== null" class="progress">
+						<div class="progress-bar" :style="'width: ' + Math.round(openAction.ratio * 100) + '%'"></div>
+					</div>
+				</div>
+				<div v-if="openAction.phase === 'ended'" class="wt-fields open-action-failures">
+					<div v-for="f in [...openAction.failures, ...openAction.notes]" :key="f.key">
+						<p class="m-0 open-action-name">{{ f.name }}</p>
+						<p class="m-0">{{ openActionText(f.message) || t('app.text-editor.openAction.failed', undefined, 'The file could not be opened.') }}</p>
+						<p v-if="f.detail" class="m-0 text-muted fs-small open-action-detail">{{ f.detail }}</p>
+					</div>
+				</div>
+			</template>
+			<template v-slot:footer="d">
+				<button class="wt" @click="onOpenActionCancel">{{ openAction.phase === 'ended' ? t('common.close', undefined, 'Close') : t('common.cancel', undefined, 'Cancel') }}</button>
+				<button v-if="openAction.phase === 'ask'" class="wt wt-primary" @click="onOpenActionStart">{{ openActionText(openAction.start) || t('app.text-editor.openAction.start', undefined, 'Open') }}</button>
+				<button v-if="openAction.failures.length > 0" class="wt wt-primary" @click="onOpenActionStart">{{ t('app.text-editor.openAction.retry', undefined, 'Try again') }}</button>
+			</template>
+		</wt-dialog>
+
 		<!-- Loading Overlay -->
-		<wt-spinner v-if="currentFile.isLoading" overlay size="lg"></wt-spinner>
+		<wt-spinner v-if="currentFile.isLoading || openAction.phase === 'waiting'" overlay size="lg"></wt-spinner>
 
 		<!-- Error Overlay -->
 		<div v-if="errorMessage && !currentFile.isLoading" class="error-overlay flex-column text-center">

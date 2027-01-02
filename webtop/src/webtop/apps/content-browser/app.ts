@@ -3,7 +3,7 @@ import { METADATA_DEFINITIONS_CHANGED } from '../../services/metadata-cache.js';
 import { type Node, type JobStatus, type ContentLengthEvent, type CloudEntry, type CloudLink, type CloudStorage, type CloudOrder, type CloudQuery, type CloudKind, type CloudFacet, CLOUD_LINK_MIME_TYPE, isFolderNode } from "../../graphql/types.js";
 import { isCloudPath, parseCloudPath, cloudPath, cloudProviderPath, CLOUD_MY_DRIVE, type CloudLocation } from "./cloud-location.js";
 import { opensAtProvider, type FileRef } from "../../lib/file-handle.js";
-import { openApp, openFileInEditor } from "../../lib/open-file.js";
+import { open as openInWebtop, openApp, openFileInEditor } from "../../lib/open-file.js";
 import { locationOf } from "../../lib/open-request.js";
 import { CloudSource, cloudLocationText, type CloudContentItem, type CloudCrumbs, type CloudItemInfo, type CloudLabels } from "./sources/cloud-source.js";
 import { RepositorySource } from "./sources/repository-source.js";
@@ -18,7 +18,7 @@ import { nodeToInspectorTarget, THUMBNAIL_PROPERTY, type InspectorTarget } from 
 import { SWATCH_COLORS, SWATCH_COLOR_MAP } from "../../lib/color-palette.js";
 import { newFileContent, newFileTitleKey, newFileTypesOf, withExtension, type NewFileType } from "../../lib/new-file-types.js";
 import { readArchiveManifest } from "./archive-manifest.js";
-import { ExtensionHost, toExtensionItem, type ExtensionBanner, type ExtensionColumn, type ExtensionState } from "./extensions.js";
+import { ExtensionHost, toExtensionItem, type ExtensionBanner, type ExtensionColumn, type ExtensionMenuItem, type ExtensionState } from "./extensions.js";
 import {
 	createLocalizationSnapshot,
 	refreshLocalization,
@@ -1872,6 +1872,7 @@ export const App = {
 				locale: () => vm.localization.locale || null,
 				apps: () => (window.parent as any).Webtop?.apps || [],
 				openApp: (appId, options) => { openApp(appId, options); },
+				open: (request) => openInWebtop(request),
 				openFolder: (path) => { vm.navigateToPath(path); },
 				select: (paths) => {
 					const ids = (vm.items as any[]).filter((i: any) => paths.includes(i.path)).map((i: any) => i.id);
@@ -1899,7 +1900,11 @@ export const App = {
 			const host = vm._extHost();
 			if (!host || vm.isCloudLocation) return;
 			const seq = ++vm._extSeq;
-			if (resolve) host.forget();
+			if (resolve) {
+				host.forget();
+				// Beside the list, not before it: these apply to every folder.
+				host.loadMenus();
+			}
 			try {
 				const decoration = await host.decorate(
 					(vm.items as any[]).map(toExtensionItem),
@@ -1927,7 +1932,7 @@ export const App = {
 			}
 			return null;
 		},
-		_extMenu(selection: any[]): { id: string; label: string; icon?: string; danger?: boolean }[] {
+		_extMenu(selection: any[]): ExtensionMenuItem[] {
 			const vm = this;
 			if (!extensionHost || vm.isCloudLocation) return [];
 			return extensionHost.menu(selection.map(toExtensionItem), vm.xpathSearchActive ? null : vm.currentPath);
@@ -3952,7 +3957,7 @@ export const App = {
 				return;
 			}
 			const backgroundExtensionItems = vm._extMenu([]);
-			const menuItems: { id: string; label: string; icon?: string; danger?: boolean; type?: string }[] = [];
+			const menuItems: { id: string; label: string; icon?: string; danger?: boolean; type?: string; disabled?: boolean }[] = [];
 			menuItems.push({ id: 'new-folder', label: vm.t('app.content-browser.menu.newFolder', undefined, 'New Folder'), icon: 'bi-folder-plus' });
 			if (vm.newFileTypes().length > 0) menuItems.push({ id: 'new-file', label: vm.t('app.content-browser.menu.newFile', undefined, 'New File'), icon: 'bi-file-earmark-plus' });
 			menuItems.push({ id: 'upload-files', label: vm.t('app.content-browser.menu.uploadFiles', undefined, 'Upload Files'), icon: 'bi-upload' });

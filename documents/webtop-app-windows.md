@@ -469,7 +469,8 @@ Everything else an app shows the user outside its window is declared in its
 `app.yml` and described where it belongs: Dashboard cards
 ([webtop-dashboard.md](webtop-dashboard.md)), buttons in Chat
 ([webtop-chat.md](webtop-chat.md), *What other apps add*), Content Browser
-extensions ([webtop-content-browser.md](webtop-content-browser.md)),
+extensions ([webtop-content-browser.md](webtop-content-browser.md)), ways to
+open files in the Text Editor ([webtop-text-editor.md](webtop-text-editor.md)),
 desktop handlers ([desktop-apps.md](desktop-apps.md)).
 
 ## What an app keeps for its user

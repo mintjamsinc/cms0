@@ -5,6 +5,12 @@ import type { Node, Property } from "../../graphql/types.js";
 import { BUILD_VERSION } from "../../utils/build-version.js";
 import { nodeToInspectorTarget, type InspectorTarget } from "../../lib/inspector-target.js";
 import { mimeTypeByName } from "../../lib/new-file-types.js";
+import { createShellPopupAdapter } from "../../ui/shell-popup-adapter.js";
+import { nameOfUrl, parseOpenPath } from "../../lib/open-request.js";
+import {
+	OpenActionHost, OpenActionError, openActionFileOfLocal, openActionFileOfRef,
+	type OpenActionFile, type OpenActionGroup, type OpenActionLaunch, type OpenActionText,
+} from "../../lib/open-actions.js";
 import { saveAsLabels, saveAsFormatLabel, type SaveAsFormat, type SaveAsSaved } from "../../lib/save-as.js";
 import { openFileHandle, cloudFileHandle, repositoryFileHandle, fileRefOfDragItem, FileConflictError, type FileHandle, type FileHandleKind, type FileRef } from "../../lib/file-handle.js";
 import {
@@ -322,6 +328,62 @@ interface LaunchOptions {
 	activeIndex?: number;
 	// A cloud file or a URL file (a mail attachment), from the shell.
 	file?: FileRef | null;
+	// Files to open with another app's extension (lib/open-actions.ts).
+	openAction?: OpenActionLaunch | null;
+}
+
+// What other apps do when a file is opened here (`extensions.text-editor` in
+// their app.yml; lib/open-actions.ts). The host, the files in hand and the
+// controller that stops a running extension stay outside the reactive data:
+// an extension compares the files it was given by identity.
+let openActionHost: OpenActionHost | null = null;
+let openActionAbort: AbortController | null = null;
+let openActionAnswer: ((answer: string | null) => void) | null = null;
+
+/** A file dropped here, with the two ways to open it: as text, or by an extension. */
+interface DroppedFile {
+	offered: OpenActionFile;
+	openAsText: () => Promise<void>;
+}
+
+interface OpenActionFailure {
+	key: string;
+	name: string;
+	message: OpenActionText | null;
+	detail: string;
+}
+
+// The dialog of an extension, from the question to the failures:
+//   waiting  the extensions are being asked what they can do with the files
+//   ask      the person chooses how to open them, or not to
+//   run      they are being opened, one after another
+//   ended    some could not be opened, or there is something to say of one that was
+interface OpenActionState {
+	phase: '' | 'waiting' | 'ask' | 'run' | 'ended';
+	title: OpenActionText | null;
+	fileNames: string[];
+	message: OpenActionText | null;
+	choiceLabel: OpenActionText | null;
+	start: OpenActionText | null;
+	// More than one extension takes the files: the choices name theirs.
+	several: boolean;
+	choices: { value: string; label: OpenActionText; title: OpenActionText }[];
+	choice: string;
+	fileName: string;
+	index: number;
+	total: number;
+	progress: OpenActionText | null;
+	ratio: number | null;
+	failures: OpenActionFailure[];
+	notes: OpenActionFailure[];
+}
+
+function createOpenActionState(): OpenActionState {
+	return {
+		phase: '', title: null, fileNames: [], message: null, choiceLabel: null, start: null,
+		several: false, choices: [], choice: '', fileName: '', index: 0, total: 0,
+		progress: null, ratio: null, failures: [], notes: [],
+	};
 }
 
 // Non-reactive compartments for live reconfiguration (kept outside data() so
@@ -481,6 +543,7 @@ export const App = {
 				visible: false,
 				fileName: '',
 			},
+			openAction: createOpenActionState(),
 		};
 	},
 	computed: {
@@ -500,6 +563,25 @@ export const App = {
 				{ id: 'gdoc', label: saveAsFormatLabel(t, 'googleDocument'), extension: '', mimeType: vm.isHtml ? 'text/html' : 'text/plain',
 					convert: 'google-document', targets: ['cloud:google'], produce },
 			];
+		},
+		// The ways to open the files in hand, for the select of the question.
+		openActionItems(): { value: string; label: string }[] {
+			const vm = this;
+			return vm.openAction.choices.map((c: OpenActionState['choices'][number]) => {
+				const label = vm.openActionText(c.label);
+				const title = vm.openActionText(c.title);
+				return { value: c.value, label: vm.openAction.several && title !== label ? `${title}: ${label}` : label };
+			});
+		},
+		openActionDialogOpen(): boolean {
+			const phase = this.openAction.phase;
+			return phase === 'ask' || phase === 'run' || phase === 'ended';
+		},
+		// The question: the extension's own, or ours when more than one could open the files.
+		openActionQuestion(): string {
+			const o = this.openAction;
+			if (o.message) return this.openActionText(o.message);
+			return o.choices.length > 1 ? this.t('app.text-editor.openAction.choose', undefined, 'Choose how to open them.') : '';
 		},
 		// Items for the wt-file-tabs strip.
 		fileTabItems(): { key: string; label: string; modified: boolean; title: string }[] {
@@ -590,6 +672,13 @@ export const App = {
 		t(messageId: string, params?: Record<string, any>, fallback?: string): string {
 			return translate(this.localization, this.instance, messageId, params, fallback);
 		},
+		// What an extension says, in the language of the moment: its messages are
+		// looked up in its own app, and again when the language changes.
+		openActionText(text: OpenActionText | null): string {
+			if (!text) return '';
+			if (!text.id) return text.literal;
+			return translate(this.localization, this.instance, text.id, text.params || undefined, text.literal, text.app);
+		},
 		// Synchronous on purpose: window.appLaunch must be defined by the time
 		// this returns, so the shell finds it on the first try instead of
 		// polling for it (see wt-window.ts `appLaunch not found after waiting`).
@@ -614,11 +703,17 @@ export const App = {
 			};
 			window.addEventListener('message', vm.messageListener);
 
+			// The window is closed while an extension works: it is told to stop.
+			// Closing takes the frame away without unmounting the app.
+			window.addEventListener('pagehide', () => { openActionAbort?.abort(); });
+
 			document.addEventListener('keydown', (e: KeyboardEvent) => {
 				// While an Inspector overlay is up (property/ACL editor, version
 				// history) the user is editing inside the panel — let it own the
 				// keyboard and skip the editor's global shortcuts.
 				if (vm.inspectorOverlayOpen) return;
+				// Nor do they act behind the dialog of an extension.
+				if (vm.openAction.phase) return;
 				if ((e.ctrlKey || e.metaKey) && e.key === 's') {
 					e.preventDefault();
 					if (vm.currentFile.isModified && !vm.isSaving && !vm.currentFile.readOnly) {
@@ -664,7 +759,7 @@ export const App = {
 				// loaded here too: <wt-inspector> sits behind detailPanelVisible,
 				// which loadDetailPanelState() below may set.
 				try {
-					await Promise.all([initUi(), loadInspectorTemplate()]);
+					await Promise.all([initUi({ popupAdapter: createShellPopupAdapter(instance) }), loadInspectorTemplate()]);
 				} catch (e) {
 					console.warn('[TextEditor] Failed to load component templates:', e);
 				}
@@ -698,6 +793,17 @@ export const App = {
 					}
 					return ok;
 				}, { confirms: true });
+
+				if (options?.openAction) {
+					// Another app asks for an extension: the window is ready as
+					// soon as it is drawn, and the work goes on in its dialog.
+					const launch = options.openAction;
+					vm.$nextTick(() => {
+						instance.notifyLaunched();
+						vm.openActionLaunched(launch);
+					});
+					return;
+				}
 
 				if (options?.paths && options.paths.length > 0) {
 					for (const p of options.paths) {
@@ -1074,6 +1180,8 @@ export const App = {
 			const vm = this;
 			if (!vm.editor) return;
 			const doFocus = () => {
+				// Not behind the dialog of an extension, which opens tabs while it is up.
+				if (vm.openAction.phase) return;
 				try {
 					window.focus();
 					vm.editor?.focus();
@@ -1306,80 +1414,254 @@ export const App = {
 		},
 		async handleDropEvent(event: DragEvent) {
 			const vm = this;
+			// One drop at a time: while an extension is asked or works, its dialog covers the editor.
+			if (vm.openAction.phase) return;
+			const api = vm.instance.api;
+			const dropped: DroppedFile[] = [];
 
 			// Content Browser: every selected file (folders skipped), from the
 			// repository or from cloud storage.
 			const multi = event.dataTransfer?.getData('application/x-webtop-files');
 			const single = multi ? '' : event.dataTransfer?.getData('application/x-webtop-file');
 			if (multi || single) {
-				const dropped: { path: string; ref: FileRef }[] = [];
 				try {
 					const items = multi ? JSON.parse(multi) : [JSON.parse(single as string)];
 					for (const item of items) {
 						const ref = fileRefOfDragItem(item);
-						if (ref) dropped.push({ path: item.path, ref });
+						if (!ref) continue;
+						dropped.push({
+							offered: openActionFileOfRef(api, ref, mimeTypeByName(ref.name || item.path, ref.mimeType)),
+							openAsText: async () => {
+								await vm.loadFile(item.path, ref);
+								// The shell records the files it opens; a dropped one it does not see.
+								api.history?.recordOpened({ location: item.path, name: ref.name, mimeType: ref.mimeType });
+							},
+						});
 					}
 				} catch (e) {
 					console.error('Failed to parse webtop file data:', e);
 				}
-				for (const d of dropped) {
-					await vm.loadFile(d.path, d.ref);
-					// The shell records the files it opens; a dropped one it does not see.
-					vm.instance.api.history?.recordOpened({ location: d.path, name: d.ref.name, mimeType: d.ref.mimeType });
-				}
-				if (dropped.length > 0) return;
 			}
 
-			const files = event.dataTransfer?.files;
-			if (files && files.length > 0) {
-				const file = files[0];
-				try {
-					const content = await file.text();
-					const mimeType = file.type || 'text/plain';
-
-					if (vm.currentFileIndex >= 0) {
-						vm.saveCurrentFileState();
-					}
-
-					const languageExt = getLanguageExtension(mimeType, file.name);
-					const editorState = EditorState.create({
-						doc: content,
-						extensions: buildEditorExtensions(vm.createUpdateListener(), languageExt, vm.lineWrap),
+			// The user's computer. The list is read before anything is waited for:
+			// the browser empties it when the event is over.
+			if (dropped.length === 0) {
+				for (const file of Array.from(event.dataTransfer?.files || [])) {
+					dropped.push({
+						offered: openActionFileOfLocal(file, mimeTypeByName(file.name, file.type)),
+						openAsText: () => vm.openLocalFile(file),
 					});
-
-					const newFile: TextFile = {
-						id: vm.generateFileID(),
-						kind: 'repository',
-						readOnly: false,
-						path: '',
-						name: file.name,
-						mimeType: mimeType,
-						originalContent: content,
-						isModified: false,
-						isVersionable: false,
-						isCheckedOut: false,
-						baseVersionName: '',
-						encoding: 'UTF-8',
-						downloadUrl: '',
-						uuid: '',
-						hasWebTemplate: false,
-						scriptable: false,
-						modified: '',
-						inspectorItem: null,
-					};
-
-					editorStates.set(newFile.id, editorState);
-					vm.files.push(newFile);
-					vm.currentFileIndex = vm.files.length - 1;
-					vm.restoreFileState(vm.currentFileIndex);
-
-					if (vm.instance) {
-						vm.instance.windowTitle = file.name;
-					}
-				} catch (e) {
-					console.error('Failed to load local file:', file.name, e);
 				}
 			}
+			if (dropped.length === 0) return;
+
+			const groups = await vm.openActionOffers(dropped.map((d) => d.offered));
+			const taken = new Set(groups.flatMap((g: OpenActionGroup) => g.files));
+			for (const d of dropped) {
+				if (!taken.has(d.offered)) await d.openAsText();
+			}
+			for (const group of groups) {
+				await vm.openActionGroup(group);
+			}
+		},
+		// A text file of the user's computer.
+		async openLocalFile(file: File) {
+			try {
+				this.openTextTab(file.name, file.type || 'text/plain', await file.text(), false);
+			} catch (e) {
+				console.error('Failed to load local file:', file.name, e);
+			}
+		},
+		// A tab for a text that no file is behind yet. An `unsaved` one is marked
+		// as changed from the start, and asked about before it is closed.
+		openTextTab(name: string, mimeType: string, content: string, unsaved: boolean) {
+			const vm = this;
+			if (vm.currentFileIndex >= 0) {
+				vm.saveCurrentFileState();
+			}
+
+			const newFile: TextFile = {
+				id: vm.generateFileID(),
+				kind: 'repository',
+				readOnly: false,
+				path: '',
+				name,
+				mimeType,
+				originalContent: unsaved ? '' : content,
+				isModified: unsaved && content !== '',
+				isVersionable: false,
+				isCheckedOut: false,
+				baseVersionName: '',
+				encoding: 'UTF-8',
+				downloadUrl: '',
+				uuid: '',
+				hasWebTemplate: false,
+				scriptable: false,
+				modified: '',
+				inspectorItem: null,
+			};
+
+			editorStates.set(newFile.id, EditorState.create({
+				doc: content,
+				extensions: buildEditorExtensions(vm.createUpdateListener(), getLanguageExtension(mimeType, name), vm.lineWrap),
+			}));
+			vm.files.push(newFile);
+			vm.currentFileIndex = vm.files.length - 1;
+			vm.restoreFileState(vm.currentFileIndex);
+
+			if (vm.instance) {
+				vm.instance.windowTitle = name;
+			}
+		},
+		// ---- What other apps do when a file is opened (lib/open-actions.ts) ----
+		openActionHost(): OpenActionHost {
+			const vm = this;
+			openActionHost ||= new OpenActionHost('text-editor', {
+				api: vm.instance.api,
+				userId: vm.instance.currentUser?.id || null,
+				locale: () => vm.localization.locale || null,
+				apps: () => (window.parent as any).Webtop?.apps || [],
+			});
+			return openActionHost;
+		},
+		// Which of the files extensions take. Without an extension installed the
+		// answer is there at once, and nothing of this is seen.
+		async openActionOffers(files: OpenActionFile[]): Promise<OpenActionGroup[]> {
+			const vm = this;
+			const host = vm.openActionHost();
+			if (!host.available) return [];
+			vm.openAction = { ...createOpenActionState(), phase: 'waiting' };
+			try {
+				return await host.offers(files);
+			} catch (error) {
+				console.warn('[text-editor] extensions failed', error);
+				return [];
+			} finally {
+				vm.openAction = createOpenActionState();
+			}
+		},
+		// Asks how to open the files of a group and opens them that way.
+		async openActionGroup(group: OpenActionGroup) {
+			const vm = this;
+			const { offers } = group;
+			const choices = offers.flatMap((offer, i) => offer.choices.map((choice, j) => ({
+				value: `${i}:${j}`, label: choice.label, title: offer.title, selected: choice.selected,
+			})));
+			const only = offers.length === 1 ? offers[0] : null;
+			(document.activeElement as HTMLElement | null)?.blur();
+			vm.openAction = {
+				...createOpenActionState(),
+				phase: 'ask',
+				title: only ? only.title : null,
+				fileNames: group.files.map((f) => f.name),
+				message: only ? only.message : null,
+				choiceLabel: only ? only.choiceLabel : null,
+				start: only ? only.start : null,
+				several: !only,
+				choices: choices.map(({ value, label, title }) => ({ value, label, title })),
+				choice: (choices.find((c) => c.selected) || choices[0]).value,
+			};
+			const answer = await new Promise<string | null>((resolve) => { openActionAnswer = resolve; });
+			if (answer === null) {
+				vm.endOpenAction();
+				return;
+			}
+			const [i, j] = answer.split(':').map(Number);
+			await vm.runOpenAction(offers[i].use, offers[i].title, offers[i].choices[j].id, group.files);
+		},
+		// A launch that names an extension (`openAction`): no question, straight to the work.
+		async openActionLaunched(launch: OpenActionLaunch) {
+			const vm = this;
+			try {
+				const title = vm.openActionHost().titleOf(launch.use);
+				if (!title) throw new Error(vm.t('app.text-editor.openAction.notInstalled', undefined, 'The app that opens these files is not installed.'));
+				const files = (launch.files || []).map((f) => {
+					const target = parseOpenPath(f.path);
+					const location = target.kind === 'repository' ? target.path : target.kind === 'cloud' ? target.location : null;
+					const name = f.name || (target.kind === 'url' ? nameOfUrl(target.url) : target.kind === 'repository' ? target.path.replace(/^.*\//, '') : '');
+					return openActionFileOfRef(vm.instance.api, {
+						kind: target.kind, location, url: target.kind === 'url' ? target.url : null, name, mimeType: f.mimeType || null,
+					}, mimeTypeByName(name, f.mimeType));
+				});
+				await vm.runOpenAction(launch.use, title, launch.choice || null, files);
+			} catch (error: any) {
+				vm.endOpenAction();
+				vm.errorMessage = error?.message || String(error);
+			}
+			// Nothing was opened: the window is an editor with an empty document.
+			if (vm.files.length === 0) vm.newFile();
+		},
+		// Opens files with an extension, one after another; each becomes a tab as
+		// soon as it is there. One that fails does not hold up the others: the
+		// failures are shown together at the end, and can be tried again. So is
+		// what an extension has to say of a file it did open.
+		async runOpenAction(use: string, title: OpenActionText, choice: string | null, files: OpenActionFile[]) {
+			const vm = this;
+			let pending = files;
+			while (pending.length > 0) {
+				const abort = new AbortController();
+				openActionAbort = abort;
+				(document.activeElement as HTMLElement | null)?.blur();
+				vm.openAction = { ...createOpenActionState(), phase: 'run', title, total: pending.length };
+				const failed: OpenActionFile[] = [];
+				const failures: OpenActionFailure[] = [];
+				const notes: OpenActionFailure[] = [];
+				for (const [index, file] of pending.entries()) {
+					vm.openAction.fileName = file.name;
+					vm.openAction.index = index + 1;
+					vm.openAction.progress = null;
+					vm.openAction.ratio = null;
+					try {
+						const opened = await vm.openActionHost().open(use, file, {
+							choice,
+							signal: abort.signal,
+							progress: (progress) => {
+								vm.openAction.progress = progress.message;
+								vm.openAction.ratio = progress.ratio;
+							},
+						});
+						vm.openTextTab(opened.name, opened.mimeType || mimeTypeForName(opened.name, '', ''), opened.content, true);
+						if (opened.note) notes.push({ key: `n${index}`, name: file.name, message: opened.note.display, detail: opened.note.detail });
+					} catch (error: any) {
+						if (abort.signal.aborted) break;
+						failed.push(file);
+						failures.push({
+							key: String(index),
+							name: file.name,
+							message: error instanceof OpenActionError ? error.display : null,
+							detail: error instanceof OpenActionError ? error.detail : String(error?.message || error),
+						});
+					}
+				}
+				openActionAbort = null;
+				// Cancelled: what was opened until then stays.
+				if (abort.signal.aborted || failures.length + notes.length === 0) break;
+				vm.openAction = { ...createOpenActionState(), phase: 'ended', title, failures, notes };
+				const answer = await new Promise<string | null>((resolve) => { openActionAnswer = resolve; });
+				if (answer === null) break;
+				pending = failed;
+			}
+			vm.endOpenAction();
+		},
+		// The button that goes on: the choice of the question, or "Try again".
+		onOpenActionStart() {
+			const answer = openActionAnswer;
+			openActionAnswer = null;
+			answer?.(this.openAction.phase === 'ask' ? this.openAction.choice : 'retry');
+		},
+		// Cancel, Close, the ✕ and Escape.
+		onOpenActionCancel() {
+			if (this.openAction.phase === 'run') {
+				openActionAbort?.abort();
+				return;
+			}
+			const answer = openActionAnswer;
+			openActionAnswer = null;
+			answer?.(null);
+		},
+		endOpenAction() {
+			this.openAction = createOpenActionState();
+			if (this.files.length > 0) this.focusEditor();
 		},
 		// ---- File loading ----
 		// `path` is a repository path or a cloud:// location; `ref` names a file
@@ -1924,8 +2206,10 @@ export const App = {
 			if (vm.currentFileIndex >= 0) {
 				vm.saveCurrentFileState();
 			}
-			const hasModified = vm.files.some(f => f.isModified);
-			if (!hasModified) return true;
+			const firstModified = vm.files.findIndex(f => f.isModified);
+			if (firstModified < 0) return true;
+			// The dialog names the open tab: show one that is unsaved.
+			if (!vm.currentFile.isModified) vm.selectTab(firstModified);
 
 			const result = await vm.showCloseConfirmDialog();
 			if (result === 'cancel') return false;

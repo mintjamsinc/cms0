@@ -544,8 +544,10 @@ app's own. The server hands them to the shell with the app
 module path that leaves the app directory, or is not a `.js` / `.mjs` file,
 is dropped.
 
-The Content Browser reads `extensions.content-browser` only, and ignores
-every other key under `extensions` — in `app.yml` as in `.extensions.yml`.
+The Content Browser reads `extensions.content-browser`, and
+`extensions.content-browser-menu` for menu items that apply everywhere
+(*Menu items for every folder*, below). It ignores every other key under
+`extensions` — in `app.yml` as in `.extensions.yml`.
 The same `extensions` holds what an app adds to the Dashboard
 (`extensions.dashboard`, [webtop-dashboard.md](webtop-dashboard.md)) and
 the desktop widgets (`extensions.widgets`) and the types of *New File*
@@ -553,7 +555,9 @@ the desktop widgets (`extensions.widgets`) and the types of *New File*
 not listed in `App.extensions` but in `App.dashboard`, `App.widgets` and
 `App.newFiles`. Nor are the handlers of desktop sessions
 (`extensions.desktop`, [desktop-apps.md](desktop-apps.md)), which the server
-alone reads.
+alone reads. What an app adds to the Text Editor (`extensions.text-editor`,
+[webtop-text-editor.md](webtop-text-editor.md)) is listed in `App.extensions`,
+and is not turned on by folders either.
 
 ### What a folder turns on
 
@@ -602,7 +606,7 @@ export default function (ctx) {
 		column: { title: 'Site' },
 		// path -> { label, tone, title }; a row without an entry shows nothing
 		async states(items, folder) { … },
-		// [{ id, label, icon, danger }]; synchronous: a menu does not wait
+		// [{ id, label, icon, danger, disabled }]; synchronous: a menu does not wait
 		menu(selection, folder) { … },
 		// a menu item or a button of the note was chosen
 		async run(id, selection, folder) { … },
@@ -620,6 +624,7 @@ export default function (ctx) {
 | `userId`, `locale` | The signed-in user and the display language. |
 | `t(id, params, fallback)` | A string of the extension's own app (`app.<relPath>.*`). |
 | `openApp(options)` | Opens the extension's app with launch options (a singleton gets them as `app-reopen`). |
+| `open(request)` | Opens any app or file, as `instance.open` does ([webtop-app-windows.md](webtop-app-windows.md)), and resolves to its result: `{ opened: true, appId }`, or `{ opened: false, reason }` when there is no such app or file. Content Browser 1.6.0. |
 | `openFolder(path)`, `select(paths)` | Moves the browser. |
 | `refresh()` | Asks the browser to call `states` and `banner` again: for a change the extension learned of that the folder's own events do not show. |
 | `notify(text, tone)` | A toast in the browser's window. |
@@ -648,7 +653,9 @@ What the browser does with the answers:
   the color of `tone`, `title` as its tooltip). The column is not sortable.
 - **Grid**: the chip of the first extension that has one, under the name.
 - **Menu**: the extensions' items as a group of their own, before *Delete*
-  (and at the end of the empty area's menu).
+  (and at the end of the empty area's menu). One that is `disabled` (Content
+  Browser 1.6.0) is shown and cannot be chosen: for something the selection
+  does not allow, where a missing item would leave the person looking for it.
 - **Note**: one line above the list per extension, its text and up to three
   buttons.
 
@@ -664,6 +671,57 @@ What an extension asks before an action it was chosen for — "open it
 read-only or edit it?", "end the editing?" — it asks with `ask`, where the
 action was chosen. Screens of its own (a comparison, a preview, a form)
 belong in its app's window, opened with `openApp`.
+
+### Menu items for every folder
+
+An item that is about the files themselves, and not about a place, is declared
+under a key of its own. It needs Content Browser 1.6.0; an older one ignores
+it.
+
+```yaml
+# apps/transcript/app.yml
+extensions:
+  content-browser-menu:
+    read:
+      title: Transcript
+      module: browser/menu.js
+```
+
+It is in force wherever the app is installed: no `.extensions.yml` turns it on
+or off, and its items are in the menu of every folder of the repository and of
+a search result. They are not in the menus of cloud storage.
+
+The module is written as above, with two differences: of the hooks, only
+`menu` and `run` are called; and there is no folder that turned it on, so
+`ctx.root` is `null`, `ctx.options` is empty and a selected row has no
+`state`. It is called once per window. The items stand in the group of the
+extensions, after those of the folder's own.
+
+```js
+export default function (ctx) {
+	return {
+		menu(selection) {
+			if (selection.length === 0) return [];      // the empty area of the list
+			return [{
+				id: 'read', icon: 'bi-mic', label: ctx.t('app.transcript.menu.read'),
+				disabled: !selection.every((i) => (i.mimeType || '').startsWith('audio/')),
+			}];
+		},
+		async run(id, selection) {
+			await ctx.open({
+				appId: '51d5e4ba-d4f4-4829-8f52-b89936cf1dab',     // the Text Editor
+				options: { openAction: { use: 'transcript/read', files: selection.map((i) => (
+					{ path: 'jcr://' + encodeURI(i.path), name: i.name, mimeType: i.mimeType }
+				)) } },
+			});
+		},
+	};
+}
+```
+
+The module is loaded in the background when the window shows its first folder,
+and looked for again when a folder is opened, so an app installed meanwhile is
+taken up without opening the window again. The menu does not wait for it.
 
 ### Packages
 

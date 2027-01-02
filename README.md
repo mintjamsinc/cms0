@@ -612,6 +612,7 @@ The reference documents live in [`documents/`](documents/).
 | [`webtop-dashboard.md`](documents/webtop-dashboard.md) | The Dashboard and the cards apps add to it |
 | [`webtop-content-browser.md`](documents/webtop-content-browser.md) | Notes on the Content Browser |
 | [`webtop-cloud-storage.md`](documents/webtop-cloud-storage.md) | Google Drive and OneDrive in the Content Browser |
+| [`webtop-text-editor.md`](documents/webtop-text-editor.md) | What other apps add to the Text Editor: opening files that are not text |
 | [`webtop-save-as.md`](documents/webtop-save-as.md) | Save As in the editors |
 | [`webtop-chat.md`](documents/webtop-chat.md) | Chat |
 | [`webtop-mail.md`](documents/webtop-mail.md) | Mail |

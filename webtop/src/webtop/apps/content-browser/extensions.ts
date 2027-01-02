@@ -23,16 +23,29 @@
 //     return {
 //       column: { title },                       // one column, optional
 //       async states(items, folder) {},          // -> { [path]: { label, tone, title } }
-//       menu(selection, folder) {},              // -> [{ id, label, icon, danger }], synchronous
+//       menu(selection, folder) {},              // -> [{ id, label, icon, danger, disabled }], synchronous
 //       async run(id, selection, folder) {},     // a menu item or a banner button was chosen
 //       async banner(folder) {},                 // -> { text, tone, actions: [{ id, label }] } | null
 //     };
 //   }
 //
+// Items of the context menu that belong to the files themselves and not to a
+// place ("read this picture") are declared under a kind of their own:
+//
+//   extensions:
+//     content-browser-menu:
+//       read:
+//         title: Transcript
+//         module: browser/menu.js
+//
+// Such an extension is in force in every folder of the repository, whatever
+// the .extensions.yml say. Of the hooks it has menu() and run() only.
+//
 // What an extension asks before an action it was chosen for, it asks through
 // ctx.ask(): a short question with a few buttons, drawn by the browser in its
 // own dialog. A screen of its own (a comparison, a preview) belongs in the
-// extension's app window (ctx.openApp). ctx.launch() hands an address of a
+// extension's app window (ctx.openApp). ctx.open() opens any app or file, as
+// instance.open does. ctx.launch() hands an address of a
 // desktop app's URI scheme to the computer, which starts that app.
 //
 // Nothing here may stop the list: a module that fails to load, throws or
@@ -40,8 +53,12 @@
 // installed app declares is dropped without a word, since an uninstalled
 // app leaves its items behind.
 
+import type { OpenRequest, OpenResult } from '../../lib/open-request.js';
+
 /** What is extended: the top-level key of .extensions.yml and of `extensions` in app.yml. */
 const KIND = 'content-browser';
+/** The extensions of the context menu that apply everywhere: declared in app.yml, turned on by no folder. */
+const MENU_KIND = 'content-browser-menu';
 /** How long states() and banner() may take before the list goes on without them. */
 const HOOK_TIMEOUT_MS = 5000;
 const TONES = ['neutral', 'info', 'success', 'warning', 'danger'];
@@ -81,6 +98,8 @@ export interface ExtensionMenuItem {
 	label: string;
 	icon?: string;
 	danger?: boolean;
+	/** Shown, and cannot be chosen. */
+	disabled?: boolean;
 }
 
 export interface ExtensionBanner {
@@ -128,6 +147,8 @@ export interface ExtensionHostDeps {
 	apps: () => any[];
 	/** Opens an app by its id with launch options. */
 	openApp: (appId: string, options: Record<string, unknown>) => void;
+	/** Opens an app or a file (lib/open-file.ts `open`). */
+	open: (request: OpenRequest) => Promise<OpenResult>;
 	openFolder: (path: string) => void;
 	select: (paths: string[]) => void;
 	notify: (text: string, tone: string) => void;
@@ -148,10 +169,11 @@ interface Hooks {
 }
 
 interface Active {
-	/** <app relPath>/<name>@<root>: one instance per extension and root. */
+	/** <app relPath>/<name>@<root>: one instance per extension and root. `menu:<app relPath>/<name>` for one that applies everywhere. */
 	key: string;
 	use: string;
-	root: string;
+	/** Null for one that applies everywhere. */
+	root: string | null;
 	hooks: Hooks;
 }
 
@@ -238,6 +260,9 @@ export class ExtensionHost {
 	/** What was decorated last: the instances in force per folder, and the states given. */
 	private activeByFolder = new Map<string, Active[]>();
 	private lastStates: Record<string, Record<string, ExtensionState>> = {};
+	/** The extensions that apply everywhere, as far as they are loaded, in the order of the apps. */
+	private menuActives: Active[] = [];
+	private menuLoading = false;
 	/** Whether the server knows folderExtensions; an older one makes the host inert. */
 	private unsupported = false;
 	private warnedInvalid = new Set<string>();
@@ -249,6 +274,32 @@ export class ExtensionHost {
 	/** Forgets what the folders resolve to, so the next decorate() asks again. */
 	forget(): void {
 		this.resolved.clear();
+	}
+
+	/**
+	 * Loads the extensions that apply everywhere. Nothing waits for it: the
+	 * context menu offers them from when they are there. Called again, it takes
+	 * up an app installed meanwhile, leaves out one that is gone and tries one
+	 * that failed once more.
+	 */
+	async loadMenus(): Promise<void> {
+		if (this.menuLoading) return;
+		this.menuLoading = true;
+		try {
+			const uses: string[] = [];
+			for (const app of this.deps.apps()) {
+				for (const extension of app?.extensions || []) {
+					if (extension?.kind === MENU_KIND) uses.push(`${app.relPath}/${extension.identifier}`);
+				}
+			}
+			const actives = await Promise.all(uses.map(async (use) => {
+				const key = `menu:${use}`;
+				return this.menuActives.find((a) => a.key === key) || this.instantiate(key, MENU_KIND, use, null, null);
+			}));
+			this.menuActives = actives.filter((a) => a !== null);
+		} finally {
+			this.menuLoading = false;
+		}
 	}
 
 	/**
@@ -347,7 +398,7 @@ export class ExtensionHost {
 	 */
 	menu(selection: ExtensionItem[], folder: string | null): ExtensionMenuItem[] {
 		const items: ExtensionMenuItem[] = [];
-		for (const active of this.activesFor(selection, folder)) {
+		for (const active of [...this.activesFor(selection, folder), ...this.menuActives]) {
 			if (typeof active.hooks.menu !== 'function') continue;
 			try {
 				const offered = active.hooks.menu(this.withStates(selection, active), folder);
@@ -359,6 +410,7 @@ export class ExtensionHost {
 						label: item.label,
 						icon: typeof item.icon === 'string' ? item.icon : undefined,
 						danger: item.danger === true,
+						disabled: item.disabled === true,
 					});
 				}
 			} catch (error) {
@@ -397,7 +449,7 @@ export class ExtensionHost {
 	// ---------------------------------------------------------------------
 
 	private allActives(): Active[] {
-		const seen = new Map<string, Active>();
+		const seen = new Map<string, Active>(this.menuActives.map((a) => [a.key, a]));
 		for (const actives of this.activeByFolder.values()) {
 			for (const active of actives) seen.set(active.key, active);
 		}
@@ -461,7 +513,7 @@ export class ExtensionHost {
 			const key = `${entry.use}@${resolved.root}`;
 			let promise = this.instances.get(key);
 			if (!promise) {
-				promise = this.instantiate(key, entry.use, resolved.root, entry.options);
+				promise = this.instantiate(key, KIND, entry.use, resolved.root, entry.options);
 				this.instances.set(key, promise);
 			}
 			const active = await promise;
@@ -470,13 +522,13 @@ export class ExtensionHost {
 		return actives;
 	}
 
-	private async instantiate(key: string, use: string, root: string, options: Record<string, unknown> | null): Promise<Active | null> {
+	private async instantiate(key: string, kind: string, use: string, root: string | null, options: Record<string, unknown> | null): Promise<Active | null> {
 		// <app relPath>/<name>: the app's folder may itself be nested.
 		const slash = use.lastIndexOf('/');
 		const relPath = use.substring(0, slash);
 		const name = use.substring(slash + 1);
 		const app = this.deps.apps().find((a: any) => a.relPath === relPath);
-		const declared = app && (app.extensions || []).find((e: any) => e.kind === KIND && e.identifier === name);
+		const declared = app && (app.extensions || []).find((e: any) => e.kind === kind && e.identifier === name);
 		if (!declared) {
 			// Not installed (any more), or not declared: the item is dropped silently.
 			return null;
@@ -501,6 +553,7 @@ export class ExtensionHost {
 					return i18n.format(id, params || undefined, fallback, undefined, relPath);
 				},
 				openApp: (launch?: Record<string, unknown>) => deps.openApp(String(app.id), launch || {}),
+				open: (request: OpenRequest) => deps.open(request),
 				openFolder: (path: string) => deps.openFolder(path),
 				select: (paths: string[]) => deps.select(paths),
 				refresh: () => deps.refresh(),
