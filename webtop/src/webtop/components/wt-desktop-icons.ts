@@ -17,7 +17,7 @@
 // `webtop-desktop-layout-changed` and drives it with the `webtop-desktop-*`
 // document events listed in the template.
 import { defineComponent } from '@mintjamsinc/ichigojs';
-import { isFolderNode } from '../graphql/types.js';
+import { isFolderNode, type LockInfo } from '../graphql/types.js';
 import { CONTENT_BROWSER_APP_ID, openApp, openFileInEditor } from '../lib/open-file.js';
 import { readSaveDrag, saveDropAllowedAt } from '../lib/save-drop.js';
 import {
@@ -42,8 +42,16 @@ interface DesktopItem {
 	name: string;
 	isCollection: boolean;
 	mimeType?: string;
+	uuid?: string;
 	isReferenceable: boolean;
 	downloadURL?: string | null;
+	lastModified?: string | null;
+	// What the context menu goes by (services/desktop-file-actions.ts).
+	isLocked: boolean;
+	lockInfo?: LockInfo | null;
+	isVersionable: boolean;
+	isCheckedOut: boolean;
+	baseVersionName?: string | null;
 }
 
 defineComponent('wt-desktop-icons', {
@@ -174,8 +182,15 @@ defineComponent('wt-desktop-icons', {
 						name: n.name,
 						isCollection: isFolderNode(n),
 						mimeType: n.mimeType,
-						isReferenceable: !!n.isReferenceable,
+						uuid: n.uuid || undefined,
+						isReferenceable: !!n.uuid,
 						downloadURL: url ? url + (url.includes('?') ? '&' : '?') + 'attachment' : null,
+						lastModified: n.modified || null,
+						isLocked: !!n.isLocked,
+						lockInfo: n.lockInfo || null,
+						isVersionable: !!n.isVersionable,
+						isCheckedOut: !!n.isCheckedOut,
+						baseVersionName: n.baseVersionName || null,
 					};
 				}).sort((a: DesktopItem, b: DesktopItem) => a.name.localeCompare(b.name));
 				vm.applyLayout();
@@ -544,7 +559,7 @@ defineComponent('wt-desktop-icons', {
 				name: i.name,
 				isCollection: i.isCollection,
 				mimeType: i.mimeType,
-				uuid: i.isReferenceable ? i.id : undefined,
+				uuid: i.uuid,
 				isReferenceable: !!i.isReferenceable,
 				downloadURL: i.downloadURL ? i.downloadURL.replace(/[?&]attachment$/, '') : undefined,
 			}));

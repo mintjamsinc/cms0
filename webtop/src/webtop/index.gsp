@@ -190,7 +190,8 @@
 				<template v-else>
 					<div v-for="(item, index) in contextMenu.items" :key="index">
 						<div v-if="item.type === 'separator'" class="context-menu-separator"></div>
-						<div v-else class="context-menu-item" :class="{ danger: item.danger, selected: item.selected }" @click="onContextMenuAction(item.id)">
+						<div v-else class="context-menu-item" :class="{ danger: item.danger, selected: item.selected, disabled: item.disabled }"
+							:aria-disabled="item.disabled ? 'true' : null" @click="item.disabled || onContextMenuAction(item.id)">
 							<span v-if="item.swatch" class="context-menu-color-dot" :style="{ background: item.swatch }"></span>
 							<svg v-else-if="item.iconSvg" class="menu-icon-svg me-2"><use :href="item.iconSvg"></use></svg>
 							<i v-else-if="item.icon" :class="['bi', item.icon, 'me-2']"></i>
@@ -630,6 +631,27 @@
 						</div>
 						<div class="dialog-footer">
 							<button class="wt wt-primary" @click="closeDesktopAlert">{{ t('common.ok') }}</button>
+						</div>
+					</div>
+				</div>
+			</div>
+
+			<!-- A question with buttons: an extension's (ctx.ask), or the shell's own -->
+			<div v-if="desktopQuestion.visible && desktopQuestion.question" class="session-overlay desktop-question" @keydown="onDesktopQuestionKeydown">
+				<div class="dialog-frame" ref="desktopQuestionFrame" style="max-width: 32rem;" role="dialog" aria-modal="true" tabindex="-1">
+					<div class="island p-2">
+						<div class="dialog-header" v-if="desktopQuestion.question.title">
+							<h3><i v-if="desktopQuestion.question.icon" :class="['bi', desktopQuestion.question.icon, 'me-2']"></i>{{ desktopQuestion.question.title }}</h3>
+						</div>
+						<div class="dialog-body">
+							<p class="mt-0" :class="{ 'mb-0': !desktopQuestion.question.detail }" style="white-space: pre-line;">{{ desktopQuestion.question.message }}</p>
+							<p v-if="desktopQuestion.question.detail" class="text-muted small mb-0" style="white-space: pre-line;">{{ desktopQuestion.question.detail }}</p>
+						</div>
+						<div class="dialog-footer flex-wrap">
+							<button v-for="button in desktopQuestion.question.buttons" :key="button.id" type="button"
+								:class="['wt', button.danger ? 'wt-danger' : '', button.primary ? 'wt-primary' : '']"
+								:disabled="button.disabled" :data-ext-button="button.id"
+								@click="answerDesktopQuestion(button.id)">{{ button.label }}</button>
 						</div>
 					</div>
 				</div>

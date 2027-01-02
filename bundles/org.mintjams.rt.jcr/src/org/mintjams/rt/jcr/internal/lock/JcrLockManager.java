@@ -184,9 +184,6 @@ public class JcrLockManager implements LockManager, Adaptable {
 	public void unlock(String absPath) throws PathNotFoundException, LockException, AccessDeniedException,
 			InvalidItemStateException, RepositoryException {
 		Node item = fWorkspace.getSession().getNode(absPath);
-		if (!item.isNodeType(NodeType.MIX_LOCKABLE)) {
-			throw new UnsupportedRepositoryOperationException("Node '" + absPath + "' is not " + NodeType.MIX_LOCKABLE);
-		}
 		adaptTo(Session.class).checkPrivileges(absPath, Privilege.JCR_LOCK_MANAGEMENT);
 		checkItemState(item);
 		JcrLock lock = null;
@@ -194,6 +191,12 @@ public class JcrLockManager implements LockManager, Adaptable {
 			lock = (JcrLock) adaptTo(JcrLockManager.class).getLock(absPath);
 		} catch (LockException ignore) {}
 		if (lock == null) {
+			// Asked only of a node that holds no lock: an earlier release could
+			// take mix:lockable away under a lock (a checkout undone, a version
+			// restored), and that lock has to be released like any other.
+			if (!item.isNodeType(NodeType.MIX_LOCKABLE)) {
+				throw new UnsupportedRepositoryOperationException("Node '" + absPath + "' is not " + NodeType.MIX_LOCKABLE);
+			}
 			throw new LockException("Node '" + absPath + "' is not locked.");
 		}
 

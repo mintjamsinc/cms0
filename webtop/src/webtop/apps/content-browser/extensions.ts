@@ -58,7 +58,13 @@
 // installed app declares is dropped without a word, since an uninstalled
 // app leaves its items behind.
 
-import type { OpenRequest, OpenResult } from '../../lib/open-request.js';
+import {
+	loadExtensionModule, menuItemsOf, toExtensionItem, tone,
+	type ExtensionItem, type ExtensionMenuItem, type ExtensionModuleDeps, type ExtensionState,
+} from '../../lib/extension-module.js';
+
+export { toExtensionItem };
+export type { ExtensionMenuItem, ExtensionState };
 
 /** What is extended: the top-level key of .extensions.yml and of `extensions` in app.yml. */
 const KIND = 'content-browser';
@@ -68,45 +74,11 @@ const MENU_KIND = 'content-browser-menu';
 const COLUMN_KIND = 'content-browser-column';
 /** How long states() and banner() may take before the list goes on without them. */
 const HOOK_TIMEOUT_MS = 5000;
-const TONES = ['neutral', 'info', 'success', 'warning', 'danger'];
 const MAX_BANNER_ACTIONS = 3;
-const MAX_QUESTION_BUTTONS = 4;
-const MAX_TEXT = 1000;
-/**
- * Schemes ctx.launch() never hands on: those that would load or run
- * something in this browser instead of starting an app on the computer.
- */
-const NOT_LAUNCHED = ['http', 'https', 'javascript', 'data', 'blob', 'file', 'about', 'vbscript', 'filesystem', 'ftp', 'ws', 'wss'];
-
-export interface ExtensionItem {
-	path: string;
-	name: string;
-	isCollection: boolean;
-	mimeType: string | null;
-	modified: string | null;
-	lockOwner: string | null;
-	/** The state this extension gave the item last (menu() decides by it). */
-	state?: ExtensionState | null;
-}
-
-export interface ExtensionState {
-	label: string;
-	tone: string;
-	title?: string;
-}
 
 export interface ExtensionColumn {
 	key: string;
 	title: string;
-}
-
-export interface ExtensionMenuItem {
-	id: string;
-	label: string;
-	icon?: string;
-	danger?: boolean;
-	/** Shown, and cannot be chosen. */
-	disabled?: boolean;
 }
 
 export interface ExtensionBanner {
@@ -114,26 +86,6 @@ export interface ExtensionBanner {
 	text: string;
 	tone: string;
 	actions: { id: string; label: string }[];
-}
-
-/** A question an extension asks through ctx.ask(), as the browser draws it. */
-export interface ExtensionQuestion {
-	title: string;
-	message: string;
-	/** A second paragraph, smaller. */
-	detail?: string;
-	/** A Bootstrap icon class (bi-*) before the title. */
-	icon?: string;
-	tone: string;
-	buttons: ExtensionQuestionButton[];
-}
-
-export interface ExtensionQuestionButton {
-	id: string;
-	label: string;
-	primary: boolean;
-	danger: boolean;
-	disabled: boolean;
 }
 
 /** What decorate() hands the browser: all of it plain data. */
@@ -144,28 +96,8 @@ export interface ExtensionDecoration {
 	banners: ExtensionBanner[];
 }
 
-/** What the browser lends the host. */
-export interface ExtensionHostDeps {
-	/** instance.api of the browser's window. */
-	api: any;
-	userId: string | null;
-	locale: () => string | null;
-	/** The installed apps (window.parent.Webtop.apps). */
-	apps: () => any[];
-	/** Opens an app by its id with launch options. */
-	openApp: (appId: string, options: Record<string, unknown>) => void;
-	/** Opens an app or a file (lib/open-file.ts `open`). */
-	open: (request: OpenRequest) => Promise<OpenResult>;
-	openFolder: (path: string) => void;
-	select: (paths: string[]) => void;
-	notify: (text: string, tone: string) => void;
-	/** Shows a question in the browser's dialog; the id of the button pressed, or null when it was closed. */
-	ask: (question: ExtensionQuestion) => Promise<string | null>;
-	/** Hands an address to the computer, which starts the app registered for its scheme. */
-	launch: (url: string) => void;
-	/** Asks the browser to decorate again (an extension learned of a change elsewhere). */
-	refresh: () => void;
-}
+/** What the browser lends the host; refresh() asks it to decorate again. */
+export type ExtensionHostDeps = ExtensionModuleDeps;
 
 interface Hooks {
 	column?: { title?: string };
@@ -213,49 +145,6 @@ function timeout<T>(promise: Promise<T>, ms: number): Promise<T> {
 			(error) => { window.clearTimeout(timer); reject(error); },
 		);
 	});
-}
-
-function tone(value: unknown): string {
-	return typeof value === 'string' && TONES.includes(value) ? value : 'neutral';
-}
-
-function text(value: unknown): string {
-	return typeof value === 'string' ? value.substring(0, MAX_TEXT) : '';
-}
-
-/** What ctx.ask() was given, as the dialog takes it; null when it asks nothing that can be answered. */
-function questionOf(value: any): ExtensionQuestion | null {
-	if (!value || typeof value !== 'object') return null;
-	const buttons = (Array.isArray(value.buttons) ? value.buttons : [])
-		.filter((b: any) => b && typeof b.id === 'string' && b.id && typeof b.label === 'string' && b.label)
-		.slice(0, MAX_QUESTION_BUTTONS)
-		.map((b: any) => ({
-			id: b.id,
-			label: text(b.label),
-			primary: b.primary === true,
-			danger: b.danger === true,
-			disabled: b.disabled === true,
-		}));
-	if (buttons.length === 0) return null;
-	const message = text(value.message);
-	const title = text(value.title);
-	if (!message && !title) return null;
-	return {
-		title,
-		message,
-		detail: text(value.detail) || undefined,
-		icon: typeof value.icon === 'string' && /^bi-[a-z0-9-]+$/.test(value.icon) ? value.icon : undefined,
-		tone: tone(value.tone),
-		buttons,
-	};
-}
-
-/** The address ctx.launch() was given, when it names a scheme of an app on the computer; null otherwise. */
-export function launchable(value: unknown): string | null {
-	if (typeof value !== 'string') return null;
-	const match = /^([A-Za-z][A-Za-z0-9+.-]*):/.exec(value);
-	if (!match) return null;
-	return NOT_LAUNCHED.includes(match[1].toLowerCase()) ? null : value;
 }
 
 export class ExtensionHost {
@@ -431,18 +320,7 @@ export class ExtensionHost {
 		for (const active of [...this.activesFor(selection, folder), ...this.menuActives]) {
 			if (typeof active.hooks.menu !== 'function') continue;
 			try {
-				const offered = active.hooks.menu(this.withStates(selection, active), folder);
-				if (!Array.isArray(offered)) continue;
-				for (const item of offered) {
-					if (!item || typeof item.id !== 'string' || typeof item.label !== 'string') continue;
-					items.push({
-						id: `ext:${active.key}:${item.id}`,
-						label: item.label,
-						icon: typeof item.icon === 'string' ? item.icon : undefined,
-						danger: item.danger === true,
-						disabled: item.disabled === true,
-					});
-				}
+				items.push(...menuItemsOf(active.hooks.menu(this.withStates(selection, active), folder), `ext:${active.key}:`));
 			} catch (error) {
 				console.warn(`[content-browser] extension ${active.use}: menu failed`, error);
 			}
@@ -553,71 +431,13 @@ export class ExtensionHost {
 	}
 
 	private async instantiate(key: string, kind: string, use: string, root: string | null, options: Record<string, unknown> | null): Promise<Active | null> {
-		// <app relPath>/<name>: the app's folder may itself be nested.
-		const slash = use.lastIndexOf('/');
-		const relPath = use.substring(0, slash);
-		const name = use.substring(slash + 1);
-		const app = this.deps.apps().find((a: any) => a.relPath === relPath);
-		const declared = app && (app.extensions || []).find((e: any) => e.kind === kind && e.identifier === name);
-		if (!declared) {
-			// Not installed (any more), or not declared: the item is dropped silently.
-			return null;
-		}
 		try {
-			const version = app.modified ? `?v=${encodeURIComponent(String(app.modified))}` : '';
-			const url = new URL(`../${relPath}/${declared.module}${version}`, document.baseURI).href;
-			const module = await import(/* @vite-ignore */ url);
-			if (typeof module.default !== 'function') {
-				throw new Error('the module has no default function');
-			}
-			const deps = this.deps;
-			const hooks = await module.default({
-				root,
-				options: options || {},
-				api: deps.api,
-				userId: deps.userId,
-				get locale() { return deps.locale(); },
-				t: (id: string, params?: Record<string, unknown>, fallback?: string) => {
-					const i18n = deps.api?.i18n;
-					if (!i18n || typeof i18n.format !== 'function') return fallback ?? id;
-					return i18n.format(id, params || undefined, fallback, undefined, relPath);
-				},
-				openApp: (launch?: Record<string, unknown>) => deps.openApp(String(app.id), launch || {}),
-				open: (request: OpenRequest) => deps.open(request),
-				openFolder: (path: string) => deps.openFolder(path),
-				select: (paths: string[]) => deps.select(paths),
-				refresh: () => deps.refresh(),
-				notify: (message: string, kind?: string) => deps.notify(String(message), tone(kind)),
-				ask: (question: any) => {
-					const asked = questionOf(question);
-					if (!asked) return Promise.reject(new Error('ask() needs a title or a message, and at least one button'));
-					return deps.ask(asked);
-				},
-				launch: (url: string) => {
-					const address = launchable(url);
-					if (!address) throw new Error("launch() takes the address of a desktop app's URI scheme");
-					deps.launch(address);
-				},
-			});
-			if (!hooks || typeof hooks !== 'object') {
-				throw new Error('the module returned no hooks');
-			}
-			return { key, use, root, hooks };
+			// This page is apps/content-browser/index.html.
+			const hooks = await loadExtensionModule(this.deps, new URL('../', document.baseURI).href, kind, use, root, options);
+			return hooks ? { key, use, root, hooks } : null;
 		} catch (error) {
 			console.warn(`[content-browser] extension ${use} could not be loaded`, error);
 			return null;
 		}
 	}
-}
-
-/** The fields of a list item an extension is shown. */
-export function toExtensionItem(item: any): ExtensionItem {
-	return {
-		path: item.path,
-		name: item.name,
-		isCollection: !!item.isCollection,
-		mimeType: item.mimeType || null,
-		modified: item.lastModified ? String(item.lastModified) : null,
-		lockOwner: item.isLocked ? (item.lockInfo?.lockOwner || item.lockOwner || null) : null,
-	};
 }

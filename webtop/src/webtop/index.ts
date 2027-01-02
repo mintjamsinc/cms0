@@ -46,6 +46,9 @@ import {
 import { deleteContentItems, type DeleteJobHandle, type DeleteJobProgress } from './services/content-delete.js';
 import { downloadContentAsZip, zipFilenameFor, type ArchiveJobHandle, type ArchiveJobProgress } from './services/content-archive.js';
 import { readSaveDrag, clearSaveDrag, saveDropAllowedAt, writeSaveDrop, SaveSourceError, type SaveDrag } from './lib/save-drop.js';
+import { handToComputer, type ExtensionQuestion } from './lib/extension-module.js';
+import { DesktopIconMenu } from './services/desktop-icon-menu.js';
+import { fileActionItems, fileActionTargets, runFileAction } from './services/desktop-file-actions.js';
 import { newFileContent, newFileTitleKey, newFileTypesOf, withExtension, type NewFileType } from './lib/new-file-types.js';
 import { CONTENT_BROWSER_APP_ID, openUrlOf } from './lib/open-file.js';
 import { parseOpenPath, candidatesFor, nameOfUrl, type Candidates, type OpenRequest, type OpenResult, type OpenTarget } from './lib/open-request.js';
@@ -161,6 +164,9 @@ const WIDGET_Z_REVEALED = 400;
 const WIDGET_HIGHLIGHT_MS = 1200;
 const WIDGET_RESYNC_MS = 500;
 let widgetStore: WidgetStore | null = null;
+// What apps add to the icons' menu. Outside the reactive state: it holds the
+// modules' instances, which must not be proxied.
+let desktopIconMenu: DesktopIconMenu | null = null;
 let widgetZSeed = 0;
 let widgetHighlightTimer: ReturnType<typeof setTimeout> | null = null;
 let widgetResyncTimer: ReturnType<typeof setTimeout> | null = null;
@@ -318,6 +324,13 @@ const WtDesktop = {
 				visible: false,
 				title: '',
 				message: '',
+			},
+			// A question with buttons: an extension's (ctx.ask), or the one
+			// asked before another user's lock is released.
+			desktopQuestion: {
+				visible: false,
+				question: null as ExtensionQuestion | null,
+				resolve: null as null | ((id: string | null) => void),
 			},
 			// The sign-in is gone (see graphql/auth.ts): the overlay stays until
 			// the same user has signed in again in the popup.
@@ -922,6 +935,7 @@ const WtDesktop = {
 			document.addEventListener('webtop-desktop-items-changed', (e: Event) => {
 				const items = (e as CustomEvent).detail?.items || [];
 				vm.desktopItems = items;
+				if (items.length > 0 && !desktopIconMenu) vm.loadDesktopIconMenu();
 				// Drop selectedIds whose items disappeared.
 				const stillExists = new Set(items.map((i: any) => i.id));
 				vm.desktopSelectedIds = vm.desktopSelectedIds.filter((id: string) => stillExists.has(id));
@@ -1195,6 +1209,7 @@ const WtDesktop = {
 			window.Webtop.apps = apps;
 			vm.sortedApps = window.Webtop.sortedApps;
 			vm.startMenuGroups = window.Webtop.startMenuCategoryGroups;
+			vm.loadDesktopIconMenu();
 
 			const was = new Map(before.map((a) => [a.id, a]));
 			const now = new Set(apps.map((a) => a.id));
@@ -3057,7 +3072,7 @@ const WtDesktop = {
 			// Suppress while a modal overlay owns the screen.
 			if (vm.desktopRenameDialog.visible || vm.desktopDeleteDialog.visible
 				|| vm.desktopNewFolderDialog.visible || vm.desktopNewFileDialog.visible
-				|| vm.desktopConflictDialog.visible || vm.desktopAlert.visible
+				|| vm.desktopConflictDialog.visible || vm.desktopAlert.visible || vm.desktopQuestion.visible
 				|| vm.desktopUploadMonitor || vm.desktopDeleteMonitor || vm.desktopArchiveMonitor
 				|| vm.popup.visible || vm.restoringSession || vm.showSessionPicker
 				|| vm.openChooser.visible) {
@@ -3219,13 +3234,109 @@ const WtDesktop = {
 			if (isSingle && hasFolder) items.push({ id: 'open', label: vm.t('webtop.contextMenu.open', undefined, 'Open'), icon: 'bi-folder2-open' });
 			if (isSingle && !hasFolder) items.push({ id: 'open', label: vm.t('webtop.contextMenu.open', undefined, 'Open'), icon: 'bi-box-arrow-up-right' });
 			items.push({ id: 'download', label: vm.t('webtop.contextMenu.download', undefined, 'Download'), icon: 'bi-download' });
+			items.push(
+				{ type: 'separator', id: '', label: '' },
+				{ id: 'copy', label: vm.t('webtop.contextMenu.copy', undefined, 'Copy'), icon: 'bi-clipboard' },
+				{ id: 'cut', label: vm.t('webtop.contextMenu.cut', undefined, 'Cut'), icon: 'bi-scissors' },
+			);
+			if (vm._getDesktopClipboard().mode) items.push(vm.desktopPasteMenuItem());
 			items.push({ type: 'separator', id: '', label: '' });
 			if (isSingle) items.push({ id: 'rename', label: vm.t('webtop.contextMenu.rename', undefined, 'Rename'), icon: 'bi-pencil' });
+			items.push(...fileActionItems(selected, !!window.Webtop.currentUser?.isAdmin, vm.t));
+			// What apps add, as a group of their own.
+			const added = desktopIconMenu?.items(selected, vm.desktopFolderPath) || [];
+			if (added.length > 0) items.push({ type: 'separator', id: '', label: '' }, ...added);
+			items.push({ type: 'separator', id: '', label: '' });
 			items.push({ id: 'delete', label: vm.t('common.delete', undefined, 'Delete'), icon: 'bi-trash', danger: true });
 			vm.showContextMenu({
 				x, y, items,
 				onAction: (id: string) => vm.onDesktopContextAction(id, selected),
 			});
+		},
+		desktopPasteMenuItem() {
+			return { id: 'paste', label: this.t('webtop.contextMenu.paste', undefined, 'Paste'), icon: 'bi-clipboard-check' };
+		},
+		/** Loads what apps add to the icons' menu (services/desktop-icon-menu.ts), or brings it up to date. */
+		loadDesktopIconMenu() {
+			const vm = this as any;
+			desktopIconMenu ||= new DesktopIconMenu({
+				api: window.Webtop.api,
+				userId: window.Webtop.currentUser?.id || null,
+				locale: () => vm.localization?.locale || null,
+				apps: () => window.Webtop.apps || [],
+				openApp: (appId, options) => { vm.openAppWithOptions({ appId, options }); },
+				open: (request) => vm.openRequest(request, null),
+				openFolder: (path) => { vm.openAppWithOptions({ appId: CONTENT_BROWSER_APP_ID, options: { initialPath: path } }); },
+				select: (paths) => {
+					vm.desktopSelectedIds = vm.desktopItems.filter((i: any) => paths.includes(i.path)).map((i: any) => i.id);
+				},
+				notify: (text, tone, app) => {
+					const show = tone === 'danger' ? 'error' : tone === 'warning' ? 'warning' : 'info';
+					notificationActions[show](vm.appTitle(app), text, { app: app.relPath });
+				},
+				ask: (question) => vm.askDesktopQuestion(question),
+				launch: handToComputer,
+				refresh: () => { document.dispatchEvent(new CustomEvent('webtop-desktop-reload')); },
+			});
+			desktopIconMenu.load();
+		},
+		// One question at a time: a new one answers the one still open as closed.
+		askDesktopQuestion(question: ExtensionQuestion): Promise<string | null> {
+			const vm = this as any;
+			if (vm.desktopQuestion.resolve) vm.desktopQuestion.resolve(null);
+			vm.desktopQuestion.question = question;
+			vm.desktopQuestion.visible = true;
+			// Focus moves into the dialog, so that its keys reach it.
+			vm.$nextTick(() => (vm.$refs.desktopQuestionFrame as HTMLElement | undefined)?.focus());
+			return new Promise((resolve) => { vm.desktopQuestion.resolve = resolve; });
+		},
+		answerDesktopQuestion(id: string | null) {
+			const vm = this as any;
+			const button = id === null ? null : (vm.desktopQuestion.question?.buttons || []).find((b: any) => b.id === id);
+			if (id !== null && (!button || button.disabled)) return;
+			const resolve = vm.desktopQuestion.resolve;
+			vm.desktopQuestion.visible = false;
+			vm.desktopQuestion.question = null;
+			vm.desktopQuestion.resolve = null;
+			if (resolve) resolve(id);
+		},
+		onDesktopQuestionKeydown(event: KeyboardEvent) {
+			if (event.key !== 'Escape') return;
+			event.preventDefault();
+			event.stopPropagation();
+			(this as any).answerDesktopQuestion(null);
+		},
+		/** Locks, checks out and so on (services/desktop-file-actions.ts), and shows the icons as they are then. */
+		async runDesktopFileAction(action: string, items: any[]) {
+			const vm = this as any;
+			const isAdmin = !!window.Webtop.currentUser?.isAdmin;
+			const targets = fileActionTargets(action, items, isAdmin);
+			if (!targets || targets.length === 0) return;
+			if (action === 'unlock' && !(await vm.confirmDesktopUnlock(targets))) return;
+			const failure = await runFileAction(action, targets, window.Webtop.api.content, vm.t);
+			document.dispatchEvent(new CustomEvent('webtop-desktop-reload'));
+			if (failure) vm.desktopAlert = { visible: true, ...failure };
+		},
+		/** Asks before an administrator releases locks other users hold; the user's own need no question. */
+		async confirmDesktopUnlock(targets: any[]): Promise<boolean> {
+			const vm = this as any;
+			const others = targets.filter((i: any) => !i.lockInfo?.isLockOwner);
+			if (others.length === 0) return true;
+			const ownerOf = (item: any) => item.lockInfo?.lockOwnerDisplayName || item.lockInfo?.lockOwner || '';
+			const answer = await vm.askDesktopQuestion({
+				title: vm.t('webtop.unlock.title', undefined, 'Unlock'),
+				icon: 'bi-unlock',
+				tone: 'neutral',
+				message: targets.length === 1
+					? vm.t('webtop.unlock.confirmOne', { name: others[0].name, owner: ownerOf(others[0]) }, '"{name}" is locked by {owner}. Unlock it?')
+					: vm.t('webtop.unlock.confirmMany', { count: targets.length }, 'Unlock {count} items? Other users have locked these:'),
+				detail: targets.length === 1 ? undefined : others.map((i: any) => `${i.name} (${ownerOf(i)})`).join('\n'),
+				buttons: [
+					{ id: 'cancel', label: vm.t('common.cancel', undefined, 'Cancel'), primary: false, danger: false, disabled: false },
+					{ id: 'unlock', label: vm.t('webtop.contextMenu.unlock', undefined, 'Unlock'), primary: true, danger: false, disabled: false },
+				],
+			});
+			return answer === 'unlock';
 		},
 		onDesktopAreaContextMenu(event: MouseEvent) {
 			const vm = this as any;
@@ -3242,6 +3353,9 @@ const WtDesktop = {
 					items.push({ id: 'new-file', label: vm.t('webtop.contextMenu.newFile', undefined, 'New File'), icon: 'bi-file-earmark-plus' });
 				}
 				items.push({ type: 'separator', id: '', label: '' });
+				if (vm._getDesktopClipboard().mode) {
+					items.push(vm.desktopPasteMenuItem(), { type: 'separator', id: '', label: '' });
+				}
 			}
 			items.push({ id: 'refresh', label: vm.t('webtop.contextMenu.refresh', undefined, 'Refresh'), icon: 'bi-arrow-clockwise' });
 			if (vm.hasDesktopFolder) {
@@ -3280,7 +3394,18 @@ const WtDesktop = {
 		},
 		async onDesktopContextAction(action: string, items: any[]) {
 			const vm = this as any;
+			if (DesktopIconMenu.isAction(action)) {
+				await desktopIconMenu?.run(action, items, vm.desktopFolderPath);
+				return;
+			}
 			switch (action) {
+				case 'copy':
+				case 'cut':
+					vm.desktopClipboardSelected(action);
+					return;
+				case 'paste':
+					await vm.desktopClipboardPaste();
+					return;
 				case 'refresh':
 					document.dispatchEvent(new CustomEvent('webtop-desktop-reload'));
 					return;
@@ -3324,6 +3449,8 @@ const WtDesktop = {
 					vm.desktopDeleteDialog.visible = true;
 					return;
 				}
+				default:
+					await vm.runDesktopFileAction(action, items);
 			}
 		},
 		showDesktopRenameDialog(item: any) {

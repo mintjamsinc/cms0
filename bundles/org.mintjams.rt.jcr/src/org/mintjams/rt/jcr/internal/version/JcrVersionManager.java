@@ -433,6 +433,7 @@ public class JcrVersionManager implements VersionManager, Adaptable {
 				workspace.getLockManager().addLockToken(lockToken);
 			}
 
+			boolean lockable = (item != null && item.isNodeType(NodeType.MIX_LOCKABLE));
 			if (item != null) {
 				JcrNode.class.cast(workspace.getSession().getNode(absPath)).remove(options -> {
 					if (options.get("path").equals(itemPath)) {
@@ -449,16 +450,7 @@ public class JcrVersionManager implements VersionManager, Adaptable {
 				definition.put("identifier", version.getFrozenNode().getProperty(JcrProperty.JCR_FROZEN_UUID).getString());
 				definition.put("path", absPath);
 				definition.put("primaryType", version.getFrozenNode().getProperty(JcrProperty.JCR_FROZEN_PRIMARY_TYPE).getString());
-				if (version.getFrozenNode().hasProperty(JcrProperty.JCR_FROZEN_MIXIN_TYPES)) {
-					definition.put("mixinTypes", Arrays.stream(version.getFrozenNode().getProperty(JcrProperty.JCR_FROZEN_MIXIN_TYPES).getValues())
-							.map(e -> {
-								try {
-									return e.getString();
-								} catch (RepositoryException ex) {
-									throw new UncheckedRepositoryException(ex);
-								}
-							}).toArray(String[]::new));
-				}
+				definition.put("mixinTypes", restoredMixinTypes(version.getFrozenNode(), lockable, workspaceQuery));
 				definition.put("disablePostProcess", true);
 				AdaptableMap<String, Object> itemData = workspaceQuery.items().createNode(definition);
 				restore(itemData, version.getFrozenNode(), workspaceQuery);
@@ -537,6 +529,7 @@ public class JcrVersionManager implements VersionManager, Adaptable {
 				workspace.getLockManager().addLockToken(lockToken);
 			}
 
+			boolean lockable = item.isNodeType(NodeType.MIX_LOCKABLE);
 			JcrNode.class.cast(workspace.getSession().getNode(absPath)).remove(options -> {
 				if (options.get("path").equals(itemPath)) {
 					options.put("leaveLock", true);
@@ -551,16 +544,7 @@ public class JcrVersionManager implements VersionManager, Adaptable {
 				definition.put("identifier", version.getFrozenNode().getProperty(JcrProperty.JCR_FROZEN_UUID).getString());
 				definition.put("path", absPath);
 				definition.put("primaryType", version.getFrozenNode().getProperty(JcrProperty.JCR_FROZEN_PRIMARY_TYPE).getString());
-				if (version.getFrozenNode().hasProperty(JcrProperty.JCR_FROZEN_MIXIN_TYPES)) {
-					definition.put("mixinTypes", Arrays.stream(version.getFrozenNode().getProperty(JcrProperty.JCR_FROZEN_MIXIN_TYPES).getValues())
-							.map(e -> {
-								try {
-									return e.getString();
-								} catch (RepositoryException ex) {
-									throw new UncheckedRepositoryException(ex);
-								}
-							}).toArray(String[]::new));
-				}
+				definition.put("mixinTypes", restoredMixinTypes(version.getFrozenNode(), lockable, workspaceQuery));
 				definition.put("disablePostProcess", true);
 				AdaptableMap<String, Object> itemData = workspaceQuery.items().createNode(definition);
 				restore(itemData, version.getFrozenNode(), workspaceQuery);
@@ -686,6 +670,27 @@ public class JcrVersionManager implements VersionManager, Adaptable {
 			AdaptableMap<String, Object> childFrozenNodeData = workspaceQuery.items().createNode(childFrozenNodePath.toString(), NodeType.NT_FROZEN_NODE);
 			freeze(childItem, childFrozenNodeData, workspaceQuery);
 		}
+	}
+
+	/**
+	 * The mixin types of a node that is put back to a version: those the version
+	 * records, and {@code mix:lockable} when the node has it now. A lock is not
+	 * part of a version and stays through the restoring, and a node locked for
+	 * the first time after the version was made would otherwise keep its lock
+	 * without being lockable: nobody could release it.
+	 */
+	private String[] restoredMixinTypes(Node frozenNode, boolean lockable, WorkspaceQuery workspaceQuery) throws RepositoryException {
+		List<String> mixinTypes = new ArrayList<>();
+		if (frozenNode.hasProperty(JcrProperty.JCR_FROZEN_MIXIN_TYPES)) {
+			for (Value value : frozenNode.getProperty(JcrProperty.JCR_FROZEN_MIXIN_TYPES).getValues()) {
+				mixinTypes.add(workspaceQuery.getResolved(value.getString()));
+			}
+		}
+		String mixLockable = workspaceQuery.getResolved(NodeType.MIX_LOCKABLE);
+		if (lockable && !mixinTypes.contains(mixLockable)) {
+			mixinTypes.add(mixLockable);
+		}
+		return mixinTypes.toArray(String[]::new);
 	}
 
 	private void restore(AdaptableMap<String, Object> itemData, Node frozenNode, WorkspaceQuery workspaceQuery) throws IOException, SQLException, RepositoryException {

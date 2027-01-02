@@ -412,8 +412,13 @@ public class JcrNode implements org.mintjams.jcr.Node, Adaptable {
 			ConstraintViolationException, LockException, RepositoryException {
 		fSession.checkPrivileges(getPath(), Privilege.JCR_NODE_TYPE_MANAGEMENT);
 		checkWritable();
-		checkCheckedOut();
 		NodeType type = adaptTo(JcrNodeTypeManager.class).getNodeType(mixinName);
+		// A checked-in node can be locked (JCR 2.0, 15.2.2: what is not versioned
+		// stays writable), so it can be made lockable too: that adds nothing to
+		// what a version records, and the first lock on a node needs it.
+		if (!type.getName().equals(adaptTo(JcrNodeTypeManager.class).getNodeType(NodeType.MIX_LOCKABLE).getName())) {
+			checkCheckedOut();
+		}
 		if (!type.isMixin()) {
 			throw new NoSuchNodeTypeException("Node type '" + mixinName + "' is not mixin type.");
 		}

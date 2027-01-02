@@ -243,6 +243,9 @@ body {
 	box-shadow: var(--context-menu-shadow);
 	z-index: 2001;
 	user-select: none;
+	/* The menu of an icon, and the types of "New File", grow with the apps installed. */
+	max-height: 100vh;
+	overflow-y: auto;
 }
 
 /* A menu raised from a shell dialog (.session-overlay, z-index 10000). */
@@ -252,9 +255,6 @@ body {
 
 #context-menu.over-dialog {
 	z-index: 10002;
-	/* The types of "New File" grow with the apps installed. */
-	max-height: 100vh;
-	overflow-y: auto;
 }
 
 .context-menu-item {
@@ -270,6 +270,15 @@ body {
 
 .context-menu-item.danger {
 	color: var(--danger-color);
+}
+
+.context-menu-item.disabled {
+	opacity: 0.4;
+	cursor: not-allowed;
+}
+
+.context-menu-item.disabled:hover {
+	background-color: transparent;
 }
 
 .context-menu-item.danger:hover {

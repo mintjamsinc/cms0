@@ -557,8 +557,9 @@ not listed in `App.extensions` but in `App.dashboard`, `App.widgets` and
 `App.newFiles`. Nor are the handlers of desktop sessions
 (`extensions.desktop`, [desktop-apps.md](desktop-apps.md)), which the server
 alone reads. What an app adds to the Text Editor (`extensions.text-editor`,
-[webtop-text-editor.md](webtop-text-editor.md)) is listed in `App.extensions`,
-and is not turned on by folders either.
+[webtop-text-editor.md](webtop-text-editor.md)) and to the icons of the desktop
+(`extensions.desktop-icon-menu`, *Menu items for the desktop's icons*, below)
+is listed in `App.extensions`, and is not turned on by folders either.
 
 ### What a folder turns on
 
@@ -752,6 +753,50 @@ when it is empty belongs to a place: declare it under `content-browser`.
 `states` is called for every folder that is opened, so it returns at once when
 no row can have a state (by the file name, say), and asks the server about the
 others together.
+
+### Menu items for the desktop's icons
+
+The icons of the Webtop's desktop are files and folders too, and the shell,
+not the Content Browser, draws their context menu. An item for them is
+declared under a key of its own. It needs platform 1.10.0; an older one
+ignores it.
+
+```yaml
+# apps/transcript/app.yml
+extensions:
+  content-browser-menu:
+    read:
+      title: Transcript
+      module: browser/menu.js
+  desktop-icon-menu:
+    read:
+      title: Transcript
+      module: browser/menu.js        # the same module
+```
+
+The module is written as one for `content-browser-menu`, and one file can
+serve both: `menu` and `run` are called, and `ctx` has the same functions. An
+app says for each place whether its items belong there, so what is declared for
+the Content Browser alone does not turn up on the desktop.
+
+On the desktop, `folder` is the user's desktop folder, the selection is never
+empty (the background has no items of apps), `ask` shows the question in a
+dialog of the shell, `notify` shows a notice under the app's name, `refresh`
+reads the icons again, `select` selects icons, and `openFolder` opens a window
+of the Content Browser. The items stand in a group of their own before
+*Delete*. The modules are loaded in the background when the desktop has icons,
+and again when an app is installed, updated or removed.
+
+The shell's own items follow the Content Browser's: *Copy*, *Cut* and *Paste*
+(one clipboard for both), *Lock*, *Lock Including Contents* and *Unlock*, *Enable
+/ Disable Referenceable*, and the steps of version control, each offered under
+the same conditions.
+
+Source: `services/desktop-icon-menu.ts` (the extensions),
+`services/desktop-file-actions.ts` (the shell's own items),
+`lib/extension-module.ts` (what the two places share).
+
+### More than one place
 
 An app that offers a menu item and a column everywhere declares both, each
 with a module of its own; what they share goes into a third module that both

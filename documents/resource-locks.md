@@ -159,6 +159,21 @@ service users that run scheduled work write access there.
 | Scope | Workspace-wide: standalone, all sessions in the JVM; clustered, all sessions on all nodes |
 | Observability | Acquisition, refresh and release are journaled (`LOCKED` / `LOCK_REFRESHED` / `UNLOCKED`) and visible in `jcr:lockOwner` on the resource; the `jcr_locks` table shows every held lock |
 
+### Versions, moves and copies
+
+- **A checked-in node can be locked and unlocked.** A lock is not part of
+  what a version records, so neither needs a checkout; `mix:lockable` is the one
+  mixin that can be added to a checked-in node, for the first lock on it.
+  Cancelling a checkout and restoring a version leave the lock where it is, and
+  the node `mix:lockable`.
+- **A lock follows its node when the node is moved or renamed**, as do the
+  access control entries set on it: both are kept with the node, not with the
+  path. The same holds for everything below a folder that is moved. A deep lock
+  of a folder, and entries a node inherits, belong to the folder: after the move,
+  those of the new place apply.
+- A node locked by somebody else cannot be moved, nor can anything be moved
+  into a folder somebody else has locked deep.
+
 ## Java API
 
 ```java

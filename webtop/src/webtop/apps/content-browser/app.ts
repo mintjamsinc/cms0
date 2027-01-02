@@ -5,6 +5,7 @@ import { isCloudPath, parseCloudPath, cloudPath, cloudProviderPath, CLOUD_MY_DRI
 import { opensAtProvider, type FileRef } from "../../lib/file-handle.js";
 import { open as openInWebtop, openApp, openFileInEditor } from "../../lib/open-file.js";
 import { locationOf } from "../../lib/open-request.js";
+import { handToComputer } from "../../lib/extension-module.js";
 import { CloudSource, cloudLocationText, type CloudContentItem, type CloudCrumbs, type CloudItemInfo, type CloudLabels } from "./sources/cloud-source.js";
 import { RepositorySource } from "./sources/repository-source.js";
 import { isConsentRequired } from "../../services/cloud-service-graphql.js";
@@ -1884,7 +1885,7 @@ export const App = {
 					vm.toast = { text, type: tone === 'danger' ? 'error' : tone === 'warning' ? 'warning' : tone === 'success' ? 'success' : 'info' };
 				},
 				ask: (question) => vm.askForExtension(question),
-				launch: (url) => { vm.launchForExtension(url); },
+				launch: handToComputer,
 				refresh: () => { vm._extRefresh(false); },
 			});
 			return extensionHost;
@@ -3424,27 +3425,6 @@ export const App = {
 			this.extAskDialog.resolve = null;
 			this.extAskDialog.question = null;
 			if (resolve) resolve(id);
-		},
-		// An extension starts an app on the computer (ctx.launch): the address
-		// is handed to a hidden frame, so that this page stays where it is, and
-		// the browser asks the user whether to open the app. A navigation to
-		// another scheme is handed out and never loads, so the frame keeps
-		// nothing of the address.
-		launchForExtension(url: string) {
-			let frame = document.getElementById('ext-launcher') as HTMLIFrameElement | null;
-			if (!frame) {
-				frame = document.createElement('iframe');
-				frame.id = 'ext-launcher';
-				frame.setAttribute('aria-hidden', 'true');
-				frame.tabIndex = -1;
-				frame.style.display = 'none';
-				document.body.appendChild(frame);
-			}
-			try {
-				frame.contentWindow!.location.href = url;
-			} catch (_) {
-				frame.src = url;
-			}
 		},
 		/**
 		 * Copies a file onto the file of the same name in `destPath`: the
