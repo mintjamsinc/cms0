@@ -188,6 +188,7 @@ installs them, and removing it is what takes them away.
 | --- | --- | --- |
 | `content-browser` | extensions of the Content Browser, turned on by a folder's `.extensions.yml` (a provisioning descriptor can add the item there) | [webtop-content-browser.md](webtop-content-browser.md) |
 | `content-browser-menu` | items in the context menu of the Content Browser, in every folder | [webtop-content-browser.md](webtop-content-browser.md) |
+| `content-browser-column` | a column of states in the list of the Content Browser, in every folder; shown while a row has a state | [webtop-content-browser.md](webtop-content-browser.md) |
 | `text-editor` | ways to open files that are not text in the Text Editor | [webtop-text-editor.md](webtop-text-editor.md) |
 | `dashboard` | sections and cards of the Dashboard, with their providers | [webtop-dashboard.md](webtop-dashboard.md) |
 | `new-file` | file types of *New File*, in the Content Browser and on the desktop, with the content a new file starts with | [webtop-content-browser.md](webtop-content-browser.md) |

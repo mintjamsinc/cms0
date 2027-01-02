@@ -41,6 +41,11 @@
 // Such an extension is in force in every folder of the repository, whatever
 // the .extensions.yml say. Of the hooks it has menu() and run() only.
 //
+// A state that belongs to the files themselves ("being edited") is declared
+// in the same way, under content-browser-column. Of the hooks it has column
+// and states() only, and its column is shown while a row has a state: one
+// that is in force everywhere would stand empty in most folders.
+//
 // What an extension asks before an action it was chosen for, it asks through
 // ctx.ask(): a short question with a few buttons, drawn by the browser in its
 // own dialog. A screen of its own (a comparison, a preview) belongs in the
@@ -59,6 +64,8 @@ import type { OpenRequest, OpenResult } from '../../lib/open-request.js';
 const KIND = 'content-browser';
 /** The extensions of the context menu that apply everywhere: declared in app.yml, turned on by no folder. */
 const MENU_KIND = 'content-browser-menu';
+/** The columns that apply everywhere, in the same way. */
+const COLUMN_KIND = 'content-browser-column';
 /** How long states() and banner() may take before the list goes on without them. */
 const HOOK_TIMEOUT_MS = 5000;
 const TONES = ['neutral', 'info', 'success', 'warning', 'danger'];
@@ -169,7 +176,7 @@ interface Hooks {
 }
 
 interface Active {
-	/** <app relPath>/<name>@<root>: one instance per extension and root. `menu:<app relPath>/<name>` for one that applies everywhere. */
+	/** <app relPath>/<name>@<root>: one instance per extension and root. `menu:` or `column:<app relPath>/<name>` for one that applies everywhere. */
 	key: string;
 	use: string;
 	/** Null for one that applies everywhere. */
@@ -262,7 +269,8 @@ export class ExtensionHost {
 	private lastStates: Record<string, Record<string, ExtensionState>> = {};
 	/** The extensions that apply everywhere, as far as they are loaded, in the order of the apps. */
 	private menuActives: Active[] = [];
-	private menuLoading = false;
+	private columnActives: Active[] = [];
+	private everywhereLoading = false;
 	/** Whether the server knows folderExtensions; an older one makes the host inert. */
 	private unsupported = false;
 	private warnedInvalid = new Set<string>();
@@ -278,28 +286,41 @@ export class ExtensionHost {
 
 	/**
 	 * Loads the extensions that apply everywhere. Nothing waits for it: the
-	 * context menu offers them from when they are there. Called again, it takes
-	 * up an app installed meanwhile, leaves out one that is gone and tries one
-	 * that failed once more.
+	 * context menu offers them from when they are there, and the list is
+	 * decorated again when the columns changed. Called again, it takes up an
+	 * app installed meanwhile, leaves out one that is gone and tries one that
+	 * failed once more.
 	 */
-	async loadMenus(): Promise<void> {
-		if (this.menuLoading) return;
-		this.menuLoading = true;
+	async loadEverywhere(): Promise<void> {
+		if (this.everywhereLoading) return;
+		this.everywhereLoading = true;
 		try {
-			const uses: string[] = [];
-			for (const app of this.deps.apps()) {
-				for (const extension of app?.extensions || []) {
-					if (extension?.kind === MENU_KIND) uses.push(`${app.relPath}/${extension.identifier}`);
-				}
-			}
-			const actives = await Promise.all(uses.map(async (use) => {
-				const key = `menu:${use}`;
-				return this.menuActives.find((a) => a.key === key) || this.instantiate(key, MENU_KIND, use, null, null);
-			}));
-			this.menuActives = actives.filter((a) => a !== null);
+			const [menus, columns] = await Promise.all([
+				this.loadKind(MENU_KIND, 'menu', this.menuActives),
+				this.loadKind(COLUMN_KIND, 'column', this.columnActives),
+			]);
+			this.menuActives = menus;
+			const before = this.columnActives;
+			this.columnActives = columns;
+			if (columns.length !== before.length || columns.some((a, i) => a !== before[i])) this.deps.refresh();
 		} finally {
-			this.menuLoading = false;
+			this.everywhereLoading = false;
 		}
+	}
+
+	/** The instances of the extensions of a kind that applies everywhere; those of `loaded` are kept. */
+	private async loadKind(kind: string, prefix: string, loaded: Active[]): Promise<Active[]> {
+		const uses: string[] = [];
+		for (const app of this.deps.apps()) {
+			for (const extension of app?.extensions || []) {
+				if (extension?.kind === kind) uses.push(`${app.relPath}/${extension.identifier}`);
+			}
+		}
+		const actives = await Promise.all(uses.map(async (use) => {
+			const key = `${prefix}:${use}`;
+			return loaded.find((a) => a.key === key) || this.instantiate(key, kind, use, null, null);
+		}));
+		return actives.filter((a) => a !== null);
 	}
 
 	/**
@@ -309,8 +330,6 @@ export class ExtensionHost {
 	 */
 	async decorate(items: ExtensionItem[], folder: string | null): Promise<ExtensionDecoration> {
 		const decoration: ExtensionDecoration = { columns: [], states: {}, banners: [] };
-		if (this.unsupported) return decoration;
-
 		// The folders in play: the one browsed, or those of the result's items.
 		const byFolder = new Map<string, ExtensionItem[]>();
 		if (folder !== null) {
@@ -322,7 +341,7 @@ export class ExtensionHost {
 				if (group) group.push(item); else byFolder.set(parent, [item]);
 			}
 		}
-		await this.resolve(Array.from(byFolder.keys()));
+		if (!this.unsupported) await this.resolve(Array.from(byFolder.keys()));
 
 		// Group the items by instance: one states() call per extension and root.
 		const activeByFolder = new Map<string, Active[]>();
@@ -334,6 +353,13 @@ export class ExtensionHost {
 				const entry = work.get(active.key);
 				if (entry) entry.items.push(...group); else work.set(active.key, { active, items: [...group] });
 			}
+		}
+		// Those that apply everywhere come after the folders' own, and have a
+		// column and states only.
+		const everywhere = new Set<string>();
+		for (const active of this.columnActives) {
+			everywhere.add(active.key);
+			work.set(active.key, { active, items });
 		}
 
 		await Promise.all(Array.from(work.values()).map(async ({ active, items: group }) => {
@@ -359,7 +385,7 @@ export class ExtensionHost {
 					}
 				}
 			}
-			if (folder !== null && typeof hooks.banner === 'function') {
+			if (folder !== null && !everywhere.has(active.key) && typeof hooks.banner === 'function') {
 				try {
 					const banner = await timeout(Promise.resolve(hooks.banner(folder)), HOOK_TIMEOUT_MS);
 					if (banner && typeof banner.text === 'string' && banner.text) {
@@ -379,6 +405,10 @@ export class ExtensionHost {
 				}
 			}
 		}));
+
+		// A column that applies everywhere is shown while it has something to say.
+		decoration.columns = decoration.columns.filter((column) => !everywhere.has(column.key)
+			|| Object.values(decoration.states).some((states) => states[column.key]));
 
 		// Promise.all finishes in any order; the columns and banners keep the
 		// order of .extensions.yml.

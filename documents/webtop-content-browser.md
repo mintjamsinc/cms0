@@ -545,9 +545,10 @@ module path that leaves the app directory, or is not a `.js` / `.mjs` file,
 is dropped.
 
 The Content Browser reads `extensions.content-browser`, and
-`extensions.content-browser-menu` for menu items that apply everywhere
-(*Menu items for every folder*, below). It ignores every other key under
-`extensions` — in `app.yml` as in `.extensions.yml`.
+`extensions.content-browser-menu` and `extensions.content-browser-column`
+for menu items and columns that apply everywhere
+(*Menu items for every folder* and *Columns for every folder*, below). It
+ignores every other key under `extensions` — in `app.yml` as in `.extensions.yml`.
 The same `extensions` holds what an app adds to the Dashboard
 (`extensions.dashboard`, [webtop-dashboard.md](webtop-dashboard.md)) and
 the desktop widgets (`extensions.widgets`) and the types of *New File*
@@ -722,6 +723,41 @@ export default function (ctx) {
 The module is loaded in the background when the window shows its first folder,
 and looked for again when a folder is opened, so an app installed meanwhile is
 taken up without opening the window again. The menu does not wait for it.
+
+### Columns for every folder
+
+A state that is about the files themselves, and not about a place ("being
+edited"), is declared in the same way. It needs Content Browser 1.7.0; an
+older one ignores it.
+
+```yaml
+# apps/transcript/app.yml
+extensions:
+  content-browser-column:
+    running:
+      title: Transcript
+      module: browser/column.js
+```
+
+It is in force wherever the app is installed, as the menu items above are: in
+every folder of the repository and in a search result, not in cloud storage,
+and no `.extensions.yml` turns it on or off. Of the hooks, only `column` and
+`states` are used; `ctx.root` is `null` and `ctx.options` is empty.
+
+**The column is shown only while a row has a state.** One in force everywhere
+would otherwise stand empty in nearly every folder. It stands after the
+columns of the folder's own extensions. A column that should be there even
+when it is empty belongs to a place: declare it under `content-browser`.
+
+`states` is called for every folder that is opened, so it returns at once when
+no row can have a state (by the file name, say), and asks the server about the
+others together.
+
+An app that offers a menu item and a column everywhere declares both, each
+with a module of its own; what they share goes into a third module that both
+import. The two are separate instances: `state` is not set on the rows given
+to the menu. `ctx.refresh()` of the menu's makes the browser ask the column
+again.
 
 ### Packages
 

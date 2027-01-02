@@ -1903,7 +1903,7 @@ export const App = {
 			if (resolve) {
 				host.forget();
 				// Beside the list, not before it: these apply to every folder.
-				host.loadMenus();
+				host.loadEverywhere();
 			}
 			try {
 				const decoration = await host.decorate(
